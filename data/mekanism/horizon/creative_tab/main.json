@@ -21,6 +21,8 @@
     "mekanism:shard_uranium",
     "mekanism:basic_chemical_tank",
     "mekanism:gauge_dropper",
+    "mekanism:upgrade_speed",
+    "mekanism:upgrade_energy",
     "mekanism:purification_chamber",
     "mekanism:chemical_washer",
     "mekanism:clump_iron",

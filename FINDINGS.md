@@ -491,3 +491,60 @@ Where the rewrite differs (recorded deviations, unchanged in kind from slice 1):
 - cables relay hop by hop through per-cable buffers (slice 1's deviation), now per tier.
 
 This closes *Next slices* item 4. Item 5 (config and upgrades) is next.
+
+## Slice 22 — speed and energy upgrades (0.2.22, 2026-12-11)
+
+Read from the installed jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1
+`b78945c40cfe7640408f3fd1e44da385a8c8b805`) with `javap` on the upgrade
+classes and `MekanismUtils` (analysis only; evidence
+`../_shared/evidence/mekanism/slice22-javap-*.log`):
+
+- `mekanism/api/Upgrade.class`: SPEED (maxStack **8**) and ENERGY (maxStack
+  **8**) come first in the enum, so their saved ordinals are **0 and 1**;
+  `saveMap`/`buildMap` write the saved map as the `upgrades` list of
+  `{type: ordinal, amount}` compounds. The other kinds are FILTER (1),
+  CHEMICAL (8), MUFFLING (1), ANCHOR (1), STONE_GENERATOR (1).
+- `mekanism/common/util/MekanismUtils.class`: `fractionUpgrades` is
+  `installed / getMax`; `getTicksD` is `base * maxUpgradeMultiplier^(-speedFraction)`
+  and `getTicks` truncates it (`MathUtils.clampToInt`, a `d2i` cast, minimum
+  1); `getEnergyPerTick` is `ceil(base * maxUpgradeMultiplier^(2*speedFraction -
+  energyFraction))` (`ceilToLong`); `getMaxEnergy` is
+  `base * maxUpgradeMultiplier^(energyFraction)` truncated (`clampToLong`).
+- `mekanism/common/config/GeneralConfig.class`: `maxUpgradeMultiplier`
+  defaults to **10** (range 1..2^31-1).
+- `mekanism/common/tile/component/TileComponentUpgrade.class`: install goes
+  through an upgrade inventory slot over 20 ticks (`UPGRADE_TICKS_REQUIRED`),
+  `addUpgrades` installs at most the room to `getMax`, and the supported set
+  is the tile's `getSupportedUpgrade()`. Removal is upstream's GUI uninstall.
+- The items: `mekanism:upgrade_speed` / `mekanism:upgrade_energy` (lang
+  "Speed Upgrade" / "Energy Upgrade"), `item/generated` models over the jar's
+  own textures; the recipes are the jar's `G/A#A/G` pattern over
+  `c:dusts/{osmium,gold}` (both registered here), `mekanism:alloys/infused`
+  (not registered — the port's stand-in is iron, the machine recipes'
+  precedent) and `c:glass_blocks/cheap` (glass).
+
+Numbers carried: multiplier 10, caps 8/8, the three formulas above, and the
+saved `{type, amount}` list shape. For the smelter (200 ticks, 50 FE/t,
+20,000 FE) one Speed Upgrade is 149 ticks at 89 FE/t (13,261 FE an
+operation); one Energy Upgrade raises the buffer to 26,670 FE.
+
+Where the rewrite differs (recorded deviations):
+
+- install/remove are `/mekanism upgrade speed|energy [remove]` commands
+  (the port's harness precedent for the Configurator's mode toggle): the
+  machines draw the vanilla furnace menu, which has no upgrade slot, and the
+  factories draw no menu at all. Install takes one item from the main hand
+  in the same transaction as the count write; upstream's 20-tick slot delay
+  is not modelled. A creative hand gives without losing, as the gauge
+  dropper's exchange does.
+- the buffer capacity is answered by a per-block-entity energy handler
+  reading the saved counts, because the declared buffer's capacity is fixed
+  per block; the stored amount stays the saved `energy` int.
+- supported here: the three item machines, the two gas machines and the five
+  basic factories (the shared operation core). The washer, crystallizer,
+  dissolution chamber, oxidizer, infuser, separator and condensentrator keep
+  their own per-operation fluid/chemical semantics and are blocked for this
+  slice; cubes and cables take none. Gas machines spend their deterministic
+  per-tick gas over the (shorter) upgraded tick count; upstream's
+  randomized-consumption mean multiplier is the standing recorded deviation.
+

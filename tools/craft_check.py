@@ -560,6 +560,50 @@ def main() -> int:
         ],
     )
 
+    # --- slice 22: the two upgrade items (jar pattern, iron for the infused
+    # alloy this port does not register; the dusts are the jar's own) -------
+    check(
+        "speed upgrade: 2 glass + 2 iron + osmium dust",
+        [
+            ("minecraft:glass", 2),
+            ("minecraft:iron_ingot", 2),
+            ("mekanism:dust_osmium", 1),
+        ],
+        [
+            ("minecraft:glass", every(101, 107)),
+            ("minecraft:iron_ingot", every(103, 105)),
+            ("mekanism:dust_osmium", every(104)),
+        ],
+        "mekanism:upgrade_speed", 1, "mekanism:dust_osmium",
+    )
+    check(
+        "energy upgrade: 2 glass + 2 iron + gold dust",
+        [
+            ("minecraft:glass", 2),
+            ("minecraft:iron_ingot", 2),
+            ("mekanism:dust_gold", 1),
+        ],
+        [
+            ("minecraft:glass", every(101, 107)),
+            ("minecraft:iron_ingot", every(103, 105)),
+            ("mekanism:dust_gold", every(104)),
+        ],
+        "mekanism:upgrade_energy", 1, "mekanism:dust_gold",
+    )
+    empty_control(
+        "speed upgrade with a stick where the osmium dust goes",
+        [
+            ("minecraft:glass", 2),
+            ("minecraft:iron_ingot", 2),
+            ("minecraft:stick", 1),
+        ],
+        [
+            ("minecraft:glass", every(101, 107)),
+            ("minecraft:iron_ingot", every(103, 105)),
+            ("minecraft:stick", every(104)),
+        ],
+    )
+
     run("close")
     wait(3)
     if failures:

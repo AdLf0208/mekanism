@@ -1794,6 +1794,165 @@ pub struct MachineRecipe {
     pub output: ItemAmount,
 }
 
+/// The base factor of the upgrade formulas (`GeneralConfig.maxUpgradeMultiplier`,
+/// default 10): a full set of one kind multiplies by this much.
+pub const MAX_UPGRADE_MULTIPLIER: f64 = 10.0;
+
+/// One upgrade kind this slice carries. Upstream's `Upgrade` enum also has
+/// FILTER, CHEMICAL, MUFFLING, ANCHOR and STONE_GENERATOR (max stack 1 or 8);
+/// only SPEED and ENERGY change a recipe machine's ticks, draw and buffer, so
+/// only they are carried (see `notes.md`, slice 22).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpgradeKind {
+    /// `mekanism:upgrade_speed`: fewer ticks, more FE a tick.
+    Speed,
+    /// `mekanism:upgrade_energy`: a bigger buffer, less FE a tick.
+    Energy,
+}
+
+impl UpgradeKind {
+    /// The most one machine takes of this kind (`Upgrade.maxStack`, 8 each).
+    #[must_use]
+    pub const fn max(self) -> u32 {
+        8
+    }
+
+    /// The ordinal the saved `upgrades` list writes (`Upgrade.getTag`): SPEED
+    /// is 0 and ENERGY is 1 in the jar's enum order.
+    #[must_use]
+    pub const fn ordinal(self) -> i32 {
+        match self {
+            Self::Speed => 0,
+            Self::Energy => 1,
+        }
+    }
+
+    /// The kind an ordinal names, `None` for a value no kind here carries.
+    #[must_use]
+    pub const fn from_ordinal(ordinal: i32) -> Option<Self> {
+        match ordinal {
+            0 => Some(Self::Speed),
+            1 => Some(Self::Energy),
+            _ => None,
+        }
+    }
+
+    /// The item that installs this kind.
+    #[must_use]
+    pub const fn item_id(self) -> &'static str {
+        match self {
+            Self::Speed => "mekanism:upgrade_speed",
+            Self::Energy => "mekanism:upgrade_energy",
+        }
+    }
+
+    /// The name `/mekanism upgrade` and `/mekanism info` report.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Speed => "speed",
+            Self::Energy => "energy",
+        }
+    }
+}
+
+/// How many SPEED and ENERGY upgrades one machine holds, each capped at its
+/// kind's [`UpgradeKind::max`] (upstream's `TileComponentUpgrade.addUpgrades`
+/// installs at most the room left).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UpgradeCounts {
+    /// Installed speed upgrades.
+    pub speed: u32,
+    /// Installed energy upgrades.
+    pub energy: u32,
+}
+
+impl UpgradeCounts {
+    /// How many of `kind` are installed.
+    #[must_use]
+    pub const fn installed(self, kind: UpgradeKind) -> u32 {
+        match kind {
+            UpgradeKind::Speed => self.speed,
+            UpgradeKind::Energy => self.energy,
+        }
+    }
+
+    /// The fraction of the maximum installed (`MekanismUtils.fractionUpgrades`).
+    #[must_use]
+    pub fn fraction(self, kind: UpgradeKind) -> f64 {
+        f64::from(self.installed(kind)) / f64::from(kind.max())
+    }
+
+    /// Install up to `offered` of `kind`, at most the room to the cap; answers
+    /// how many went in (0 when already full).
+    pub fn install(&mut self, kind: UpgradeKind, offered: u32) -> u32 {
+        let room = kind.max().saturating_sub(self.installed(kind));
+        let went = offered.min(room);
+        match kind {
+            UpgradeKind::Speed => self.speed += went,
+            UpgradeKind::Energy => self.energy += went,
+        }
+        went
+    }
+
+    /// Remove one of `kind`; answers whether one was installed.
+    pub fn remove_one(&mut self, kind: UpgradeKind) -> bool {
+        match kind {
+            UpgradeKind::Speed => {
+                let Some(left) = self.speed.checked_sub(1) else {
+                    return false;
+                };
+                self.speed = left;
+            }
+            UpgradeKind::Energy => {
+                let Some(left) = self.energy.checked_sub(1) else {
+                    return false;
+                };
+                self.energy = left;
+            }
+        }
+        true
+    }
+
+    /// Ticks one operation takes with these upgrades
+    /// (`MekanismUtils.getTicks`: `base * 10^(-speedFraction)`, truncated by
+    /// `clampToInt`, at least 1).
+    #[must_use]
+    pub fn upgraded_ticks(self, base_ticks: i32) -> i32 {
+        let scaled =
+            f64::from(base_ticks) * MAX_UPGRADE_MULTIPLIER.powf(-self.fraction(UpgradeKind::Speed));
+        scaled.trunc().max(1.0) as i32
+    }
+
+    /// Energy one operating tick costs with these upgrades
+    /// (`MekanismUtils.getEnergyPerTick`:
+    /// `ceil(base * 10^(2*speedFraction - energyFraction))`).
+    #[must_use]
+    pub fn upgraded_usage(self, base_usage: i32) -> i32 {
+        let exponent = 2.0 * self.fraction(UpgradeKind::Speed) - self.fraction(UpgradeKind::Energy);
+        let scaled = f64::from(base_usage) * MAX_UPGRADE_MULTIPLIER.powf(exponent);
+        scaled.ceil().max(1.0) as i32
+    }
+
+    /// The operation these upgrades make of `base`: its ticks and its draw.
+    #[must_use]
+    pub fn upgraded_operation(self, base: Operation) -> Operation {
+        Operation {
+            ticks: self.upgraded_ticks(base.ticks),
+            usage: self.upgraded_usage(base.usage),
+        }
+    }
+
+    /// The buffer these upgrades allow (`MekanismUtils.getMaxEnergy`:
+    /// `base * 10^(energyFraction)`, truncated by `clampToLong`).
+    #[must_use]
+    pub fn upgraded_capacity(self, base_capacity: i32) -> i32 {
+        let scaled = f64::from(base_capacity)
+            * MAX_UPGRADE_MULTIPLIER.powf(self.fraction(UpgradeKind::Energy));
+        scaled.trunc() as i32
+    }
+}
+
 /// `energy` clamped into `0..=capacity`, as a buffer reads its saved int.
 #[must_use]
 pub fn clamp_energy(energy: i32, capacity: i32) -> i32 {
@@ -8210,5 +8369,145 @@ mod condensentrator_tests {
             Outcome::Idle(IdleReason::NoRecipe)
         );
         assert_eq!(machine.progress, 0);
+    }
+}
+
+/// Slice 22 (speed/energy upgrades): the jar's `MekanismUtils` upgrade
+/// formulas. `maxUpgradeMultiplier` defaults to 10 (`GeneralConfig`), each of
+/// SPEED and ENERGY stacks to 8 (`Upgrade.getMax`), a fraction is
+/// `installed / 8`, ticks are `base * 10^(-speedFraction)` truncated
+/// (`MathUtils.clampToInt`), energy per tick is
+/// `ceil(base * 10^(2*speedFraction - energyFraction))` and the buffer is
+/// `base * 10^(energyFraction)` truncated (`clampToLong`).
+#[cfg(test)]
+mod upgrade_tests {
+    use super::*;
+
+    /// Run one smelter operation to completion with `operation`; answers
+    /// `(ticks taken, FE spent)`.
+    fn smelt_ticks(operation: Operation, charge: i32) -> (i32, i32) {
+        let mut machine = Machine {
+            energy: charge,
+            progress: 0,
+        };
+        let mut input = ItemAmount::new("minecraft:iron_ore", 1);
+        let mut output = ItemAmount::default();
+        let mut ticks = 0;
+        loop {
+            ticks += 1;
+            match process_tick(
+                &mut machine,
+                operation,
+                &mut input,
+                &mut output,
+                64,
+                &smelting::lookup,
+            ) {
+                Outcome::Produced => break,
+                Outcome::Working => {}
+                other => panic!("unexpected outcome {other:?} at tick {ticks}"),
+            }
+            assert!(ticks < 1_000, "operation never finished");
+        }
+        assert_eq!(output, ItemAmount::new("minecraft:iron_ingot", 1));
+        (ticks, charge - machine.energy)
+    }
+
+    #[test]
+    fn no_upgrades_is_the_plain_operation() {
+        let counts = UpgradeCounts::default();
+        assert_eq!(
+            counts.upgraded_operation(SMELTER_OPERATION),
+            SMELTER_OPERATION
+        );
+        assert_eq!(counts.upgraded_capacity(SMELTER_CAPACITY), SMELTER_CAPACITY);
+        assert_eq!(smelt_ticks(SMELTER_OPERATION, 10_000), (200, 10_000));
+    }
+
+    #[test]
+    fn one_speed_upgrade_is_149_ticks_at_89_fe() {
+        // 200 * 10^(-1/8) = 149.97.. -> 149 ticks; ceil(50 * 10^(2/8)) = 89 FE/t.
+        let mut counts = UpgradeCounts::default();
+        assert_eq!(counts.install(UpgradeKind::Speed, 1), 1);
+        let operation = counts.upgraded_operation(SMELTER_OPERATION);
+        assert_eq!(operation.ticks, 149);
+        assert_eq!(operation.usage, 89);
+        assert_eq!(counts.upgraded_capacity(SMELTER_CAPACITY), SMELTER_CAPACITY);
+        assert_eq!(smelt_ticks(operation, 13_261), (149, 13_261));
+    }
+
+    #[test]
+    fn one_energy_upgrade_raises_the_buffer_and_cuts_the_draw() {
+        // 20,000 * 10^(1/8) = 26,670.42.. -> 26,670 FE; ceil(50 * 10^(-1/8)) = 38 FE/t.
+        let mut counts = UpgradeCounts::default();
+        assert_eq!(counts.install(UpgradeKind::Energy, 1), 1);
+        assert_eq!(counts.upgraded_capacity(SMELTER_CAPACITY), 26_670);
+        let operation = counts.upgraded_operation(SMELTER_OPERATION);
+        assert_eq!(operation.ticks, 200);
+        assert_eq!(operation.usage, 38);
+        assert_eq!(smelt_ticks(operation, 7_600), (200, 7_600));
+    }
+
+    #[test]
+    fn speed_and_energy_together_use_both_fractions() {
+        // ceil(50 * 10^(2/8 - 1/8)) = ceil(66.68..) = 67 FE/t over 149 ticks.
+        let mut counts = UpgradeCounts::default();
+        assert_eq!(counts.install(UpgradeKind::Speed, 1), 1);
+        assert_eq!(counts.install(UpgradeKind::Energy, 1), 1);
+        let operation = counts.upgraded_operation(SMELTER_OPERATION);
+        assert_eq!(operation.ticks, 149);
+        assert_eq!(operation.usage, 67);
+        assert_eq!(counts.upgraded_capacity(SMELTER_CAPACITY), 26_670);
+    }
+
+    #[test]
+    fn eight_each_is_the_jar_maximum_and_install_stops_there() {
+        // The cap is `Upgrade.getMax` (8): offering more installs only the room.
+        let mut counts = UpgradeCounts::default();
+        assert_eq!(counts.install(UpgradeKind::Speed, 99), 8);
+        assert_eq!(counts.install(UpgradeKind::Speed, 1), 0);
+        assert_eq!(counts.installed(UpgradeKind::Speed), 8);
+        assert_eq!(counts.install(UpgradeKind::Energy, 7), 7);
+        assert_eq!(counts.install(UpgradeKind::Energy, 5), 1);
+        let operation = counts.upgraded_operation(SMELTER_OPERATION);
+        assert_eq!(operation.ticks, 20, "200 * 10^-1");
+        assert_eq!(
+            operation.usage, 500,
+            "ceil(50 * 10^(2*1 - 1)): full speed, full energy"
+        );
+        assert_eq!(counts.upgraded_capacity(SMELTER_CAPACITY), 200_000);
+    }
+
+    #[test]
+    fn removal_restores_the_baseline() {
+        let mut counts = UpgradeCounts::default();
+        assert_eq!(counts.install(UpgradeKind::Speed, 3), 3);
+        assert_eq!(counts.install(UpgradeKind::Energy, 2), 2);
+        assert!(counts.remove_one(UpgradeKind::Speed));
+        assert_eq!(counts.installed(UpgradeKind::Speed), 2);
+        assert!(counts.remove_one(UpgradeKind::Speed));
+        assert!(counts.remove_one(UpgradeKind::Speed));
+        assert!(counts.remove_one(UpgradeKind::Energy));
+        assert!(counts.remove_one(UpgradeKind::Energy));
+        assert!(!counts.remove_one(UpgradeKind::Speed));
+        assert_eq!(counts, UpgradeCounts::default());
+        assert_eq!(
+            counts.upgraded_operation(SMELTER_OPERATION),
+            SMELTER_OPERATION
+        );
+        assert_eq!(counts.upgraded_capacity(SMELTER_CAPACITY), SMELTER_CAPACITY);
+    }
+
+    #[test]
+    fn the_kinds_carry_the_jars_ordinals_and_item_ids() {
+        assert_eq!(UpgradeKind::Speed.ordinal(), 0);
+        assert_eq!(UpgradeKind::Energy.ordinal(), 1);
+        assert_eq!(UpgradeKind::Speed.max(), 8);
+        assert_eq!(UpgradeKind::Energy.max(), 8);
+        assert_eq!(UpgradeKind::Speed.item_id(), "mekanism:upgrade_speed");
+        assert_eq!(UpgradeKind::Energy.item_id(), "mekanism:upgrade_energy");
+        assert_eq!(UpgradeKind::from_ordinal(0), Some(UpgradeKind::Speed));
+        assert_eq!(UpgradeKind::from_ordinal(1), Some(UpgradeKind::Energy));
+        assert_eq!(UpgradeKind::from_ordinal(2), None);
     }
 }

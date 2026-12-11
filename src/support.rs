@@ -9,8 +9,8 @@ use mod_api::{
     BlockEntityPart, BlockEntityTickEvent, BlockEntityTickReply, BlockEntityTicksEvent, BlockPart,
     BlockSide, Capability, CommandSource, Compound, Direction, ENERGY, EnergyHandler, FLUIDS,
     FluidKey, FluidResource, FluidStack, Hand, Host, HostTransaction, Identifier,
-    ItemComponentHandler, ItemPlace, ItemStack, ModContainer, ModEnergyBuffer, ModFluidTanks,
-    Registrar, RegistrationContext, ResourceHandler, ServerHost, Tag, Transaction,
+    ItemComponentHandler, ItemPlace, ItemResource, ItemStack, ModContainer, ModEnergyBuffer,
+    ModFluidTanks, Registrar, RegistrationContext, ResourceHandler, ServerHost, Tag, Transaction,
 };
 
 use crate::chemical::{CHEMICAL, Chemical, ITEM_CHEMICAL, ITEM_COMPONENT};
@@ -29,15 +29,16 @@ use crate::runtime::{
     PURIFY_CAPACITY, PURIFY_OPERATION, PURIFY_TANK, PURIFY_TICKS, PURIFYING_FACTORY_CAPACITY,
     PURIFYING_FACTORY_TANK, SEPARATOR_CAPACITY, SEPARATOR_FLUID, SEPARATOR_GAS,
     SEPARATOR_OPERATION, SEPARATOR_TICKS, SLURRIES, SMELTER_CAPACITY, SMELTER_OPERATION,
-    SMELTER_TICKS, SMELTING_FACTORY_CAPACITY, TANK_CAPACITY, Tank, WASHER_CAPACITY,
-    WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER, clamp_energy,
-    condensentrating, crushing, crystallizer_pull, crystallizing, dissolve_pull, dissolving,
-    dropper_move, energy_after_extract, energy_after_insert, enriching, extract_chemical,
-    factory_gas_want, gas_pull, infusing, injecting, insert_chemical, operations_per_tick,
-    oxidizing, process_condensentrate_tick, process_crystal_tick, process_dissolve_tick,
-    process_factory_tick, process_gas_factory_tick, process_gas_tick, process_infuse_tick,
-    process_oxidize_tick, process_separate_tick, process_tick, process_wash_tick, purifying,
-    room_for, room_in_tank, separating, smelting, washer_pull, washing,
+    SMELTER_TICKS, SMELTING_FACTORY_CAPACITY, TANK_CAPACITY, Tank, UpgradeCounts, UpgradeKind,
+    WASHER_CAPACITY, WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER,
+    clamp_energy, condensentrating, crushing, crystallizer_pull, crystallizing, dissolve_pull,
+    dissolving, dropper_move, energy_after_extract, energy_after_insert, enriching,
+    extract_chemical, factory_gas_want, gas_pull, infusing, injecting, insert_chemical,
+    operations_per_tick, oxidizing, process_condensentrate_tick, process_crystal_tick,
+    process_dissolve_tick, process_factory_tick, process_gas_factory_tick, process_gas_tick,
+    process_infuse_tick, process_oxidize_tick, process_separate_tick, process_tick,
+    process_wash_tick, purifying, room_for, room_in_tank, separating, smelting, washer_pull,
+    washing,
 };
 
 /// The five blocks of slices 1-3.
@@ -282,6 +283,103 @@ struct GasFactoryDecl {
     recipe_for: fn(&str) -> Option<GasRecipe>,
 }
 
+/// A machine's energy buffer once ENERGY upgrades can raise it: the
+/// `horizon:energy` handler for one block entity, insert-only like the
+/// declared `machine_battery` it replaces for the upgradeable machines.
+///
+/// The declared buffer's capacity is fixed per block, so the multiplied
+/// capacity (`MekanismUtils.getMaxEnergy`) cannot live in the declaration;
+/// this handler reads the saved `upgrades` counts and answers the effective
+/// capacity, and every fill is clamped to it in the saved `energy` int —
+/// the same saved-compound shape the declared buffer used.
+pub(crate) struct MachineEnergy {
+    side: BlockSide,
+    base_capacity: i32,
+}
+
+impl MachineEnergy {
+    /// The block entity's saved compound, `None` when it is gone.
+    fn saved(&self, host: &mut dyn ServerHost) -> Option<Tag> {
+        let entity = host.block_entity(self.side.level, self.side.pos)?;
+        entity.data(&*host).map(Tag::Compound)
+    }
+
+    /// The buffer capacity the installed ENERGY upgrades allow.
+    fn effective_capacity(&self, host: &mut dyn ServerHost) -> i32 {
+        let counts = self
+            .saved(host)
+            .map_or_else(UpgradeCounts::default, |saved| read_upgrades(&saved));
+        counts.upgraded_capacity(self.base_capacity)
+    }
+
+    /// Write `energy` into the saved compound; whether it loaded.
+    fn store(&self, host: &mut dyn ServerHost, energy: i32) -> bool {
+        let Some(entity) = host.block_entity(self.side.level, self.side.pos) else {
+            return false;
+        };
+        let patch = Compound::from([("energy".into(), Tag::Int(energy))]);
+        entity
+            .merge_data(host, patch)
+            .ok()
+            .is_some_and(|loaded| loaded)
+    }
+}
+
+impl EnergyHandler for MachineEnergy {
+    fn amount(&self, host: &mut dyn ServerHost) -> u32 {
+        let Some(saved) = self.saved(host) else {
+            return 0;
+        };
+        let stored = clamp_energy(
+            int(&saved, "energy"),
+            read_upgrades(&saved).upgraded_capacity(self.base_capacity),
+        );
+        u32::try_from(stored.max(0)).unwrap_or(u32::MAX)
+    }
+
+    fn capacity(&self, host: &mut dyn ServerHost) -> u32 {
+        u32::try_from(self.effective_capacity(host).max(0)).unwrap_or(u32::MAX)
+    }
+
+    fn insert(&self, host: &mut dyn ServerHost, _: &Transaction, amount: u32) -> u32 {
+        if amount == 0 {
+            return 0;
+        }
+        let Some(saved) = self.saved(host) else {
+            return 0;
+        };
+        let capacity = read_upgrades(&saved).upgraded_capacity(self.base_capacity);
+        let stored = clamp_energy(int(&saved, "energy"), capacity);
+        let room = u32::try_from(capacity - stored).unwrap_or(0);
+        let went = amount.min(room);
+        if went == 0 {
+            return 0;
+        }
+        let after = stored + i32::try_from(went).unwrap_or(i32::MAX);
+        if self.store(host, after) { went } else { 0 }
+    }
+
+    /// A machine's buffer is insert-only (`notExternal` extract upstream):
+    /// a foreign drain takes nothing, as the declared buffer answered.
+    fn extract(&self, _: &mut dyn ServerHost, _: &Transaction, _: u32) -> u32 {
+        0
+    }
+}
+
+/// Declare one upgradeable machine's dynamic energy handler in place of its
+/// fixed declared buffer (see [`MachineEnergy`]).
+fn declare_upgraded_energy(registrar: &mut dyn Registrar, block: &str, base_capacity: i32) {
+    let key = registrar.block_key(block);
+    registrar.block_capability(&ENERGY, &key, move |_, at, _, entity| {
+        entity.map(|_| {
+            Box::new(MachineEnergy {
+                side: at,
+                base_capacity,
+            }) as Box<dyn EnergyHandler>
+        })
+    });
+}
+
 /// Declare the five blocks: the three machines' containers and buffers, the
 /// cube's and the cable's buffers, and a block entity type each. The four that
 /// tick carry a Part; the cube is storage only.
@@ -312,7 +410,9 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
     for machine in machines {
         let key = registrar.block_key(machine.block);
         registrar.block_container(&key, container());
-        registrar.block_energy(&key, machine_battery(machine.capacity));
+        // Slice 22: the buffer is the dynamic handler, so ENERGY upgrades
+        // raise its capacity; the tick reads the same saved `energy` int.
+        declare_upgraded_energy(registrar, machine.block, machine.capacity);
         // The type must be declared before a Part is attached to it, and it owns
         // the block it is declared for: a foreign block is another key.
         let kind = registrar
@@ -403,7 +503,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
     for machine in gas_machines {
         let key = registrar.block_key(machine.block);
         registrar.block_container(&key, container());
-        registrar.block_energy(&key, machine_battery(machine.capacity));
+        declare_upgraded_energy(registrar, machine.block, machine.capacity);
         let kind = registrar
             .block_entity_type(machine.kind)
             .blocks(&[machine.kind])
@@ -457,7 +557,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
     for factory in factories {
         let key = registrar.block_key(factory.block);
         registrar.block_container(&key, factory_container());
-        registrar.block_energy(&key, machine_battery(factory.capacity));
+        declare_upgraded_energy(registrar, factory.block, factory.capacity);
         let kind = registrar
             .block_entity_type(factory.kind)
             .blocks(&[factory.kind])
@@ -492,7 +592,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
     for factory in gas_factories {
         let key = registrar.block_key(factory.block);
         registrar.block_container(&key, factory_container());
-        registrar.block_energy(&key, machine_battery(factory.capacity));
+        declare_upgraded_energy(registrar, factory.block, factory.capacity);
         let kind = registrar
             .block_entity_type(factory.kind)
             .blocks(&[factory.kind])
@@ -1020,6 +1120,92 @@ pub(crate) fn read_progress(saved: &Tag) -> i32 {
     int(saved, "progress").max(0)
 }
 
+/// The saved key upstream's `Upgrade.saveMap` writes the installed map under.
+const UPGRADES_KEY: &str = "upgrades";
+
+/// Whether this block takes SPEED/ENERGY upgrades: the machines whose tick
+/// runs the shared operation core — the three item machines, the two gas
+/// machines and the five basic factories. The fluid/chemical-tank machines
+/// (washer, crystallizer, dissolution, oxidizer, infuser, separator,
+/// condensentrator) keep their own per-operation fluid and gas semantics and
+/// are `blocked` for this slice (see `notes.md`); cubes and cables are
+/// storage/transmitters, not upgradeable machines here.
+pub(crate) fn supports_upgrades(id: &str) -> bool {
+    matches!(
+        id,
+        SMELTER
+            | CHAMBER
+            | CRUSHER
+            | INJECTION
+            | PURIFICATION
+            | SMELTING_FACTORY
+            | ENRICHING_FACTORY
+            | CRUSHING_FACTORY
+            | INJECTING_FACTORY
+            | PURIFYING_FACTORY
+    )
+}
+
+/// A machine's saved upgrade counts, from upstream's `upgrades` list of
+/// `{type: ordinal, amount}` compounds (`Upgrade.buildMap`): a non-positive
+/// amount or an unknown ordinal is dropped, and a saved amount past the cap
+/// is clamped to it (a later version's count still reads, bounded).
+pub(crate) fn read_upgrades(saved: &Tag) -> UpgradeCounts {
+    let mut counts = UpgradeCounts::default();
+    let Some(Tag::List(entries)) = saved.get(UPGRADES_KEY) else {
+        return counts;
+    };
+    for entry in entries {
+        let Some(kind) = UpgradeKind::from_ordinal(int(entry, "type")) else {
+            continue;
+        };
+        let amount = int(entry, "amount").max(0);
+        if amount == 0 {
+            continue;
+        }
+        let amount = u32::try_from(amount).unwrap_or(u32::MAX).min(kind.max());
+        match kind {
+            UpgradeKind::Speed => counts.speed = amount,
+            UpgradeKind::Energy => counts.energy = amount,
+        }
+    }
+    counts
+}
+
+/// The patch `/mekanism upgrade` merges into a machine: the `upgrades` list
+/// upstream's `saveMap` writes, one entry per nonzero kind, SPEED first.
+pub(crate) fn upgrades_patch(counts: UpgradeCounts) -> Compound {
+    let mut entries = Vec::new();
+    for kind in [UpgradeKind::Speed, UpgradeKind::Energy] {
+        let amount = counts.installed(kind);
+        if amount > 0 {
+            entries.push(Tag::Compound(Compound::from([
+                ("type".into(), Tag::Int(kind.ordinal())),
+                (
+                    "amount".into(),
+                    Tag::Int(i32::try_from(amount).unwrap_or(i32::MAX)),
+                ),
+            ])));
+        }
+    }
+    Compound::from([(UPGRADES_KEY.into(), Tag::List(entries))])
+}
+
+/// What saved `counts` make of one machine's operation and buffer: the
+/// upgraded operation and the upgraded capacity, from its base pair.
+fn upgraded_machine(
+    saved: &Tag,
+    operation: Operation,
+    capacity: i32,
+) -> (UpgradeCounts, Operation, i32) {
+    let counts = read_upgrades(saved);
+    (
+        counts,
+        counts.upgraded_operation(operation),
+        counts.upgraded_capacity(capacity),
+    )
+}
+
 /// A factory's saved progress: the `progress` int array upstream writes, one
 /// entry per process, zeros when it is absent or of another length (a factory
 /// saved before this slice, or by another tier).
@@ -1094,6 +1280,23 @@ fn stack_name(stack: &ItemAmount) -> String {
     }
 }
 
+/// The installed-upgrades segment of an info line: empty at no upgrades (so
+/// an unupgraded machine's line is byte-identical to before slice 22), else
+/// both counts against their caps.
+fn upgrades_segment(counts: UpgradeCounts) -> String {
+    if counts == UpgradeCounts::default() {
+        String::new()
+    } else {
+        format!(
+            ", speed {}/{}, energy {}/{}",
+            counts.speed,
+            UpgradeKind::Speed.max(),
+            counts.energy,
+            UpgradeKind::Energy.max()
+        )
+    }
+}
+
 /// The `/mekanism info` report line for one machine.
 pub(crate) fn info_text(
     id: &str,
@@ -1102,9 +1305,10 @@ pub(crate) fn info_text(
     machine: Machine,
     input: &ItemAmount,
     output: &ItemAmount,
+    counts: UpgradeCounts,
 ) -> String {
     format!(
-        "{id}: {}/{} FE, progress {}/{}, input {} x{}, output {} x{}",
+        "{id}: {}/{} FE, progress {}/{}, input {} x{}, output {} x{}{}",
         machine.energy,
         capacity,
         machine.progress,
@@ -1112,7 +1316,8 @@ pub(crate) fn info_text(
         stack_name(input),
         input.count,
         stack_name(output),
-        output.count
+        output.count,
+        upgrades_segment(counts)
     )
 }
 
@@ -1141,13 +1346,14 @@ pub(crate) fn factory_info_text(
     capacity: i32,
     energy: i32,
     processes: &[FactoryProcess],
+    counts: UpgradeCounts,
 ) -> String {
     let progress = processes
         .iter()
         .map(|process| process.progress)
         .max()
         .unwrap_or(0);
-    let ticks = machine_ticks(id).unwrap_or(0);
+    let ticks = counts.upgraded_ticks(machine_ticks(id).unwrap_or(0));
     let inputs: Vec<ItemAmount> = processes
         .iter()
         .map(|process| process.input.clone())
@@ -1160,12 +1366,13 @@ pub(crate) fn factory_info_text(
     let output = aggregate_stacks(&outputs);
     format!(
         "{id}: {energy}/{capacity} FE ({} processes), progress {progress}/{ticks}, \
-         input {} x{}, output {} x{}",
+         input {} x{}, output {} x{}{}",
         processes.len(),
         stack_name(&input),
         input.count,
         stack_name(&output),
-        output.count
+        output.count,
+        upgrades_segment(counts)
     )
 }
 
@@ -1453,14 +1660,17 @@ impl BlockEntityPart for MachinePart {
             event.entity.items.resize(MENU_SLOTS, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
-        let mut machine = read_machine(&saved, self.capacity);
-        machine.progress = machine.progress.clamp(0, (self.operation.ticks - 1).max(0));
+        // Slice 22: the saved SPEED/ENERGY counts make this tick's operation
+        // and buffer (upstream's `recalculateUpgrades`).
+        let (_, operation, capacity) = upgraded_machine(&saved, self.operation, self.capacity);
+        let mut machine = read_machine(&saved, capacity);
+        machine.progress = machine.progress.clamp(0, (operation.ticks - 1).max(0));
         let mut input = slot_stack(&*host, event.entity.items[INPUT_SLOT].as_ref());
         let mut output = slot_stack(&*host, event.entity.items[OUTPUT_SLOT].as_ref());
         let limit = stack_limit(&*host, &output);
         let outcome = process_tick(
             &mut machine,
-            self.operation,
+            operation,
             &mut input,
             &mut output,
             limit,
@@ -1476,8 +1686,8 @@ impl BlockEntityPart for MachinePart {
             &mut event.entity.data,
             machine.energy,
             machine.progress,
-            self.operation,
-            self.capacity,
+            operation,
+            capacity,
         );
         let idle = matches!(
             outcome,
@@ -1614,8 +1824,10 @@ impl BlockEntityPart for GasPart {
             event.entity.items.resize(MENU_SLOTS, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
-        let mut machine = read_machine(&saved, self.capacity);
-        machine.progress = machine.progress.clamp(0, (self.operation.ticks - 1).max(0));
+        // Slice 22: saved SPEED/ENERGY counts make this tick's operation.
+        let (_, operation, capacity) = upgraded_machine(&saved, self.operation, self.capacity);
+        let mut machine = read_machine(&saved, capacity);
+        machine.progress = machine.progress.clamp(0, (operation.ticks - 1).max(0));
         let mut tank = read_tank(&saved);
         let mut input = slot_stack(&*host, event.entity.items[INPUT_SLOT].as_ref());
         let mut output = slot_stack(&*host, event.entity.items[OUTPUT_SLOT].as_ref());
@@ -1628,11 +1840,11 @@ impl BlockEntityPart for GasPart {
                 output: &output,
                 limit,
             };
-            top_up_tank(self, host, event.pos, &mut tick)
+            top_up_tank(self, operation, host, event.pos, &mut tick)
         };
         let outcome = process_gas_tick(
             &mut machine,
-            self.operation,
+            operation,
             &mut tank,
             &mut input,
             &mut output,
@@ -1650,8 +1862,8 @@ impl BlockEntityPart for GasPart {
             &mut event.entity.data,
             machine.energy,
             machine.progress,
-            self.operation,
-            self.capacity,
+            operation,
+            capacity,
         );
         let idle = matches!(
             outcome,
@@ -1694,10 +1906,12 @@ impl BlockEntityPart for FactoryPart {
             event.entity.items.resize(FACTORY_SLOTS, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
-        let mut energy = read_energy(&saved, self.capacity);
+        // Slice 22: saved SPEED/ENERGY counts make every process's operation.
+        let (_, operation, capacity) = upgraded_machine(&saved, self.operation, self.capacity);
+        let mut energy = read_energy(&saved, capacity);
         let saved_progress = read_factory_progress(&saved, FACTORY_PROCESSES);
         let mut processes = factory_processes(&*host, &event.entity.items, &saved_progress);
-        let ceiling = (self.operation.ticks - 1).max(0);
+        let ceiling = (operation.ticks - 1).max(0);
         for process in &mut processes {
             process.progress = process.progress.clamp(0, ceiling);
         }
@@ -1705,11 +1919,11 @@ impl BlockEntityPart for FactoryPart {
             .iter()
             .map(|process| stack_limit(&*host, &process.output))
             .collect();
-        let operations = operations_per_tick(self.operation.ticks * 10, 1);
+        let operations = operations_per_tick(operation.ticks * 10, 1);
         let outcomes = process_factory_tick(
             &mut energy,
             &mut processes,
-            self.operation,
+            operation,
             &limits,
             operations,
             &self.lookup,
@@ -1774,11 +1988,13 @@ impl BlockEntityPart for GasFactoryPart {
             event.entity.items.resize(FACTORY_SLOTS, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
-        let mut energy = read_energy(&saved, self.capacity);
+        // Slice 22: saved SPEED/ENERGY counts make every process's operation.
+        let (_, operation, capacity) = upgraded_machine(&saved, self.operation, self.capacity);
+        let mut energy = read_energy(&saved, capacity);
         let mut tank = read_tank(&saved);
         let saved_progress = read_factory_progress(&saved, FACTORY_PROCESSES);
         let mut processes = factory_processes(&*host, &event.entity.items, &saved_progress);
-        let ceiling = (self.operation.ticks - 1).max(0);
+        let ceiling = (operation.ticks - 1).max(0);
         for process in &mut processes {
             process.progress = process.progress.clamp(0, ceiling);
         }
@@ -1788,7 +2004,7 @@ impl BlockEntityPart for GasFactoryPart {
             .collect();
         let pulled = match factory_gas_want(
             energy,
-            self.operation,
+            operation,
             &tank,
             &processes,
             &limits,
@@ -1807,12 +2023,12 @@ impl BlockEntityPart for GasFactoryPart {
             }
             None => 0,
         };
-        let operations = operations_per_tick(self.operation.ticks * 10, 1);
+        let operations = operations_per_tick(operation.ticks * 10, 1);
         let outcomes = process_gas_factory_tick(
             &mut energy,
             &mut tank,
             &mut processes,
-            self.operation,
+            operation,
             &limits,
             operations,
             &self.recipe_for,
@@ -2434,11 +2650,12 @@ struct GasTick<'a> {
 /// does not siphon a neighbour it cannot use.
 fn top_up_tank(
     part: &GasPart,
+    operation: Operation,
     host: &mut dyn ServerHost,
     pos: [i32; 3],
     tick: &mut GasTick<'_>,
 ) -> u32 {
-    if tick.input.is_empty() || tick.machine.energy < part.operation.usage {
+    if tick.input.is_empty() || tick.machine.energy < operation.usage {
         return 0;
     }
     let Some(recipe) = (part.recipe_for)(&tick.input.item) else {
@@ -4050,11 +4267,16 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
             .map(|slot| entity.item_slot(&*host, slot as u32).ok().flatten())
             .collect();
         let processes = factory_processes(&*host, &items, &progress);
+        // Slice 22: the factory's saved counts raise its buffer and shorten
+        // its processes' ticks, as they report here.
+        let counts = read_upgrades(&saved);
+        let effective = counts.upgraded_capacity(capacity);
         return Some(factory_info_text(
             &id,
-            capacity,
-            read_energy(&saved, capacity),
+            effective,
+            read_energy(&saved, effective),
             &processes,
+            counts,
         ));
     }
     if is_washer(&id) {
@@ -4167,13 +4389,22 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
             .flatten()
             .as_ref(),
     );
+    // Slice 22: an upgradeable machine reports the buffer and tick count its
+    // saved counts make; any other block reports its base pair, counts empty.
+    let counts = if supports_upgrades(&id) {
+        read_upgrades(&saved)
+    } else {
+        UpgradeCounts::default()
+    };
+    let effective = counts.upgraded_capacity(capacity);
     Some(info_text(
         &id,
-        capacity,
-        machine_ticks(&id).unwrap_or(0),
-        read_machine(&saved, capacity),
+        effective,
+        counts.upgraded_ticks(machine_ticks(&id).unwrap_or(0)),
+        read_machine(&saved, effective),
         &input,
         &output,
+        counts,
     ))
 }
 
@@ -4183,20 +4414,22 @@ pub(crate) fn progress_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<
     let level = host.level(host.dimension())?;
     let entity = host.block_entity(level, pos)?;
     let saved = Tag::Compound(entity.data(&*host)?);
+    // Slice 22: the denominator is the tick count the saved upgrades make.
+    let counts = if supports_upgrades(&id) {
+        read_upgrades(&saved)
+    } else {
+        UpgradeCounts::default()
+    };
+    let ticks = counts.upgraded_ticks(machine_ticks(&id).unwrap_or(0));
     if is_factory(&id) {
         let progress = read_factory_progress(&saved, FACTORY_PROCESSES);
         let furthest = progress.iter().copied().max().unwrap_or(0);
         return Some(format!(
-            "Progress {furthest}/{} of {} processes.",
-            machine_ticks(&id).unwrap_or(0),
+            "Progress {furthest}/{ticks} of {} processes.",
             progress.len()
         ));
     }
-    Some(format!(
-        "Progress {}/{}.",
-        read_progress(&saved),
-        machine_ticks(&id).unwrap_or(0)
-    ))
+    Some(format!("Progress {}/{ticks}.", read_progress(&saved)))
 }
 
 /// `/mekanism energy <amount> <pos>`: set a machine's stored FE, the harness
@@ -4204,10 +4437,18 @@ pub(crate) fn progress_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<
 /// alone: writing `energy` into a chest's saved data would be a foreign key in
 /// someone else's compound.
 pub(crate) fn set_energy(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> Option<i32> {
-    let (_, capacity) = our_block_at(host, pos)?;
+    let (id, capacity) = our_block_at(host, pos)?;
     let level = host.level(host.dimension())?;
     let entity = host.block_entity(level, pos)?;
-    let energy = clamp_energy(amount, capacity);
+    // Slice 22: the clamp is the buffer the machine's saved ENERGY upgrades
+    // allow, so an upgraded machine accepts the multiplied charge here too.
+    let saved = Tag::Compound(entity.data(&*host)?);
+    let counts = if supports_upgrades(&id) {
+        read_upgrades(&saved)
+    } else {
+        UpgradeCounts::default()
+    };
+    let energy = clamp_energy(amount, counts.upgraded_capacity(capacity));
     let mut patch = Compound::new();
     patch.insert("energy".into(), Tag::Int(energy));
     // `merge_data` is `/data merge block`: it loads the patch and marks the chunk
@@ -4241,6 +4482,160 @@ pub(crate) fn toggle_mode(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         return "No rotary condensentrator there.".to_owned();
     }
     format!("Mode set to {}.", condensentrator_mode_name(next))
+}
+
+/// The machine `/mekanism upgrade` works on and its saved counts, or the
+/// refusal line: no block of ours there, or one that takes no upgrades.
+fn upgrade_target(host: &mut dyn ServerHost, pos: [i32; 3]) -> Result<(String, Tag), String> {
+    let Some((id, _)) = our_block_at(host, pos) else {
+        return Err("upgrade: no machine there.".to_owned());
+    };
+    if !supports_upgrades(&id) {
+        return Err(format!("upgrade: {id} does not take upgrades."));
+    }
+    let level = host
+        .level(host.dimension())
+        .ok_or_else(|| "upgrade: no machine there.".to_owned())?;
+    let entity = host
+        .block_entity(level, pos)
+        .ok_or_else(|| "upgrade: no machine there.".to_owned())?;
+    let saved = Tag::Compound(entity.data(&*host).unwrap_or_default());
+    Ok((id, saved))
+}
+
+/// `/mekanism upgrade speed|energy <pos>`: install one upgrade of a kind from
+/// the caller's main hand into the machine's saved counts — the harness's
+/// stand-in for upstream's upgrade inventory slot (the vanilla furnace menu
+/// this port draws has no upgrade slot; see `notes.md` slice 22). One item
+/// is taken in a transaction with the count write, so a refused install
+/// consumes nothing; a creative hand gives without losing, as the gauge
+/// dropper's exchange does (recorded deviation).
+pub(crate) fn install_upgrade(
+    host: &mut dyn ServerHost,
+    source: &CommandSource,
+    pos: [i32; 3],
+    kind: UpgradeKind,
+) -> String {
+    let CommandSource::Player { player, .. } = source else {
+        return "upgrade: installing needs a player holding the upgrade.".to_owned();
+    };
+    let (id, saved) = match upgrade_target(host, pos) {
+        Ok(found) => found,
+        Err(line) => return line,
+    };
+    let mut counts = read_upgrades(&saved);
+    if counts.installed(kind) >= kind.max() {
+        return format!(
+            "upgrade: {id} already holds the maximum of {} {} upgrades.",
+            kind.max(),
+            kind.name()
+        );
+    }
+    let place = ItemPlace::PlayerHand {
+        player: player.uuid(),
+        hand: Hand::Main,
+    };
+    let held = place.stack(host);
+    let holding = held
+        .as_ref()
+        .is_some_and(|stack| stack.item().id(&*host) == kind.item_id() && stack.count() > 0);
+    if !holding {
+        return format!("upgrade: no {} in the main hand.", kind.item_id());
+    }
+    let Some(resource) = place.resource(host) else {
+        return format!("upgrade: no {} in the main hand.", kind.item_id());
+    };
+    let level = host.level(host.dimension());
+    let outcome = host.transaction(|host, tx| -> Result<UpgradeCounts, ()> {
+        if place.extract(host, tx, &resource, 1) == 0 {
+            return Err(());
+        }
+        counts.install(kind, 1);
+        let Some(level) = level else { return Err(()) };
+        let Some(entity) = host.block_entity(level, pos) else {
+            return Err(());
+        };
+        entity
+            .merge_data(host, upgrades_patch(counts))
+            .map_err(|_| ())?;
+        Ok(counts)
+    });
+    match outcome {
+        Ok(counts) => format!(
+            "upgrade: installed 1 {} upgrade at {} {} {} (speed {}/{}, energy {}/{}).",
+            kind.name(),
+            pos[0],
+            pos[1],
+            pos[2],
+            counts.speed,
+            UpgradeKind::Speed.max(),
+            counts.energy,
+            UpgradeKind::Energy.max()
+        ),
+        Err(()) => "upgrade: the upgrade could not be installed.".to_owned(),
+    }
+}
+
+/// `/mekanism upgrade speed|energy remove <pos>`: take one installed upgrade
+/// of a kind back out and return its item to the caller's hand (upstream's
+/// GUI uninstall), in one transaction with the count write.
+pub(crate) fn remove_upgrade(
+    host: &mut dyn ServerHost,
+    source: &CommandSource,
+    pos: [i32; 3],
+    kind: UpgradeKind,
+) -> String {
+    let CommandSource::Player { player, .. } = source else {
+        return "upgrade: removing needs a player to return the upgrade to.".to_owned();
+    };
+    let (id, saved) = match upgrade_target(host, pos) {
+        Ok(found) => found,
+        Err(line) => return line,
+    };
+    let mut counts = read_upgrades(&saved);
+    if !counts.remove_one(kind) {
+        return format!("upgrade: no {} upgrade is installed in {id}.", kind.name());
+    }
+    let Some(resource) = Identifier::parse(kind.item_id())
+        .ok()
+        .and_then(|item| host.item_key(&item))
+        .and_then(|key| ItemStack::new(key, 1))
+        .map(|stack| ItemResource::of(&stack))
+    else {
+        return format!("upgrade: {} is unknown here.", kind.item_id());
+    };
+    let place = ItemPlace::PlayerHand {
+        player: player.uuid(),
+        hand: Hand::Main,
+    };
+    let level = host.level(host.dimension());
+    let outcome = host.transaction(|host, tx| -> Result<UpgradeCounts, ()> {
+        let Some(level) = level else { return Err(()) };
+        let Some(entity) = host.block_entity(level, pos) else {
+            return Err(());
+        };
+        entity
+            .merge_data(host, upgrades_patch(counts))
+            .map_err(|_| ())?;
+        if place.insert(host, tx, &resource, 1) == 0 {
+            return Err(());
+        }
+        Ok(counts)
+    });
+    match outcome {
+        Ok(counts) => format!(
+            "upgrade: removed 1 {} upgrade at {} {} {} (speed {}/{}, energy {}/{}).",
+            kind.name(),
+            pos[0],
+            pos[1],
+            pos[2],
+            counts.speed,
+            UpgradeKind::Speed.max(),
+            counts.energy,
+            UpgradeKind::Energy.max()
+        ),
+        Err(()) => "upgrade: the upgrade could not be removed.".to_owned(),
+    }
 }
 
 #[cfg(test)]
@@ -4499,7 +4894,8 @@ mod tests {
                     progress: 0
                 },
                 &ItemAmount::default(),
-                &ItemAmount::new("minecraft:gravel", 1)
+                &ItemAmount::new("minecraft:gravel", 1),
+                UpgradeCounts::default()
             ),
             "mekanism:crusher: 10000/20000 FE, progress 0/200, input empty x0, \
              output minecraft:gravel x1"
@@ -4576,7 +4972,8 @@ mod tests {
                     progress: 91
                 },
                 &empty,
-                &empty
+                &empty,
+                UpgradeCounts::default()
             ),
             "mekanism:energized_smelter: 5450/20000 FE, progress 91/200, input empty x0, \
              output empty x0"
@@ -4588,7 +4985,8 @@ mod tests {
                 CHAMBER_OPERATION.ticks,
                 Machine::default(),
                 &ItemAmount::new("minecraft:iron_ore", 1),
-                &ItemAmount::new("mekanism:dust_iron", 2)
+                &ItemAmount::new("mekanism:dust_iron", 2),
+                UpgradeCounts::default()
             ),
             "mekanism:enrichment_chamber: 0/20000 FE, progress 0/200, input minecraft:iron_ore x1, \
              output mekanism:dust_iron x2"
@@ -4673,7 +5071,13 @@ mod factory_support_tests {
             },
         ];
         assert_eq!(
-            factory_info_text(PURIFYING_FACTORY, PURIFYING_FACTORY_CAPACITY, 0, &processes),
+            factory_info_text(
+                PURIFYING_FACTORY,
+                PURIFYING_FACTORY_CAPACITY,
+                0,
+                &processes,
+                UpgradeCounts::default()
+            ),
             "mekanism:basic_purifying_factory: 0/120000 FE (3 processes), \
              progress 0/200, input empty x0, output mekanism:clump_iron x9"
         );
@@ -4692,7 +5096,13 @@ mod factory_support_tests {
             FactoryProcess::default(),
         ];
         assert_eq!(
-            factory_info_text(PURIFYING_FACTORY, PURIFYING_FACTORY_CAPACITY, 1_000, &mixed),
+            factory_info_text(
+                PURIFYING_FACTORY,
+                PURIFYING_FACTORY_CAPACITY,
+                1_000,
+                &mixed,
+                UpgradeCounts::default()
+            ),
             "mekanism:basic_purifying_factory: 1000/120000 FE (3 processes), \
              progress 120/200, input mixed x3, output mixed x9"
         );
@@ -5198,5 +5608,103 @@ mod condensentrator_glue_tests {
             "mekanism:rotary_condensentrator: 19950/20000 FE, progress 0/1, \
              water 999/10000 mB, gas mekanism:water_vapor 1/10000, mode condensentrating"
         );
+    }
+}
+
+/// Slice 22: the saved upgrade state. Upstream's `Upgrade.saveMap` writes the
+/// `upgrades` list of `{type: ordinal, amount}` compounds (SPEED = 0, ENERGY =
+/// 1); the read side is `Upgrade.buildMap`, which drops non-positive amounts.
+#[cfg(test)]
+mod upgrade_glue_tests {
+    use super::*;
+    use crate::runtime::{UpgradeCounts, UpgradeKind};
+
+    /// Build one saved entry the way upstream's `getTag` writes it.
+    fn entry(kind: UpgradeKind, amount: i32) -> Tag {
+        Tag::Compound(Compound::from([
+            ("type".into(), Tag::Int(kind.ordinal())),
+            ("amount".into(), Tag::Int(amount)),
+        ]))
+    }
+
+    #[test]
+    fn the_saved_upgrades_read_back_upstreams_list_shape() {
+        let mut saved = Tag::Compound(Compound::new());
+        if let Tag::Compound(nbt) = &mut saved {
+            nbt.insert(
+                "upgrades".into(),
+                Tag::List(vec![
+                    entry(UpgradeKind::Speed, 3),
+                    entry(UpgradeKind::Energy, 1),
+                ]),
+            );
+        }
+        let counts = read_upgrades(&saved);
+        assert_eq!(counts.installed(UpgradeKind::Speed), 3);
+        assert_eq!(counts.installed(UpgradeKind::Energy), 1);
+
+        // The patch a merge writes is the same list, nonzero kinds only.
+        let mut counts = UpgradeCounts::default();
+        assert_eq!(counts.install(UpgradeKind::Energy, 2), 2);
+        let patch = upgrades_patch(counts);
+        let written = Tag::Compound(patch.clone());
+        assert_eq!(read_upgrades(&written), counts);
+
+        // A fresh block entity (no key) and a zero/unknown entry read empty,
+        // as `buildMap` drops them.
+        assert_eq!(
+            read_upgrades(&Tag::Compound(Compound::new())),
+            UpgradeCounts::default()
+        );
+        let mut saved = Tag::Compound(Compound::new());
+        if let Tag::Compound(nbt) = &mut saved {
+            nbt.insert(
+                "upgrades".into(),
+                Tag::List(vec![
+                    entry(UpgradeKind::Speed, 0),
+                    Tag::Compound(Compound::from([
+                        ("type".into(), Tag::Int(9)),
+                        ("amount".into(), Tag::Int(4)),
+                    ])),
+                ]),
+            );
+        }
+        assert_eq!(read_upgrades(&saved), UpgradeCounts::default());
+    }
+
+    #[test]
+    fn only_the_shared_core_machines_take_upgrades() {
+        // The machines whose tick runs the shared operation core (the three
+        // item machines, the two gas machines and the five basic factories).
+        for id in [
+            SMELTER,
+            CHAMBER,
+            CRUSHER,
+            INJECTION,
+            PURIFICATION,
+            SMELTING_FACTORY,
+            ENRICHING_FACTORY,
+            CRUSHING_FACTORY,
+            INJECTING_FACTORY,
+            PURIFYING_FACTORY,
+        ] {
+            assert!(supports_upgrades(id), "{id} takes upgrades");
+        }
+        for id in [
+            WASHER,
+            CRYSTALLIZER,
+            DISSOLUTION,
+            OXIDIZER,
+            INFUSER,
+            SEPARATOR,
+            CONDENSENTRATOR,
+            CUBE,
+            ADVANCED_CUBE,
+            CABLE,
+            CHEMICAL_TANK,
+            "minecraft:chest",
+        ] {
+            assert!(!supports_upgrades(id), "{id} takes no upgrades this slice");
+        }
     }
 }

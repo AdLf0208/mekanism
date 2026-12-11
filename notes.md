@@ -5394,3 +5394,193 @@ info` progress reaches the finish before the no-upgrade control's 200th tick, wi
 asserted exactly), while an Energy Upgrade raises the accepted charge toward the multiplied
 buffer and a no-upgrade differential smelter spends the plain 10,000 FE over 200 ticks.
 
+## Slice 22 — speed and energy upgrades (0.2.22, 2026-12-11)
+
+### The scope authority, quoted
+
+Slice 21's *Next slice* above, from `FINDINGS.md` *Next slices* item 5. Scoped there to its first
+provable core: speed and energy upgrades on the recipe machines, multipliers read from the jar
+first. This slice is that core (`config/…` values, redstone control, side configuration, the
+Configurator and the ejector stay gaps).
+
+### What the jar says (numbers with their files)
+
+Read from the pack jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1
+`b78945c40cfe7640408f3fd1e44da385a8c8b805`) with `javap` (analysis only; evidence
+`../_shared/evidence/mekanism/slice22-javap-Upgrade.log`,
+`slice22-javap-MekanismUtils.log`, `slice22-javap-GeneralConfig.log`):
+
+| value | source | port |
+|---|---|---|
+| SPEED and ENERGY maxStack **8** each, ordinals **0 and 1** | `mekanism/api/Upgrade.class` static init (`bipush 8` twice; `$values` order SPEED, ENERGY, FILTER, CHEMICAL, MUFFLING, ANCHOR, STONE_GENERATOR) | `UpgradeKind::max` = 8, `ordinal()` 0/1 |
+| saved shape: `upgrades` list of `{type: ordinal, amount}` | `Upgrade.saveMap`/`buildMap`/`getTag` | `read_upgrades`/`upgrades_patch` |
+| `maxUpgradeMultiplier` default **10** | `GeneralConfig` (`defineInRange(..., 10, 1, ...)`) | `MAX_UPGRADE_MULTIPLIER = 10.0` |
+| ticks `base * 10^(-speed/8)` truncated, min 1 | `MekanismUtils.getTicksD`/`getTicks` + `MathUtils.clampToInt` (`d2i`) | `UpgradeCounts::upgraded_ticks` |
+| FE/tick `ceil(base * 10^(2*speed/8 - energy/8))` | `MekanismUtils.getEnergyPerTick` (`ceilToLong`) | `upgraded_usage` |
+| buffer `base * 10^(energy/8)` truncated | `MekanismUtils.getMaxEnergy` (`clampToLong`) | `upgraded_capacity` |
+| install installs at most the room to the cap, through a slot over 20 ticks | `TileComponentUpgrade.tickServer`/`addUpgrades` (`UPGRADE_TICKS_REQUIRED` 20) | `UpgradeCounts::install`; the slot and its delay are the recorded deviation below |
+
+For the Energized Smelter (200 ticks, 50 FE/t, 20,000 FE — the port's measured baseline, below)
+one Speed Upgrade is `200 * 10^(-1/8)` = 149.97.. → **149 ticks** at
+`ceil(50 * 10^(1/4))` = **89 FE/t**, **13,261 FE** an operation; one Energy
+Upgrade is `20,000 * 10^(1/8)` = 26,670.42.. → **26,670 FE** of buffer at
+`ceil(50 * 10^(-1/8))` = 38 FE/t when it is the only kind installed.
+
+### The surface gate, before any code
+
+| surface | verdict |
+|---|---|
+| item registration (two plain items, jar art) | **present** — the gunpowder-template item shape every item here uses |
+| install surface | **command harness** (`/mekanism upgrade speed\|energy [remove] <pos>`, op 2): the machines draw the vanilla furnace menu (no upgrade slot) and the factories draw none, so upstream's upgrade inventory slot is `blocked(vanilla-furnace-menu-slot)` here; the command consumes one item from the caller's main hand in the same transaction as the count write (the Configurator/mode precedent) |
+| saved per-machine state | **present** — the upstream `upgrades` list in the block entity's compound, read back by `/data get block` and surviving relaunch (U7) |
+| tick/FE effects on the shared core | **present** for the ten machines on `process_tick`/`process_gas_tick`/`process_factory_tick`/`process_gas_factory_tick` (3 item machines, 2 gas machines, 5 basic factories) |
+| parsed info readout | **present** — add `, speed x/8, energy y/8`, effective capacity and upgraded tick denominator (U2–U4) |
+| fluid/chemical-tank machines (washer, crystallizer, dissolution, oxidizer, infuser, separator, condensentrator) | `blocked(process_*_tick upgrade semantics)`: their ticks spend fluid/chemical per operation and the 1-tick machines would need operations-per-tick; the install command refuses them by name (`supports_upgrades`), no package behaviour faked |
+| cubes and cables | take no upgrades here (storage/transmitters, not recipe machines) |
+
+### Red → green
+
+`../_shared/evidence/mekanism/slice22-unit-red.log`: **44 errors** on the untouched tree, first
+`cannot find type UpgradeKind`. Then the pure counts/formulas, the saved-shape glue and the four
+Part wirings made the crate green: **173 passed** (was 164; +7 `runtime::upgrade_tests`,
++2 `support::upgrade_glue_tests`), clippy `-D warnings` clean, fmt clean.
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| the two upgrade items (registration, jar art, lang, tab) and their recipes | **tested** | U0 give-able; U8 crafts both (`tools/carry_upgrades.py --check`: 4 carried files) beside every other carried recipe |
+| install consumes one held item; an empty hand is refused by name | **tested** | U1: `installed 1 speed upgrade ... (speed 1/8, energy 0/8)`, hand count 0 after; second attempt answers `no mekanism:upgrade_speed in the main hand` |
+| the cap is eight and a ninth is refused | **tested** | U3: eight installs on a fresh smelter, ninth answers `already holds the maximum of 8 speed upgrades`, hand keeps the ninth; unit `eight_each_is_the_jar_maximum_and_install_stops_there` |
+| speed: 149 ticks at 89 FE/t (13,261 FE); the plain differential's measured 200 ticks / 10,000 FE in the same run | **tested** | U4 under `/tick freeze` + batched steps: at 148 ticks A reads progress 148 with 89 FE left (148×89 spent), B progress 148 with 2,600 left (148×50 spent); at 149 A has produced and spent 13,261 while B is at 149 unproduced; at 200 B produces having spent 10,000 |
+| energy: the buffer is 26,670 FE and fills clamp to it through the capability | **tested** | U2 parsed `0/26670 FE`; U5 an advanced cube→cable fill stops at exactly 26,670 and a third tick moves nothing (the dynamic handler, not the harness clamp) |
+| removal returns the item and restores the baseline | **tested** | U6: `removed 1 speed upgrade ... (speed 0/8, energy 0/8)`, item back in inventory, info denominator 200 again, next operation 199 ticks unfinished + 1 tick finished for exactly 10,000 FE; unit `removal_restores_the_baseline` |
+| saved state survives relaunch | **tested** | U7: after save/quit/relaunch C still reads `26670/26670 FE ... energy 1/8` and `data get block ... upgrades` shows the `{amount: 1, type: 1}` entry |
+| the counterfactual can fail | **tested** | `SELFTEST=upgrades` → `FAIL: selftest: the upgraded smelter was expected to still be working at tick 149...` + `EXIT:1` (`e2e-upgrades-selftest.log`) |
+| gas machines/factories honour the same counts in their ticks | **tested (unit)** | the derivation is the one `upgraded_machine` helper all four Parts share; no separate in-game leg this slice (the smelter is the brief's proof machine) |
+| CHEMICAL, FILTER, MUFFLING, ANCHOR, STONE_GENERATOR upgrades | **not ported** | kinds beyond this slice's scope; only SPEED/ENERGY items register |
+| washer/crystallizer/dissolution/oxidizer/infuser/separator/condensentrator upgrades | **blocked(process_*_tick upgrade semantics)** | see the gate table; the command refuses them by name and their ticks are untouched |
+| upstream's upgrade GUI slot and its 20-tick install delay | **blocked(vanilla-furnace-menu-slot)** | the command harness stands in (above); the delay is not modelled |
+| `config/mekanism/…` usage/storage values, redstone control, side config, Configurator, ejector | **not ported** | the rest of FINDINGS item 5, unchanged gaps |
+
+### The ladder (pin `11cd443`; one lease per step, `CARGO_INCREMENTAL=0`, no `--target-dir`)
+
+| Step | Command | Result |
+|---|---|---|
+| tests RED | `cargo test --offline` on the untouched tree (forwarded, `BUILD_LOCAL` unset) | **44 errors**, `UpgradeKind` missing (`slice22-unit-red.log`) |
+| tests | `cargo test --offline` (forwarded) | **173 passed** (`slice22-unit-final.log`, also refreshed into `sdk-test.log` for the package gate) |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` (forwarded) | exit 0 (`slice22-clippy-final.log`, refreshed into `sdk-clippy.log`) |
+| format | `cargo fmt --check` (forwarded) | exit 0 after applying its nine hunks by hand (`slice22-fmt-final.log`; forwarded apply does not pull files back) |
+| recipe tables / art / tags | `tools/slice20-checks.sh` (forwarded; carry list gains `upgrades`) | green, `4 carried files match the jar` for upgrades, 30 blocks (`slice22-recipe-tables.log`) |
+| package, twice | `cargo horizon-mod build` (forwarded) | **308,185 B**, `cmp` identical twice, sha256 in the changelog (`slice22-build.log`, `slice22-build-second.log`) |
+| registry check | `cargo horizon-mod check mekanism.hmod` (scoped-local env, `BUILD_LOCAL=1`, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`) | exit 0 (`slice22-check.log`) |
+| fits, the pin / another build | `cargo horizon-mod fits ... --build 11cd4438...` / `--build 0b14f8a` (scoped-local `BUILD_LOCAL=1`) | `made for` / `fits`, both exit 0 |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0 |
+| launcher build | `launcher-game.sh build mekanism --rebuild` (slot step, `BUILD_LOCAL=1`: the launcher itself cannot run on the remote box) | `Compiling mekanism (1 of 1)`, `native-11cd443-4ffed4444f5c` (`slice22-launcher-build.log`) |
+| bounded upgrades leg | `tools/e2e-upgrades.sh` (slot e2e step, `BUILD_LOCAL=1`) | **PASS + EXIT:0** (`e2e-upgrades.log`) |
+| counterfactual | `SELFTEST=upgrades` on the same leg | **FAIL + EXIT:1** (`e2e-upgrades-selftest.log`) |
+| cubes / condensentrator / acid legs | `tools/e2e-cubes.sh`, `e2e-cond.sh`, `e2e-cond-rev.sh`, `e2e-acid.sh` + their SELFTEST flips | all green on the 0.2.22 bytes (`slice22-bounded-legs.log`) |
+| full package leg | `tools/e2e.sh` (slot e2e step, `BUILD_LOCAL=1`) | **PASS + EXIT:0** on attempt 3 (`e2e-slice22-package.log`) — B1 crafts twenty-one recipes, A1 gives forty-seven items; attempts 1–2 timed out at V2's fluid poll under load and are rename-preserved (`e2e-slice22-package-attempt{1,2}-fluidlag.log`) |
+
+Scoped-local steps this slice: `check`/`fits` and the launcher build and the
+e2e legs ran with `BUILD_LOCAL=1` in the environment (the port's recorded
+precedent: the registry check wants the SDK channel the remote runner lacks
+cleanly, and the launcher binary needs libraries the remote box does not
+have); unit/clippy/fmt/tables/package-build forwarded with `BUILD_LOCAL`
+unset.
+
+### Harness defects found and fixed this slice (assertions unchanged)
+
+1. **`say "mekanism upgrade $@"`** in the bounded leg sent only the first word
+   (`/mekanism upgrade speed`, no position): inside double quotes `$@` is
+   per-word. Attempt 1 died silently because the poll's `fail` ran inside a
+   command substitution. Fixed to `$*` (the chemical family's shape) and the
+   timeout now reports on stderr before returning; a standalone probe
+   (`slice22-probe-upgrade.log`) proved the product path itself was sound.
+2. **`tick step 148` steps nothing here**: the multi-tick form is refused
+   (silently, since `ctl command` answers `ok:true` anyway), measured as
+   progress 3 after a supposed 148 steps. The leg loops single `tick step 1`
+   commands, and freezes the game *before* charging (attempt 2 leaked 4–6
+   ticks between charge and freeze).
+3. **`fluid_once`'s 30-poll window** timed out at V2 twice under the loaded
+   queue, its "last" line being the persistence phase's identical insert.
+   Widened to 150 passes (slice 21's info-poll widening, same class); attempt
+   3 then passed. The stale no-EXIT log a forwarded sync pulled back
+   (`e2e-attempt-idle-timeout.log`) was rename-preserved again
+   (`.stale-noexit3`), restoring the bare-form gate.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The formulas, caps and saved shape above are the
+jar's own; the one wrong number found this slice was in this port's own
+first draft of the eight-of-each unit test (it expected five times the draw
+the formula gives at full speed *and* full energy), corrected before any
+production code existed.
+
+### Deviations this slice records
+
+- **Install/remove are commands, not the GUI slot.** Upstream installs from an
+  upgrade inventory slot over 20 ticks and uninstalls from its GUI window;
+  this port draws no machine GUI of its own (the vanilla furnace menu, and no
+  menu for the factories), so `/mekanism upgrade speed|energy [remove]` is
+  the surface, consuming/returning one main-hand item transactionally. The
+  20-tick install delay is not modelled.
+- **A creative hand installs without consuming** (and a removal into a
+  creative hand duplicates the item), the SDK's creative-exchange rule the
+  gauge dropper already records; the in-game proof switches to survival for
+  the consume/return assertions.
+- **Capacity lives in a per-entity handler.** The declared buffer's capacity
+  is fixed per block, so the ten upgradeable machines answer `horizon:energy`
+  themselves (`MachineEnergy`), insert-only as before, clamping every fill to
+  `base * 10^(energy/8)` in the saved `energy` int. Removing energy upgrades
+  while over the shrunken buffer clamps on the next read, as a shrink must.
+- **Gas totals scale with the shorter operation.** A speed-upgraded gas
+  machine spends its deterministic per-tick gas for fewer ticks; upstream's
+  randomized-consumption mean multiplier is the slice-5 recorded deviation,
+  unchanged.
+- **Recipes use iron for the infused alloy** (alloy tiers are not registered);
+  the dusts and glass are the jar's own ingredients. The other five upgrade
+  kinds' items and recipes are not carried.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.22) — supersedes 0.2.21
+
+> **0.2.22 — speed and energy upgrades on the shared recipe-machine core.**
+> The Speed and Energy Upgrade items (the jar's art, names, tab entries and
+> stand-in recipes over the registered osmium/gold dusts) install into a
+> machine's saved `upgrades` counts — at most eight of each kind, upstream's
+> `Upgrade` caps, saved in upstream's `{type, amount}` list shape — through
+> `/mekanism upgrade speed|energy [remove]`, consuming one held item in the
+> same transaction. The jar's `MekanismUtils` formulas follow on all ten
+> shared-core machines (the three item machines, the two gas machines, the
+> five basic factories): ticks `base x 10^(-speed/8)`, FE per tick
+> `base x 10^(2*speed/8 - energy/8)`, buffer `base x 10^(energy/8)`, with
+> `maxUpgradeMultiplier` 10. Proven in game under a frozen, tick-stepped
+> game: one Speed Upgrade smelts in **149 ticks at 89 FE/t (13,261 FE)**
+> against the plain differential's measured **200 ticks / 10,000 FE** in the
+> same run; one Energy Upgrade raises the accepted charge to exactly
+> **26,670 FE** through the energy capability itself and no tick pushes past
+> it; the ninth upgrade is refused at the cap; removal returns the item and
+> restores the plain baseline; the counts survive a save and relaunch in the
+> saved list; and both new recipes craft. Package: **468 entries, 308,185 B**,
+> sha256 `bc2cb07f55e1d88f4dda6a5abcb7d181105746d6b1b4ddaa9a23823dafbc9c73`;
+> at pin `11cd443`; 173 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the advanced/elite/ultimate factory tiers — `FINDINGS.md` *Next slices* item 3
+("advanced/elite/ultimate factories"), the factory half of the tier table slice 21 did for
+cubes and cables. Measured from the jar this session (`FactoryTier` static init):
+BASIC 3 processes, ADVANCED **5**, ELITE **7**, ULTIMATE **9** processes, with each factory's
+buffer at the slice-7 rule (`max(base storage / 2, base usage) x processes`) and gas factories'
+shared tank at 210 per process. It fits the `deep` tier as the same machines shape (the
+five basic factories' Part over a wider process count — no new capability, entity or
+renderer), and upgrades now compose with it (the counts above derive each process's
+operation). **In-game assertion:** an Advanced Smelting Factory (5 processes) with five ore
+in its five input slots finishes five ingots for 5 x 10,000 FE and reports
+`0/50000 FE (5 processes), progress 0/200` through `/mekanism info` before the run, while a
+basic factory with the same five ore inputs finishes only three inputs' worth in the same
+ticks and an Ultimate Purifying Factory (9 processes) draws exactly 9 x 200 oxygen for nine
+ore into 27 clumps; `SELFTEST=factory-tiers` omitting one input slot flips the count.
+

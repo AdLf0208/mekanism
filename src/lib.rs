@@ -87,6 +87,22 @@ impl Hooks for Mod {
         event
             .commands
             .push(Command::op("mekanism mode <pos:block_pos>", 2));
+        // Slice 22: install/remove one SPEED or ENERGY upgrade — the harness's
+        // stand-in for upstream's upgrade inventory slot.
+        event
+            .commands
+            .push(Command::op("mekanism upgrade speed <pos:block_pos>", 2));
+        event
+            .commands
+            .push(Command::op("mekanism upgrade energy <pos:block_pos>", 2));
+        event.commands.push(Command::op(
+            "mekanism upgrade speed remove <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism upgrade energy remove <pos:block_pos>",
+            2,
+        ));
         // Slice 4's chemical capability: read it as a consumer through the key,
         // put a chemical in and take one out through it, and read the item's.
         event.commands.push(Command::new("mekanism chemical list"));
@@ -174,6 +190,30 @@ impl Hooks for Mod {
                     ["mekanism", "progress"] => support::progress_line(host, *pos)
                         .unwrap_or_else(|| "No block entity there.".to_owned()),
                     ["mekanism", "mode"] => support::toggle_mode(host, *pos),
+                    ["mekanism", "upgrade", "speed"] => support::install_upgrade(
+                        host,
+                        event.source,
+                        *pos,
+                        runtime::UpgradeKind::Speed,
+                    ),
+                    ["mekanism", "upgrade", "energy"] => support::install_upgrade(
+                        host,
+                        event.source,
+                        *pos,
+                        runtime::UpgradeKind::Energy,
+                    ),
+                    ["mekanism", "upgrade", "speed", "remove"] => support::remove_upgrade(
+                        host,
+                        event.source,
+                        *pos,
+                        runtime::UpgradeKind::Speed,
+                    ),
+                    ["mekanism", "upgrade", "energy", "remove"] => support::remove_upgrade(
+                        host,
+                        event.source,
+                        *pos,
+                        runtime::UpgradeKind::Energy,
+                    ),
                     ["mekanism", "chemical", "read"] => support::chemical_readout(host, *pos),
                     ["mekanism", "chemical", "insert"] => {
                         let Some(CommandArgumentValue::Integer(amount)) =
