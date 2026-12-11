@@ -5150,3 +5150,247 @@ Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-de
 > for` at the pin and `fits` at `0b14f8a`; 160 tests, clippy `-D warnings` clean; bounded game leg
 > `PASS` + `EXIT:0`, the unmodded game `EXIT:1`, `SELFTEST=condensentrating` `EXIT:1`, the full package
 > leg `PASS` + `EXIT:0`, and 16/16 e2e logs green under `--strict`.
+
+## Reconciliation — 0.2.19/0.2.20 at pin 11cd443 (2026-12-11)
+
+### Provenance `.18 → .20` (measured from the artefacts)
+
+- **0.2.18** (slice 20 above): documented, 286,578 B, sha256
+  `4a21b34897895797db27f8f15ae1d54174d3a33a01d35347fb8002938fec5c04`, 430 entries, pin
+  `0a875da`. This is the head recorded on the retained PR.
+- **0.2.19**: mechanical repin re-cut at `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` by the
+  orchestrator — 286,577 B, sha256 `38dfdf57…`, manifest-only change (per
+  `../_shared/evidence/mekanism/repin-11cd443/LOG.md`). The same log records a version
+  drift found on the way (`horizon-mod.toml` 0.2.19 vs `Cargo.toml` 0.2.18), set to
+  0.2.20 in both files by the next agent.
+- **0.2.20**: 0.2.19 plus a tier implementation added 2026-12-09 by a prior agent
+  (`ses_e5da5ae7`, tail of the same LOG.md): the six advanced/elite/ultimate cube and
+  cable blocks with carried art, the `CubeTier`/`CABLE_TIERS` tables, and e2e phase X.
+  Entry diff against the 0.2.17 evidence package is exactly those 30 content files.
+  Rebuilt package at dispatch: 297,741 B, sha256 `9875669a…`. **Undocumented at
+  dispatch:** no notes section, the repin ladder logs (11:53–11:57) predate the 12:34
+  build, and no counterfactual log existed at this pin — `check-slice --strict` exited 1
+  ("counterfactual missing", "notes.md never names the 11cd443 pin"). A full-leg PASS log
+  on those bytes did exist (`repin-11cd443/e2e-0.2.20-default.log`, PASS + EXIT:0).
+
+### Defects found by the reconcile ladder, fixed in the tree
+
+1. **`cargo fmt --check` red** on the draft (import order in `support.rs`, one assert
+   line in `runtime.rs`). Fixed with the fmt diff; forwarded apply does not pull files
+   back, so the exact diff was applied by edit and re-checked clean.
+2. **Six tier blocks missing from `minecraft:mineable/pickaxe`**
+   (`tools/check-block-tags.py`: 6 problems over 30 declared blocks) — a survival break
+   would have dropped nothing. Added to `data/minecraft/tags/block/mineable/pickaxe.json`;
+   the check is green (30 blocks).
+
+### The ladder on the reconciled 0.2.20 tree (pin `11cd443`, one lease per step)
+
+| Step | Command | Result |
+|---|---|---|
+| tests | `cargo test --offline` (forwarded) | **164 passed** (160 at 0.2.18 + 4 tier tests), 0 failed (`repin-11cd443/recon-test.log`) |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` (forwarded) | exit 0 (`recon-clippy.log`) |
+| format | `cargo fmt --check` (forwarded) | exit 0 after the fix above (`recon-fmt.log`) |
+| recipe tables / art / tags | `tools/slice20-checks.sh` (forwarded) | 163/136/156/79/15/7/7/12/1/2/1/1 rows; 30 blocks tagged; `mekanism: ok` (`recon-recipe-tables.log`) |
+| package, twice | `rm -f Cargo.lock && cargo horizon-mod build` (forwarded) | **297,785 B**, byte-identical twice, sha256 `4bc7e4182e2ae335c4b8b40a4ba6e98f9b114ce51cce4cdaf62b3abd5a9c2da1` (`recon-build.log`, `recon-build-second.log`) |
+| registry check | `cargo horizon-mod check mekanism.hmod` (scoped `BUILD_LOCAL=1`, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`) | exit 0, `mekanism 0.2.20 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, 460 entries (`recon-check-fits.log`) |
+| fits, the pin | `cargo horizon-mod fits … --build 11cd4438…` | `11cd443  made for`, exit 0 |
+| fits, a different build | `cargo horizon-mod fits … --build 0b14f8a` (default SDK index) | `0b14f8a  fits`, exit 0 |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1** (`recon-verify-package.log`) |
+| launcher build | `launcher-game.sh build mekanism --rebuild` | `native-11cd443-4e9b3d9f4e04`, mekanism 0.2.20 (`recon-launcher-build.log`) |
+
+Scoped `BUILD_LOCAL=1` steps this reconcile: the recipe-table checks' first local attempt
+read the wrong prepared-resources default and was rerun forwarded; `check`/`fits` ran
+scoped-local as above (the remote lacks the wasm32 SDK channel for them; the pin leg ran
+with `HORIZON_SDK_BASE` exported, the different-build leg with the default index, which
+is the only one carrying `0b14f8a`).
+
+Stale logs rename-preserved (never hand-edited): `e2e-attempt-idle-timeout.log` →
+`e2e-attempt-idle-timeout.log.stale-noexit` (no EXIT line; it failed
+`check-e2e-logs --strict`), and the five 0-byte fmt logs → `*.log.stale-0byte`
+(`fmt-helper`, `fmt`, `slice6-fmt`, `slice18-fmt`, `sdk-fmt`). Fresh fmt evidence is
+`repin-11cd443/recon-fmt.log`.
+
+### Step 1 checkpoint (2026-12-11)
+
+The bounded legs at this pin on the reconciled 0.2.20 bytes: condensentrator forward
+PASS + `EXIT:0` (`repin-11cd443/e2e-recon-cond.log`), its `SELFTEST=condensentrator`
+counterfactual FAIL + `EXIT:1` (`e2e-recon-cond-selftest.log`: "neighbour vapour:
+expected [(mekanism:water_vapor, 2)], got [(mekanism:water_vapor, 1)]"), and the reverse
+condensentrating leg PASS + `EXIT:0` (`e2e-recon-cond-rev.log`), alongside the pre-existing
+full-leg PASS on the draft bytes (`e2e-0.2.20-default.log`). Gates on this tree, before
+any Step 2 byte change:
+
+```
+$ python3 ports/tools/check-slice.py mekanism --strict
+ok mekanism: pin, ladder, both verdicts, notes        (exit 0)
+$ python3 ports/tools/check-e2e-logs.py mekanism --strict
+logs=11 ok=11 missing-exit=0 bad-exit=0                (exit 0)
+```
+
+## Slice 21 — energy cube and universal cable tiers (0.2.21, 2026-12-11)
+
+### The scope authority, quoted — and corrected by the jar
+
+`FINDINGS.md` *Next slices* item 4 (verbatim):
+
+> **Tiers**: advanced/elite/ultimate energy cubes and cables (same code, different constants — a tier
+> table).
+
+and slice 20's *Next slice* assertion, which named an Advanced cube of **8,000,000 FE**, an Advanced
+cable buffer of **24,000 FE** and a basic-cable differential of 8,000. **Those draft numbers are
+wrong against the jar** (they are a ×2 cube / ×3 cable ladder that no upstream table has). Read from
+the pack jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1 `b78945c40cfe7640408f3fd1e44da385a8c8b805`,
+`javap` on the static initializers; `../_shared/evidence/mekanism/slice21-javap-energycubetier.log`,
+`slice21-javap-cabletier.log`, re-verified this session):
+
+| tier | `EnergyCubeTier` (capacity; per-call rate) | `CableTier` (buffer) |
+|---|---|---|
+| BASIC | 4,000,000; 4,000 | 8,000 |
+| ADVANCED | **16,000,000; 16,000** | **128,000** |
+| ELITE | **64,000,000; 64,000** | **1,024,000** |
+| ULTIMATE | **256,000,000; 256,000** | **8,192,000** |
+
+Cubes quadruple per tier, cables multiply by sixteen. (Upstream also has a `CREATIVE` cube tier at
+`Long.MAX_VALUE`; not ported — see gaps.) The prior agent's draft implementation on the reconciled
+0.2.20 tree carried the ×2/×3 numbers; step 2 replaced them with the jar table, red first.
+
+### Red → green
+
+`../_shared/evidence/mekanism/slice21-unit-red.log`: the four tier tests fail on the draft constants
+(`left: 8000000, right: 16000000`; `left: 24000, right: 128000` — 160 passed, those 4 failed).
+`CUBE_TIERS`/`CABLE_TIERS` in `src/runtime.rs` and the manifest/e2e numbers then moved to the jar
+values: **164 passed** (`slice21-unit-green.log`, re-run as `slice21-final-test.log`).
+
+### What ships
+
+- Four cube tiers and four cable tiers as the basic tier's own shape with its own constants:
+  `tier_battery(capacity, rate)` declarations per block in `src/support.rs` — a cube's rate is its
+  tier rate, a cable's rate is its buffer (as basic already was).
+- Content: the six higher-tier blocks (blockstate, model, item model, horizon block declaration,
+  loot table each — 30 files, carried art), in `minecraft:mineable/pickaxe` (the reconcile fix).
+  **No recipes for the higher tiers ship** (the jar's tier recipes need alloy/circuit tiers this
+  port does not register; the blocks are give-placed in the check — recorded gap, not a silent one).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| six tier blocks give-able, place and read back; unknown id refused | **tested** | X0/X1/A2 of the full leg and `tools/e2e-cubes.sh` (bounded) |
+| tier capacities in `/mekanism info` (16M/64M/256M cubes; 128k/1,024k/8,192k cables) | **tested** | X1: `0/16000000 FE`, `0/64000000 FE`, `0/256000000 FE`, `0/128000 FE`, `0/1024000 FE`, `0/8192000 FE` |
+| overcharge clamps to the tier capacity | **tested** | X2: advanced cube reads exactly 16,000,000 after a 20,000,000 write; ultimate 256,000,000 |
+| advanced cube → cable → consumer, stepped one tick at a time | **tested** | X3: +16,000 FE a step (the advanced cube's per-call rate), 128,000 in eight steps, cube 0 |
+| advanced cable's own buffer in one tick | **tested** | X3b: charged 128,000, one stepped tick → consumer exactly 128,000, cable 0 |
+| basic differential: full path and one-tick buffer | **tested** | X4: +4,000 a step (basic cube rate, under the 8,000 buffer) to 24,000 in six steps; X4b: cable charged 24,000 (clamped to its buffer) delivers exactly **8,000** in one tick |
+| no-cable control | **tested** | X5: three stepped ticks, consumer 0, cube still 128,000 |
+| counterfactual (cable omitted) | **tested** | bounded `SELFTEST=cubes`: FAIL `advanced cube->cable step 1 delivered 0 FE in total, expected 16000` + `EXIT:1` (`e2e-slice21-cubes-selftest.log`) |
+| creative cube tier | **not ported** | upstream `CREATIVE(Long.MAX_VALUE, Long.MAX_VALUE)`; no tier block, no declaration |
+| higher-tier crafting recipes | **not ported** | need unregistered alloy/circuit tiers; blocks are give-placed (see above) |
+| cube/cable GUI, side configuration, configurator | **not ported** | the pre-existing recorded deviations for the basic tier, unchanged |
+
+### Measured semantics (where the brief's wording met the artefact)
+
+- **Per-tick delivery from a cube is capped by the cube tier's per-call rate** (4,000 basic,
+  16,000 advanced — the slice-1 recorded deviation, now measured per tier under stepped ticks), so
+  "charge the cube with one cable buffer and hold it all after one tick" is not this port's full-path
+  behaviour; the cable's *buffer* is what leaves in one tick (X3b/X4b, charged directly). Upstream
+  automation extract from a cube is unlimited; the cap is ours and is recorded.
+- **The consumer is the Chemical Injection Chamber** (160,000 FE buffer), not the smelter the
+  slice-20 assertion named: a smelter's 20,000 FE buffer cannot hold a 128,000 transfer, so at a
+  smelter the assertion would have measured the receiver's ceiling, not the cable.
+- One-tick transfers are measured under `/tick freeze` + `/tick step 1` with `data get block …
+  energy` reads (no wait): an unfrozen shell round-trip spans several real-time ticks — the first
+  slice-21 full attempt measured 16,000 FE delivered by a basic cable that only ever moves 4,000 a
+  tick from its cube and 8,000 from its own buffer, and failed on the harness's tick count, not the
+  cable (probes: `slice21-probe-tickfreeze.log`, `slice21-probe-cable-direct.log`).
+
+### Harness defects fixed this slice (assertions unchanged)
+
+1. **X4's "after one tick" sample** counted shell round-trips as ticks (above). Fixed by stepping
+   the frozen game; the differential is now exact per step.
+2. **The V1 first info read after relaunch** came back empty in full-leg attempts 1/3/4/5
+   (`e2e-slice21-package-attempt{1,3-v1flake,4-v1flake,5-v1flake}.log`) at 5 and then 15 polls,
+   while attempt 2 and bounded relaunch probes (`slice21-probe-v1relaunch.log`: identical
+   save/quit/relaunch/place sequence, both read paths answer on poll 1 at ~20 TPS) pass — a
+   load-dependent reply lag in the saturated slot queue, not a port defect (console `data get`
+   reads of the same block entity answered throughout; a far-block probe proved the ctl player is
+   operator, so the inspect-reach rule is not involved: `slice21-probe-reach.log`). Fixed in the
+   harness only: a block-entity readiness poll at V1, `info_once` falls back to `ctl messages`
+   when the log line has not flushed, and the read polls widen 5 → 30 (`chem_once` already polled
+   30 for the same reason). Attempt 6 then passed end to end. The stale no-EXIT log
+   `e2e-attempt-idle-timeout.log` was rename-preserved (`.stale-noexit`), never hand-edited.
+
+### The ladder on the final 0.2.21 tree (pin `11cd443`)
+
+| Step | Command | Result |
+|---|---|---|
+| tests (RED→GREEN) | `cargo test --offline` (forwarded) | red: 4 tier failures on draft constants; green: **164 passed** (`slice21-unit-red.log`, `slice21-final-test.log`) |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` (forwarded) | exit 0 (`slice21-final-clippy.log`) |
+| format | `cargo fmt --check` (forwarded) | exit 0 (`slice21-final-fmt.log`) |
+| recipe tables / art / tags | `tools/slice20-checks.sh` (forwarded) | green; 30 blocks in mineable/pickaxe (`slice21-final-recipe-tables.log`) |
+| package, twice | `rm -f Cargo.lock && cargo horizon-mod build` | **298,107 B**, byte-identical twice, sha256 `eade8576d7cdc54d349ed2e2f1615a86311c3de962d22e8c66c2260f547e5d9b` (`slice21-build.log`, `slice21-build-second.log`) |
+| registry check | `cargo horizon-mod check mekanism.hmod` (scoped-local env, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`) | exit 0, `mekanism 0.2.21 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, 460 entries (`slice21-final-check.log`) |
+| fits, the pin / another build | `cargo horizon-mod fits … --build 11cd4438…` / `--build 0b14f8a` | `made for` / `fits`, both exit 0 |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0 |
+| launcher build | `launcher-game.sh build mekanism --rebuild` | `native-11cd443-db374ea4ab23`, mekanism 0.2.21 (`slice21-launcher-build.log`) |
+| full e2e | `build-slot.sh run --step e2e -- bash tools/e2e.sh` | **PASS + EXIT:0** (`e2e-slice21-package.log`) — X0–X5 above plus every prior family and the acid chain |
+| bounded cubes | `bash tools/e2e-cubes.sh` | **PASS + EXIT:0** (`e2e-slice21-cubes.log`); `SELFTEST=cubes` **FAIL + EXIT:1** (`e2e-slice21-cubes-selftest.log`) |
+| condensentrator legs | `tools/e2e-cond.sh`, `tools/e2e-cond-rev.sh` | both modes **PASS + EXIT:0**, both `SELFTEST` flips **FAIL + EXIT:1**, on the 0.2.21 bytes (`e2e-slice21-cond*.log`, `slice21-bounded-legs.log`) |
+
+Scoped-local steps this slice: `check`/`fits` ran with `BUILD_LOCAL=1` in the environment (the
+port's recorded precedent — the remote runner lacks the wasm32 SDK channel for them in some
+ports; this run still forwarded and passed); unit/clippy/fmt/tables forwarded with `BUILD_LOCAL`
+unset; e2e legs ran through `build-slot.sh` e2e steps on the launcher-built game.
+
+### `## Upstream defects fixed`
+
+None in the upstream artefact. One defect of ours was fixed before publication: the draft tier
+constants (×2 cubes, ×3 cables, inherited from the slice-20 assertion text into the 0.2.20 draft)
+contradicted the jar's ×4/×16 tables — the port now ships the jar's numbers, and the fixed
+behaviour is proven by the red→green tier tests and X1's parsed capacities.
+
+### Version arithmetic
+
+0.2.18 (PR #1829 head, pin `0a875da`) → **0.2.19** mechanical repin re-cut at `11cd443`
+(orchestrator, manifest-only) → **0.2.20** reconciled draft (tier content added, step-1 checkpoint
+above; its fmt/pickaxe fixes land in these bytes) → **0.2.21**: one patch bump for the jar-constant
+correction and final proof. The step-1 gate checkpoint (both gates exit 0 on the reconciled .20
+tree) is recorded in the reconciliation section above; product code did not change after the
+step-2 constant fix, so the package is the slice-21 build byte for byte.
+
+### Changelog (0.2.21) — supersedes 0.2.20 (draft) and the 0.2.18 PR head
+
+> **0.2.21 — the energy cube and universal cable tiers at the jar's constants, reconciled at pin
+> `11cd443`.** Advanced/elite/ultimate energy cubes (16,000,000 / 64,000,000 / 256,000,000 FE) and
+> universal cables (128,000 / 1,024,000 / 8,192,000 FE buffers) join the basic tier (4,000,000 FE,
+> 8,000 FE) as one tier table on the existing block entities — cubes quadruple and cables grow
+> sixteenfold per tier, read from the jar's `EnergyCubeTier`/`CableTier` initializers (the draft
+> ×2/×3 numbers in the 0.2.20 draft were wrong and are corrected here). Proven in game with the
+> game tick-stepped one tick at a time: every tier reports its capacity through `/mekanism info`
+> and clamps overcharges to it; an advanced cube feeds a 160,000 FE consumer 16,000 FE a tick
+> (its per-call rate) for 128,000 in eight ticks; the advanced cable itself delivers its whole
+> 128,000 buffer in one tick against the basic cable's exactly 8,000; a no-cable control moves
+> nothing; omit the cable and the first step assertion fails. Package: **460 entries, 298,107 B**,
+> sha256 `eade8576d7cdc54d349ed2e2f1615a86311c3de962d22e8c66c2260f547e5d9b`; at pin `11cd443`;
+> 164 tests, clippy `-D warnings` clean; full e2e `PASS + EXIT:0` with the condensentrator legs
+> green in both modes.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### `## Next slice`
+
+**Family:** config and upgrades — `FINDINGS.md` *Next slices* item 5, verbatim:
+
+> **Config and upgrades**: `config/mekanism/…` usage/storage values, speed/energy upgrades
+> (`ticksRequired`, `energyPerTick` multipliers), redstone control, side configuration, the
+> Configurator, ejector.
+
+Scoped to its first provable core — **speed and energy upgrades on the recipe machines** (the
+upgrade items, one upgrade slot per machine, and the `ticksRequired`/`energyPerTick` multipliers
+read from the jar's `Upgrade`/`UsageConfig` defaults first): it fits the `deep` tier as the same
+machines shape (one more slot and two multipliers on the shared core — no new capability, entity
+or renderer). **In-game assertion:** a charged Energized Smelter with one iron ore and a Speed
+Upgrade installed completes the operation in the jar's reduced tick count (parsed `/mekanism
+info` progress reaches the finish before the no-upgrade control's 200th tick, with the FE spent
+asserted exactly), while an Energy Upgrade raises the accepted charge toward the multiplied
+buffer and a no-upgrade differential smelter spends the plain 10,000 FE over 200 ticks.
+

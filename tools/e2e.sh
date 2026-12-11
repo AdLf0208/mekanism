@@ -164,6 +164,18 @@
 #     than three operations; a basic smelting factory smelts three ore into
 #     three ingots for its 30,000 FE buffer, an input with no recipe burns
 #     nothing, and a factory's progress array survives save + relaunch.
+#  X  the energy cube and universal cable tiers (slice 21): every tier's
+#     capacity read through `/mekanism info` (cubes 4M/16M/64M/256M, cables
+#     8k/128k/1,024k/8,192k — the jar's EnergyCubeTier/CableTier tables), an
+#     overcharge clamped to the tier, and transfers stepped one tick at a
+#     time under `/tick freeze` (a shell read spans several real-time ticks,
+#     so an unfrozen "one tick" sample measures the harness, not the cable):
+#     the advanced cube feeds the Chemical Injection Chamber (160,000 FE
+#     buffer) 16,000 FE a step — its per-call rate — for 128,000 in eight
+#     steps; the advanced cable charged directly with its 128,000 buffer
+#     delivers all of it in one step against the basic cable's exactly
+#     8,000; a no-cable control moves nothing. SELFTEST=cubes omits the
+#     advanced cable in X3 (also bounded in tools/e2e-cubes.sh).
 #
 # NOCABLE=1 runs the cable scenario without the cable and asserts that the
 # smelter and the chamber stay empty (the differential control passing).
@@ -202,6 +214,12 @@ CONTROL_WORLD=MekanismControl
 SMELTER=mekanism:energized_smelter
 CUBE=mekanism:basic_energy_cube
 CABLE=mekanism:basic_universal_cable
+ADV_CUBE=mekanism:advanced_energy_cube
+ELITE_CUBE=mekanism:elite_energy_cube
+ULT_CUBE=mekanism:ultimate_energy_cube
+ADV_CABLE=mekanism:advanced_universal_cable
+ELITE_CABLE=mekanism:elite_universal_cable
+ULT_CABLE=mekanism:ultimate_universal_cable
 CHAMBER=mekanism:enrichment_chamber
 CRUSHER=mekanism:crusher
 TANK=mekanism:basic_chemical_tank
@@ -274,11 +292,21 @@ fail() {
 info_once() { # info_once X Y Z BLOCK_ID
     say "mekanism info $1 $2 $3" >/dev/null
     ctl wait 4 >/dev/null
-    # Read the game's own log: `ctl messages` reads the window client's chat
-    # buffer, whose sync under load trails the server by a few seconds, while
-    # every chat line reaches `latest.log` when it is shown.
     sleep 0.5
-    grep -aE "\[CHAT\] $4: " "$HORIZON_HOME/logs/latest.log" 2>/dev/null | tail -1 | sed 's/.*\[CHAT\] //' || true
+    # Read the game's own log first, then fall back to `ctl messages` (the
+    # window client's chat buffer): the two paths lag independently, and in
+    # the slice-21 full-leg attempts the log path alone came back empty for
+    # this read for minutes under load while console `data get` reads of the
+    # same block entity answered at once (bounded probes of the identical
+    # relaunch sequence answer on the first poll in both paths when the
+    # machine is not saturated). `ctl messages` is newest-first, so its
+    # first match is the newest line, exactly as the log tail is.
+    local line
+    line=$(grep -aE "\[CHAT\] $4: " "$HORIZON_HOME/logs/latest.log" 2>/dev/null | tail -1 | sed 's/.*\[CHAT\] //' || true)
+    if [ -z "$line" ]; then
+        line=$(ctl messages 2>/dev/null | jq -r --arg p "$4: " '.chat[]? | select(startswith($p))' 2>/dev/null | head -1 || true)
+    fi
+    printf '%s' "$line"
 }
 
 # The FE a machine reports, read again until the answer is fresh.
@@ -287,10 +315,16 @@ energy_once() { # energy_once X Y Z BLOCK_ID
 }
 
 # Poll until the machine says `TEXT` (each pass asks again, so the line read is
-# the newest answer).
+# the newest answer). 30 passes, not 5: under a loaded slot queue the info
+# reply can trail the command by more than the old window (the V1 first read
+# after relaunch failed empty in slice-21 attempts 1/3/4/5 at 5, 15 and
+# 15-with-block-entity-ready polls while the same read answered at once in
+# attempt 2 and in bounded relaunch probes; `chem_once` below already polls
+# 30 for the same reason). The reads are read-only, so a wider window cannot
+# invent a pass, and a read that answers at once still breaks on pass one.
 expect_contains() { # expect_contains X Y Z BLOCK_ID TEXT
     local line="" ok=0
-    for _ in 1 2 3 4 5; do
+    for _ in $(seq 1 30); do
         line=$(info_once "$1" "$2" "$3" "$4")
         case "$line" in
             *"$5"*) ok=1; break ;;
@@ -300,10 +334,11 @@ expect_contains() { # expect_contains X Y Z BLOCK_ID TEXT
     [ "$ok" = 1 ] || fail "expected /mekanism info at $1,$2,$3 to say '$5', got '$line'"
 }
 
-# Poll until the machine's FE satisfy OP VALUE (`eq`, `gt` or `lt`).
+# Poll until the machine's FE satisfy OP VALUE (`eq`, `gt` or `lt`); 30
+# passes for the same trailing-reply reason as `expect_contains` above.
 expect_energy() { # expect_energy X Y Z BLOCK_ID OP VALUE
     local got="" ok=0
-    for _ in 1 2 3 4 5; do
+    for _ in $(seq 1 30); do
         got=$(energy_once "$1" "$2" "$3" "$4")
         [ -n "$got" ] || continue
         case "$5" in
@@ -1927,6 +1962,20 @@ echo "  minecraft:iron_ore: $ACID_PER_TICK acid a tick x 100 ticks = $ACID_SPENT
 place 0 74 0 "$TANK"
 acid_tank_1000 0 74 0
 place 1 74 0 "$DISSOLUTION"
+# The block steadies before its block entity does, above all just after the
+# relaunch: in slice-21 attempts 1/3/4 the first info read at this chamber
+# came back empty (no line at all, in attempt 4 even after 15 polls) while
+# the tank beside it already answered — acid_tank_1000 retries, this read did
+# not wait for the entity. Poll the saved tank int until the entity answers,
+# then load the ore.
+READY=""
+for _ in $(seq 1 30); do
+    READY=$(block_data 1 74 0 acid_amount | grep -oE '[0-9]+$' | tail -1)
+    [ -n "$READY" ] && break
+    ctl wait 4 >/dev/null
+done
+echo "  dissolution chamber block entity ready (acid_amount $READY)"
+[ -n "$READY" ] || fail "the dissolution chamber at 1,74,0 never gained a block entity after relaunch"
 ctl command "execute in minecraft:the_end run item replace block 1 74 0 container.0 with minecraft:iron_ore 1" >/dev/null
 ctl wait 6
 expect_contains 1 74 0 "$DISSOLUTION" "0/160000 FE, progress 0/100, input minecraft:iron_ore x1, acid empty 0/10000, output empty 0/10000"
@@ -2043,6 +2092,161 @@ HORIZON_LOG="$HORIZON_HOME/logs/latest.log" \
     python3 -u "$PORT/tools/acid_chain.py" "$SOCK" "$CTL" 12 76 8 "${ACID_FLAGS[@]}" \
     || fail "the acid chain did not run end to end"
 
+# ---------------------------------------------------------------------------
+# X. Slice 21: the energy cube and universal cable tiers
+# ---------------------------------------------------------------------------
+# Upstream's `EnergyCubeTier` and `CableTier` as one table each, read from the
+# pack jar's static initializers: a cube's storage and per-call rate quadruple
+# per tier (4M/4k, 16M/16k, 64M/64k, 256M/256k), a cable's buffer is sixteen
+# times per tier (8k, 128k, 1,024k, 8,192k). The tier's numbers are read back
+# through `/mekanism info`, and the advanced cable's 128,000 FE buffer is
+# proved to *move* by charging exactly that and watching it arrive in an
+# uncharged consumer, against the basic cable's 8,000 FE differential.
+echo "== X0: every higher tier block item is give-able =="
+for tier_id in "$ADV_CUBE" "$ELITE_CUBE" "$ULT_CUBE" "$ADV_CABLE" "$ELITE_CABLE" "$ULT_CABLE"; do
+    ctl command "clear @s" >/dev/null
+    ctl give "$tier_id" 1 >/dev/null || fail "give $tier_id failed"
+    ctl wait 3
+    [ "$(inventory_count "$tier_id")" -ge 1 ] || fail "$tier_id is not in the inventory after give"
+done
+ctl command "clear @s" >/dev/null
+echo "  six tier block items are give-able"
+
+echo "== X1: every cube and cable tier reports its own capacity =="
+place 4 64 0 "$ADV_CUBE"
+place 5 64 0 "$ELITE_CUBE"
+place 6 64 0 "$ULT_CUBE"
+place 4 64 2 "$ADV_CABLE"
+place 5 64 2 "$ELITE_CABLE"
+place 6 64 2 "$ULT_CABLE"
+ctl wait 10
+expect_contains 4 64 0 "$ADV_CUBE" "0/16000000 FE"
+expect_contains 5 64 0 "$ELITE_CUBE" "0/64000000 FE"
+expect_contains 6 64 0 "$ULT_CUBE" "0/256000000 FE"
+expect_contains 4 64 2 "$ADV_CABLE" "0/128000 FE"
+expect_contains 5 64 2 "$ELITE_CABLE" "0/1024000 FE"
+expect_contains 6 64 2 "$ULT_CABLE" "0/8192000 FE"
+
+echo "== X2: an overcharge clamps to the tier's own capacity =="
+# `set_energy` is a write, so the read-back is the buffer's clamp: a charge far
+# above the capacity is clamped to it, proving the tier's storage is wired to
+# the capability rather than to a copy of the basic number.
+say "mekanism energy 20000000 4 64 0"
+ctl wait 6
+expect_energy 4 64 0 "$ADV_CUBE" eq 16000000
+say "mekanism energy 300000000 6 64 0"
+ctl wait 6
+expect_energy 6 64 0 "$ULT_CUBE" eq 256000000
+say "mekanism energy 0 4 64 0"
+say "mekanism energy 0 6 64 0"
+ctl wait 4
+
+# One-tick transfers are stepped under `/tick freeze`: the game runs in real
+# time, so a shell round-trip between a charge and a read spans several ticks
+# (measured: 16,000 FE of a basic cable's delivery in the first slice-21 run).
+# Frozen, the charge command still executes, `data get block ... energy`
+# reads the saved int with no extra wait, and each `tick step 1` is exactly
+# one cable tick. An absent `energy` key is a fresh 0 buffer.
+fe_at() { # fe_at X Y Z -> the saved energy int at a position (0 if absent)
+    local v
+    v=$(block_data "$1" "$2" "$3" energy | grep -oE '[0-9]+$' | tail -1)
+    echo "${v:-0}"
+}
+tick_step() { end "tick step 1" >/dev/null; ctl wait 2 >/dev/null; }
+
+echo "== X3: an advanced cube feeds an uncharged consumer through its cable, one tick at a time =="
+# The cube at x=6 and the consumer at x=4 with the advanced cable at x=5 between
+# them: the cube holds exactly one advanced-cable buffer. Per tick the hop is
+# capped by the source cube's per-call rate (16,000 FE for the advanced tier —
+# the recorded slice-1 deviation: upstream automation extract is unlimited,
+# this port caps one call at the tier rate), so 128,000 arrives in eight
+# steps of 16,000; X3b then charges the cable itself and shows its whole
+# 128,000 buffer leaving in a single tick.
+#
+# The consumer is the Chemical Injection Chamber, not the smelter: the smelter's
+# buffer is 20,000 FE (upstream's `StorageConfig.energizedSmelter`), so a 128,000
+# transfer cannot be observed at it — the machine would clamp at 20,000 and the
+# assertion would be measuring the receiver's ceiling, not the cable's
+# throughput. The chamber's buffer is 160,000 FE, big enough to hold the whole
+# transfer, which is what makes 128,000 visible.
+place 6 64 4 "$ADV_CUBE"
+place 4 64 4 "$INJECTION"
+if [ "$SELFTEST" = 1 ] || [ "$SELFTEST" = cubes ]; then
+    echo "  (selftest: the cable is left out, so nothing moves)"
+else
+    place 5 64 4 "$ADV_CABLE"
+fi
+expect_energy 4 64 4 "$INJECTION" eq 0
+end "tick freeze" >/dev/null
+say "mekanism energy 128000 6 64 4"
+for i in 1 2 3 4 5 6 7 8; do
+    tick_step
+    got=$(fe_at 4 64 4); want=$((i * 16000))
+    echo "  step $i: consumer $got FE (want $want)"
+    [ "$got" = "$want" ] \
+        || fail "advanced cube->cable step $i delivered $got FE in total, expected $want (16000 FE a tick, the advanced cube rate)"
+done
+[ "$(fe_at 6 64 4)" = 0 ] || fail "the advanced cube did not empty into the cable"
+echo "  the advanced cube's 128,000 FE reached the consumer in eight 16,000 FE steps: cube 128,000 -> 0, consumer 0 -> 128,000"
+echo "== X3b: the advanced cable's own 128,000 FE buffer leaves in one tick =="
+say "mekanism energy 0 4 64 4"
+say "mekanism energy 128000 5 64 4"
+tick_step
+got=$(fe_at 4 64 4)
+[ "$got" = 128000 ] \
+    || fail "the advanced cable delivered $got FE in one tick, expected exactly its 128,000 buffer"
+[ "$(fe_at 5 64 4)" = 0 ] || fail "the advanced cable still holds energy after its one-tick delivery"
+echo "  one tick: cable 128,000 -> 0, consumer 0 -> 128,000"
+end "tick unfreeze" >/dev/null
+ctl wait 6 >/dev/null
+
+echo "== X4: the basic-cable differential moves only 8,000 FE per tick =="
+# Same shape, basic tier: with a basic cube supplying, each tick delivers at
+# most the smaller cap — the basic cube's 4,000 FE per-call rate (measured
+# 4,000, never more than the cable's 8,000 buffer) — so 24,000 takes six
+# steps. X4b then charges the basic cable itself with 24,000: clamped to its
+# 8,000 FE buffer, one tick delivers exactly 8,000, against the advanced
+# cable's 128,000 in X3b. That pair is the differential.
+place 6 64 8 "$CUBE"
+place 4 64 8 "$INJECTION"
+place 5 64 8 "$CABLE"
+expect_energy 4 64 8 "$INJECTION" eq 0
+end "tick freeze" >/dev/null
+say "mekanism energy 24000 6 64 8"
+for i in 1 2 3 4 5 6; do
+    tick_step
+    got=$(fe_at 4 64 8); want=$((i * 4000))
+    echo "  step $i: consumer $got FE (want $want)"
+    [ "$got" = "$want" ] \
+        || fail "basic cube->cable step $i delivered $got FE in total, expected $want (4000 FE a tick, the basic cube rate, under the cable's 8000 buffer)"
+done
+[ "$(fe_at 6 64 8)" = 0 ] || fail "the basic cube did not empty into the cable"
+echo "== X4b: the basic cable's buffer is exactly 8,000 FE in one tick =="
+say "mekanism energy 0 4 64 8"
+say "mekanism energy 24000 5 64 8"
+tick_step
+got=$(fe_at 4 64 8)
+[ "$got" = 8000 ] \
+    || fail "the basic cable delivered $got FE in one tick, expected exactly its 8,000 buffer (the advanced cable delivered 128,000)"
+[ "$(fe_at 5 64 8)" = 0 ] || fail "the basic cable still holds energy after its one-tick delivery"
+echo "  one tick: basic cable (charged 24,000, clamped to its buffer) -> consumer exactly 8,000 FE"
+end "tick unfreeze" >/dev/null
+ctl wait 6 >/dev/null
+
+echo "== X5: a no-cable control moves nothing =="
+place 6 64 12 "$ADV_CUBE"
+place 4 64 12 "$INJECTION"
+expect_energy 4 64 12 "$INJECTION" eq 0
+end "tick freeze" >/dev/null
+say "mekanism energy 128000 6 64 12"
+tick_step; tick_step; tick_step
+got=$(fe_at 4 64 12)
+[ "$got" = 0 ] || fail "a cube with no cable between it and the consumer moved $got FE"
+[ "$(fe_at 6 64 12)" = 128000 ] || fail "the uncabled advanced cube lost its charge"
+end "tick unfreeze" >/dev/null
+ctl wait 6 >/dev/null
+echo "  three ticks, no cable: consumer 0 FE, cube still 128,000 FE"
+
 echo "== the chamber opens its three-slot menu =="
 # Under --headless a mod container screen opens but neither `screen`, `close`
 # nor `quit` answers while it is open (the screen's tick never runs). The screen
@@ -2060,5 +2264,5 @@ elif [ "$SELFTEST" = 1 ] || [ "$SELFTEST" = acid ]; then
     echo "SELFTEST finished without failing (this is a bug in the test)"
     exit 1
 else
-    echo "PASS: the twenty blocks, their forty-five items and nineteen shaped recipes and their loot tables work, and the four metals' storage-block and nugget family runs both ways in a real table (a block from nine ingots, nine ingots from a block, an ingot from nine nuggets and nine nuggets from an ingot, each with its id, its count, its grid emptied and its ingredients consumed, while eight ingots and a dirt make nothing and the placed block breaks into exactly one of itself), every carried crushing recipe runs in a real crusher (156 rows, slice 13's four ingot -> dust rows included), every carried smelting recipe - the 163 rows the 26.3 data expands to and the jar's own seven dust -> ingot rows - runs in a real Energized Smelter with its input consumed and its output stack asserted (a coal ore into coal, clay into terracotta and a tin dust into ingot_tin for 10,000 FE each, while a dirt the table has no row for stays put), every carried enriching recipe runs in a real enrichment chamber (136 rows, slice 12's four dirty dust -> dust rows included), every carried injecting recipe - the seven crystal->shard rows slice 11 adds included - runs in a real chemical injection chamber and every carried purifying recipe in a real purification chamber, both pulling their gas from a neighbour's tank through mekanism:chemical and spending exactly the operation's gas - 200 oxygen for one iron ore into three clumps at 40,000 FE - every carried washing recipe runs in a real chemical washer, whose water arrives through horizon:fluids and whose dirty slurry arrives through mekanism:chemical, one operation spending exactly 5 mB of water, one unit of dirty slurry and 40,000 FE for one unit of clean slurry, every carried crystallizing recipe - all seven slurries the washer makes, lead through uranium included - runs in a real chemical crystallizer that turns 200 units of its clean slurry into one crystal for 80,000 FE (five operations into five crystals from 1,000 units, a lead tank's 1,000 units into exactly two crystal_lead with 600 left, a hopper pulling them out, a dirty slurry refused by the tank and making nothing in a neighbour, and the crystallizer's own crystal_lead in an injection chamber becoming exactly one shard_lead for 80,000 FE and 200 of a neighbour tank's hydrogen chloride), the chemical dissolution chamber dissolves one iron ore into exactly 1,000 units of dirty_iron for 40,000 FE and exactly 100 of a neighbour tank's sulfuric acid, while water in its own tank and a dirt in its slot make nothing and spend nothing, and the washer beside it takes that slurry through mekanism:chemical and finishes one clean_iron row, every one of the twelve carried dissolution rows runs in a real chamber with its declared item count, per-tick acid, slurry and amount (the input consumed, exactly 40,000 FE spent and the source tank short exactly its acid, while a dirt no-row control keeps its slot and draws nothing), the jar's chain runs end to end (a clump crushes into a dirty dust and that dirty dust enriches into a dust, while a purification chamber has no row for it), and slice 12's four metals run their own chain in real machines (a dirty_dust_lead enriches into dust_lead for 10,000 FE, that dust smelts into ingot_lead, and a clump_lead crushes into dirty_dust_lead), the five basic factories run three processes of the same operation side by side (three ore in the purifying factory become nine clumps for 3 x 40,000 FE and exactly 600 of the neighbour's oxygen, one ore costs one operation, and 40,000 FE buys 200 progress ticks rather than three operations, while a smelting factory turns three ore into three ingots for its 30,000 FE buffer), the smelter, cube, cable and enrichment chamber work end to end - the cube's FE reaches the chamber through the cable and turns one ore into two dust, that dust smelts into two ingots, an unsmeltable input, a no-gas and a wrong-gas neighbour do nothing - the menus open, the machines', the factories' and the crystallizer's FE, progress and tanks survive a save and relaunch, and the chemical capability moves one chemical into the tank's saved data, drains part of it into the gauge dropper through the item capability, and refuses an unknown id by name while a block that answers no chemical moves nothing"
+    echo "PASS: the twenty blocks, their forty-five items and nineteen shaped recipes and their loot tables work, and the four metals' storage-block and nugget family runs both ways in a real table (a block from nine ingots, nine ingots from a block, an ingot from nine nuggets and nine nuggets from an ingot, each with its id, its count, its grid emptied and its ingredients consumed, while eight ingots and a dirt make nothing and the placed block breaks into exactly one of itself), every carried crushing recipe runs in a real crusher (156 rows, slice 13's four ingot -> dust rows included), every carried smelting recipe - the 163 rows the 26.3 data expands to and the jar's own seven dust -> ingot rows - runs in a real Energized Smelter with its input consumed and its output stack asserted (a coal ore into coal, clay into terracotta and a tin dust into ingot_tin for 10,000 FE each, while a dirt the table has no row for stays put), every carried enriching recipe runs in a real enrichment chamber (136 rows, slice 12's four dirty dust -> dust rows included), every carried injecting recipe - the seven crystal->shard rows slice 11 adds included - runs in a real chemical injection chamber and every carried purifying recipe in a real purification chamber, both pulling their gas from a neighbour's tank through mekanism:chemical and spending exactly the operation's gas - 200 oxygen for one iron ore into three clumps at 40,000 FE - every carried washing recipe runs in a real chemical washer, whose water arrives through horizon:fluids and whose dirty slurry arrives through mekanism:chemical, one operation spending exactly 5 mB of water, one unit of dirty slurry and 40,000 FE for one unit of clean slurry, every carried crystallizing recipe - all seven slurries the washer makes, lead through uranium included - runs in a real chemical crystallizer that turns 200 units of its clean slurry into one crystal for 80,000 FE (five operations into five crystals from 1,000 units, a lead tank's 1,000 units into exactly two crystal_lead with 600 left, a hopper pulling them out, a dirty slurry refused by the tank and making nothing in a neighbour, and the crystallizer's own crystal_lead in an injection chamber becoming exactly one shard_lead for 80,000 FE and 200 of a neighbour tank's hydrogen chloride), the chemical dissolution chamber dissolves one iron ore into exactly 1,000 units of dirty_iron for 40,000 FE and exactly 100 of a neighbour tank's sulfuric acid, while water in its own tank and a dirt in its slot make nothing and spend nothing, and the washer beside it takes that slurry through mekanism:chemical and finishes one clean_iron row, every one of the twelve carried dissolution rows runs in a real chamber with its declared item count, per-tick acid, slurry and amount (the input consumed, exactly 40,000 FE spent and the source tank short exactly its acid, while a dirt no-row control keeps its slot and draws nothing), the jar's chain runs end to end (a clump crushes into a dirty dust and that dirty dust enriches into a dust, while a purification chamber has no row for it), and slice 12's four metals run their own chain in real machines (a dirty_dust_lead enriches into dust_lead for 10,000 FE, that dust smelts into ingot_lead, and a clump_lead crushes into dirty_dust_lead), the five basic factories run three processes of the same operation side by side (three ore in the purifying factory become nine clumps for 3 x 40,000 FE and exactly 600 of the neighbour's oxygen, one ore costs one operation, and 40,000 FE buys 200 progress ticks rather than three operations, while a smelting factory turns three ore into three ingots for its 30,000 FE buffer), the smelter, cube, cable and enrichment chamber work end to end - the cube's FE reaches the chamber through the cable and turns one ore into two dust, that dust smelts into two ingots, an unsmeltable input, a no-gas and a wrong-gas neighbour do nothing - the menus open, the machines', the factories' and the crystallizer's FE, progress and tanks survive a save and relaunch, slice 21's cube and cable tiers report their jar capacities (16,000,000/128,000, 64,000,000/1,024,000 and 256,000,000/8,192,000 FE) and clamp overcharges to them, stepped one tick at a time under a frozen game the advanced cube feeds a consumer 16,000 FE a tick for 128,000 in eight ticks while its cable alone delivers the whole 128,000 buffer in one tick against the basic cable's exactly 8,000 and a no-cable control moves nothing, and the chemical capability moves one chemical into the tank's saved data, drains part of it into the gauge dropper through the item capability, and refuses an unknown id by name while a block that answers no chemical moves nothing"
 fi

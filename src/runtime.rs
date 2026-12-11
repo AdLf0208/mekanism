@@ -189,6 +189,51 @@ pub const CUBE_RATE: i32 = 4_000;
 /// One Basic Universal Cable's buffer, which is also its throughput per tick.
 pub const CABLE_CAPACITY: i32 = 8_000;
 
+/// One energy cube tier's storage and per-call transfer rate, as upstream's
+/// `EnergyCubeTier` declares them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CubeTier {
+    /// The cube's buffer, in FE.
+    pub capacity: i32,
+    /// The most one insert or extract call moves, in FE.
+    pub rate: i32,
+}
+
+/// The four energy cube tiers, basic first (upstream's `EnergyCubeTier` order).
+///
+/// The jar's tier table is `BASIC(4_000_000, 4_000)`, `ADVANCED(16_000_000,
+/// 16_000)`, `ELITE(64_000_000, 64_000)` and `ULTIMATE(256_000_000, 256_000)`
+/// — each tier exactly quadruples the one below it. Read from the pack jar's
+/// `EnergyCubeTier` static initializer (`javap`); the tier config's defaults
+/// are these bases (`TierConfig` defines each entry from `getBaseMaxEnergy`/
+/// `getBaseOutput`).
+pub const CUBE_TIERS: [CubeTier; 4] = [
+    CubeTier {
+        capacity: 4_000_000,
+        rate: 4_000,
+    },
+    CubeTier {
+        capacity: 16_000_000,
+        rate: 16_000,
+    },
+    CubeTier {
+        capacity: 64_000_000,
+        rate: 64_000,
+    },
+    CubeTier {
+        capacity: 256_000_000,
+        rate: 256_000,
+    },
+];
+
+/// The four universal cable tiers' buffers, basic first, which is also each
+/// cable's throughput per tick (upstream's `CableTier.getCableCapacity()`).
+///
+/// Each tier is sixteen times the one below it: **8,000**, **128,000**,
+/// **1,024,000** and **8,192,000** — the jar's `CableTier` bases, read from
+/// its static initializer the same way as the cube tiers.
+pub const CABLE_TIERS: [i32; 4] = [8_000, 128_000, 1_024_000, 8_192_000];
+
 /// The Energized Smelter's recipe table: every `minecraft:smelting` recipe of
 /// the prepared 26.3 resources, expanded over item tags by
 /// `tools/gen_smelting.py` (upstream adds them all to its own smelting type).
@@ -4381,6 +4426,77 @@ mod tests {
         );
         assert_eq!(clamp_energy(7, SMELTER_CAPACITY), 7);
         assert_eq!(clamp_energy(9, 0), 0);
+    }
+
+    #[test]
+    fn the_cube_tiers_quadruple_from_the_basic_tier() {
+        // The jar's `EnergyCubeTier` (`javap` on the pack jar's static init):
+        // BASIC(4,000,000, 4,000), ADVANCED(16,000,000, 16,000),
+        // ELITE(64,000,000, 64,000), ULTIMATE(256,000,000, 256,000).
+        assert_eq!(
+            CUBE_TIERS[0],
+            CubeTier {
+                capacity: 4_000_000,
+                rate: 4_000
+            }
+        );
+        assert_eq!(
+            CUBE_TIERS[1],
+            CubeTier {
+                capacity: 16_000_000,
+                rate: 16_000
+            }
+        );
+        assert_eq!(
+            CUBE_TIERS[2],
+            CubeTier {
+                capacity: 64_000_000,
+                rate: 64_000
+            }
+        );
+        assert_eq!(
+            CUBE_TIERS[3],
+            CubeTier {
+                capacity: 256_000_000,
+                rate: 256_000
+            }
+        );
+    }
+
+    #[test]
+    fn the_advanced_cube_holds_and_moves_four_basic_cubes() {
+        assert_eq!(CUBE_TIERS[1].capacity, CUBE_CAPACITY * 4);
+        assert_eq!(CUBE_TIERS[1].rate, CUBE_RATE * 4);
+        assert_eq!(CUBE_TIERS[0].capacity, CUBE_CAPACITY);
+        assert_eq!(CUBE_TIERS[0].rate, CUBE_RATE);
+    }
+
+    #[test]
+    fn the_cable_tiers_grow_sixteenfold_from_the_basic_buffer() {
+        // The jar's `CableTier` (`javap` on the pack jar's static init):
+        // BASIC 8,000, ADVANCED 128,000, ELITE 1,024,000, ULTIMATE 8,192,000.
+        assert_eq!(CABLE_TIERS[0], CABLE_CAPACITY);
+        assert_eq!(CABLE_TIERS[1], 128_000);
+        assert_eq!(CABLE_TIERS[2], 1_024_000);
+        assert_eq!(CABLE_TIERS[3], 8_192_000);
+        assert_eq!(CABLE_TIERS[1], CABLE_CAPACITY * 16);
+    }
+
+    #[test]
+    fn an_advanced_cable_carries_sixteen_basic_buffers_in_one_tick() {
+        let neighbours = [
+            endpoint(0, true, false, 128_000, 0),
+            endpoint(1, false, true, 0, 200_000),
+        ];
+        let advanced = cable_plan(0, CABLE_TIERS[1], &neighbours);
+        assert_eq!(
+            advanced.pulled(),
+            128_000,
+            "the advanced buffer pulls 128,000"
+        );
+        assert_eq!(advanced.pushed(), 128_000);
+        let basic = cable_plan(0, CABLE_TIERS[0], &neighbours);
+        assert_eq!(basic.pulled(), 8_000, "the basic cable still moves 8,000");
     }
 
     #[test]

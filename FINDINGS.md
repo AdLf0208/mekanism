@@ -462,3 +462,32 @@ operation and the source tank's exact acid loss. The upstream numbers were alrea
 in slice 15 (`TileEntityChemicalDissolutionChamber.java`, `UsageConfig.java:66`,
 `StorageConfig.java:82-83` and the jar's `from_ore`/`from_raw_ore`/`from_raw_block.json`); nothing
 in them changed.
+
+## Slice 21 — energy cube and cable tiers (0.2.21, 2026-12-11)
+
+Read from the installed jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1
+`b78945c40cfe7640408f3fd1e44da385a8c8b805`) with `javap` on the tier enums' static initializers
+(analysis only; evidence `../_shared/evidence/mekanism/slice21-javap-energycubetier.log` and
+`slice21-javap-cabletier.log`):
+
+- `mekanism/common/tier/EnergyCubeTier.class`: `BASIC(4_000_000, 4_000)`,
+  `ADVANCED(16_000_000, 16_000)`, `ELITE(64_000_000, 64_000)`, `ULTIMATE(256_000_000, 256_000)`,
+  `CREATIVE(Long.MAX_VALUE, Long.MAX_VALUE)` — storage and per-call rate **×4 per tier**.
+- `mekanism/common/tier/CableTier.class`: `BASIC(8_000)`, `ADVANCED(128_000)`, `ELITE(1_024_000)`,
+  `ULTIMATE(8_192_000)` — buffer **×16 per tier**.
+
+This corrects the ×2/×3 ladder recorded in slice 20's assertion text (8,000,000 / 24,000): measured
+from the jar, it wins. Numbers carried: the four cube storages/rates and the four cable buffers
+above, as `CUBE_TIERS`/`CABLE_TIERS` in `src/runtime.rs`.
+
+Where the rewrite differs (recorded deviations, unchanged in kind from slice 1):
+
+- a cube's per-call insert/extract is capped at its tier rate (upstream automation is unlimited),
+  so a cube→cable hop moves at most the tier rate per tick — measured 16,000 FE a tick for an
+  advanced cube, 4,000 for a basic one, under one-tick stepping; a cable charged with its own
+  buffer delivers the whole buffer in one tick (128,000 advanced, 8,000 basic);
+- the creative cube tier is not ported; higher-tier blocks ship without recipes (their jar recipes
+  need unregistered alloy/circuit tiers), as with the earlier machines' recorded stand-in gap;
+- cables relay hop by hop through per-cable buffers (slice 1's deviation), now per tier.
+
+This closes *Next slices* item 4. Item 5 (config and upgrades) is next.

@@ -156,5 +156,14 @@
   "sound_event.mekanism.tile.machine.crusher": "Crusher grinds",
   "sound_event.mekanism.tile.machine.energized_smelter": "Smelter whines",
   "sound_event.mekanism.tile.machine.enrichment_chamber": "Enricher hums",
-  "sound_event.mekanism.tile.machine.purification_chamber": "Purifier hums"
+  "sound_event.mekanism.tile.machine.purification_chamber": "Purifier hums",
+  "block.mekanism.advanced_energy_cube": "Advanced Energy Cube",
+  "block.mekanism.elite_energy_cube": "Elite Energy Cube",
+  "block.mekanism.ultimate_energy_cube": "Ultimate Energy Cube",
+  "block.mekanism.advanced_universal_cable": "Advanced Universal Cable",
+  "block.mekanism.elite_universal_cable": "Elite Universal Cable",
+  "block.mekanism.ultimate_universal_cable": "Ultimate Universal Cable",
+  "container.mekanism.advanced_energy_cube": "Advanced Energy Cube",
+  "container.mekanism.elite_energy_cube": "Elite Energy Cube",
+  "container.mekanism.ultimate_energy_cube": "Ultimate Energy Cube"
 }

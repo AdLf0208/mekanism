@@ -15,36 +15,47 @@ use mod_api::{
 
 use crate::chemical::{CHEMICAL, Chemical, ITEM_CHEMICAL, ITEM_COMPONENT};
 use crate::runtime::{
-    CABLE_CAPACITY, CHAMBER_CAPACITY, CHAMBER_OPERATION, CHAMBER_TICKS, CHEMICALS,
+    CABLE_TIERS, CHAMBER_CAPACITY, CHAMBER_OPERATION, CHAMBER_TICKS, CHEMICALS,
     CONDENSENTRATOR_CAPACITY, CONDENSENTRATOR_OPERATION, CONDENSENTRATOR_TANK,
     CONDENSENTRATOR_TICKS, CRUSHER_CAPACITY, CRUSHER_OPERATION, CRUSHER_TICKS,
     CRUSHING_FACTORY_CAPACITY, CRYSTALLIZER_CAPACITY, CRYSTALLIZER_OPERATION, CRYSTALLIZER_TANK,
-    CRYSTALLIZER_TICKS, CUBE_CAPACITY, CUBE_RATE, CondensentratorMode, CrystallizeRecipe,
-    DISSOLUTION_CAPACITY, DISSOLUTION_OPERATION, DISSOLUTION_TANK, DISSOLUTION_TICKS,
-    DROPPER_CAPACITY, EMPTY_CHEMICAL, ENRICHING_FACTORY_CAPACITY, FACTORY_PROCESSES, FACTORY_TICKS,
-    FactoryProcess, FluidTank, GasRecipe, INFUSER_CAPACITY, INFUSER_OPERATION, INFUSER_TANK,
-    INFUSER_TICKS, INJECTING_FACTORY_CAPACITY, INJECTING_FACTORY_TANK, INJECTION_CAPACITY,
-    INJECTION_OPERATION, INJECTION_TANK, INJECTION_TICKS, IdleReason, ItemAmount, Machine,
-    MachineRecipe, OXIDIZER_CAPACITY, OXIDIZER_OPERATION, OXIDIZER_TANK, OXIDIZER_TICKS, Operation,
-    Outcome, PURIFY_CAPACITY, PURIFY_OPERATION, PURIFY_TANK, PURIFY_TICKS,
-    PURIFYING_FACTORY_CAPACITY, PURIFYING_FACTORY_TANK, SEPARATOR_CAPACITY, SEPARATOR_FLUID,
-    SEPARATOR_GAS, SEPARATOR_OPERATION, SEPARATOR_TICKS, SLURRIES, SMELTER_CAPACITY,
-    SMELTER_OPERATION, SMELTER_TICKS, SMELTING_FACTORY_CAPACITY, TANK_CAPACITY, Tank,
-    WASHER_CAPACITY, WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER,
-    clamp_energy, condensentrating, crushing, crystallizer_pull, crystallizing, dissolve_pull,
-    dissolving, dropper_move, energy_after_extract, energy_after_insert, enriching,
-    extract_chemical, factory_gas_want, gas_pull, infusing, injecting, insert_chemical,
-    operations_per_tick, oxidizing, process_condensentrate_tick, process_crystal_tick,
-    process_dissolve_tick, process_factory_tick, process_gas_factory_tick, process_gas_tick,
-    process_infuse_tick, process_oxidize_tick, process_separate_tick, process_tick,
-    process_wash_tick, purifying, room_for, room_in_tank, separating, smelting, washer_pull,
-    washing,
+    CRYSTALLIZER_TICKS, CUBE_TIERS, CondensentratorMode, CrystallizeRecipe, DISSOLUTION_CAPACITY,
+    DISSOLUTION_OPERATION, DISSOLUTION_TANK, DISSOLUTION_TICKS, DROPPER_CAPACITY, EMPTY_CHEMICAL,
+    ENRICHING_FACTORY_CAPACITY, FACTORY_PROCESSES, FACTORY_TICKS, FactoryProcess, FluidTank,
+    GasRecipe, INFUSER_CAPACITY, INFUSER_OPERATION, INFUSER_TANK, INFUSER_TICKS,
+    INJECTING_FACTORY_CAPACITY, INJECTING_FACTORY_TANK, INJECTION_CAPACITY, INJECTION_OPERATION,
+    INJECTION_TANK, INJECTION_TICKS, IdleReason, ItemAmount, Machine, MachineRecipe,
+    OXIDIZER_CAPACITY, OXIDIZER_OPERATION, OXIDIZER_TANK, OXIDIZER_TICKS, Operation, Outcome,
+    PURIFY_CAPACITY, PURIFY_OPERATION, PURIFY_TANK, PURIFY_TICKS, PURIFYING_FACTORY_CAPACITY,
+    PURIFYING_FACTORY_TANK, SEPARATOR_CAPACITY, SEPARATOR_FLUID, SEPARATOR_GAS,
+    SEPARATOR_OPERATION, SEPARATOR_TICKS, SLURRIES, SMELTER_CAPACITY, SMELTER_OPERATION,
+    SMELTER_TICKS, SMELTING_FACTORY_CAPACITY, TANK_CAPACITY, Tank, WASHER_CAPACITY,
+    WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER, clamp_energy,
+    condensentrating, crushing, crystallizer_pull, crystallizing, dissolve_pull, dissolving,
+    dropper_move, energy_after_extract, energy_after_insert, enriching, extract_chemical,
+    factory_gas_want, gas_pull, infusing, injecting, insert_chemical, operations_per_tick,
+    oxidizing, process_condensentrate_tick, process_crystal_tick, process_dissolve_tick,
+    process_factory_tick, process_gas_factory_tick, process_gas_tick, process_infuse_tick,
+    process_oxidize_tick, process_separate_tick, process_tick, process_wash_tick, purifying,
+    room_for, room_in_tank, separating, smelting, washer_pull, washing,
 };
 
 /// The five blocks of slices 1-3.
 pub(crate) const SMELTER: &str = "mekanism:energized_smelter";
 pub(crate) const CUBE: &str = "mekanism:basic_energy_cube";
 pub(crate) const CABLE: &str = "mekanism:basic_universal_cable";
+
+/// Slice 21's three higher energy cube tiers: same block entity shape, the
+/// tier's own storage and rate from [`CUBE_TIERS`].
+pub(crate) const ADVANCED_CUBE: &str = "mekanism:advanced_energy_cube";
+pub(crate) const ELITE_CUBE: &str = "mekanism:elite_energy_cube";
+pub(crate) const ULTIMATE_CUBE: &str = "mekanism:ultimate_energy_cube";
+
+/// Slice 21's three higher universal cable tiers: same transmitter, the tier's
+/// own buffer from [`CABLE_TIERS`].
+pub(crate) const ADVANCED_CABLE: &str = "mekanism:advanced_universal_cable";
+pub(crate) const ELITE_CABLE: &str = "mekanism:elite_universal_cable";
+pub(crate) const ULTIMATE_CABLE: &str = "mekanism:ultimate_universal_cable";
 pub(crate) const CHAMBER: &str = "mekanism:enrichment_chamber";
 pub(crate) const CRUSHER: &str = "mekanism:crusher";
 
@@ -101,6 +112,12 @@ pub(crate) const CONDENSENTRATOR: &str = "mekanism:rotary_condensentrator";
 const SMELTER_TYPE: &str = "energized_smelter";
 const CUBE_TYPE: &str = "basic_energy_cube";
 const CABLE_TYPE: &str = "basic_universal_cable";
+const ADVANCED_CUBE_TYPE: &str = "advanced_energy_cube";
+const ELITE_CUBE_TYPE: &str = "elite_energy_cube";
+const ULTIMATE_CUBE_TYPE: &str = "ultimate_energy_cube";
+const ADVANCED_CABLE_TYPE: &str = "advanced_universal_cable";
+const ELITE_CABLE_TYPE: &str = "elite_universal_cable";
+const ULTIMATE_CABLE_TYPE: &str = "ultimate_universal_cable";
 const CHAMBER_TYPE: &str = "enrichment_chamber";
 const CRUSHER_TYPE: &str = "crusher";
 const TANK_TYPE: &str = "basic_chemical_tank";
@@ -149,6 +166,75 @@ const MENU_DATA: usize = 4;
 
 /// An empty output slot takes a vanilla stack; a filled one its own item's size.
 const DEFAULT_STACK_LIMIT: u32 = 64;
+
+/// One energy cube tier's registration: the block, its block entity type's
+/// path and the tier's storage and rate ([`CUBE_TIERS`]).
+struct CubeDecl {
+    block: &'static str,
+    kind: &'static str,
+    capacity: i32,
+    rate: i32,
+}
+
+/// The four energy cube tiers, basic first (upstream's `EnergyCubeTier` order).
+const CUBE_DECLS: [CubeDecl; 4] = [
+    CubeDecl {
+        block: CUBE,
+        kind: CUBE_TYPE,
+        capacity: CUBE_TIERS[0].capacity,
+        rate: CUBE_TIERS[0].rate,
+    },
+    CubeDecl {
+        block: ADVANCED_CUBE,
+        kind: ADVANCED_CUBE_TYPE,
+        capacity: CUBE_TIERS[1].capacity,
+        rate: CUBE_TIERS[1].rate,
+    },
+    CubeDecl {
+        block: ELITE_CUBE,
+        kind: ELITE_CUBE_TYPE,
+        capacity: CUBE_TIERS[2].capacity,
+        rate: CUBE_TIERS[2].rate,
+    },
+    CubeDecl {
+        block: ULTIMATE_CUBE,
+        kind: ULTIMATE_CUBE_TYPE,
+        capacity: CUBE_TIERS[3].capacity,
+        rate: CUBE_TIERS[3].rate,
+    },
+];
+
+/// One universal cable tier's registration: the block, its block entity type's
+/// path and the tier's buffer ([`CABLE_TIERS`]).
+struct CableDecl {
+    block: &'static str,
+    kind: &'static str,
+    capacity: i32,
+}
+
+/// The four universal cable tiers, basic first.
+const CABLE_DECLS: [CableDecl; 4] = [
+    CableDecl {
+        block: CABLE,
+        kind: CABLE_TYPE,
+        capacity: CABLE_TIERS[0],
+    },
+    CableDecl {
+        block: ADVANCED_CABLE,
+        kind: ADVANCED_CABLE_TYPE,
+        capacity: CABLE_TIERS[1],
+    },
+    CableDecl {
+        block: ELITE_CABLE,
+        kind: ELITE_CABLE_TYPE,
+        capacity: CABLE_TIERS[2],
+    },
+    CableDecl {
+        block: ULTIMATE_CABLE,
+        kind: ULTIMATE_CABLE_TYPE,
+        capacity: CABLE_TIERS[3],
+    },
+];
 
 /// One machine's registration: the block, its block entity type's path, its
 /// operation, its buffer's capacity and its recipe table.
@@ -242,21 +328,32 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             context.refuse(&error.to_string());
         }
     }
-    // The cube is storage only: a buffer and a block entity, no tick and no slots.
-    let cube = registrar.block_key(CUBE);
-    registrar.block_energy(&cube, cube_battery());
-    registrar
-        .block_entity_type(CUBE_TYPE)
-        .blocks(&[CUBE_TYPE])
-        .build();
-    let cable = registrar.block_key(CABLE);
-    registrar.block_energy(&cable, cable_battery());
-    let kind = registrar
-        .block_entity_type(CABLE_TYPE)
-        .blocks(&[CABLE_TYPE])
-        .build();
-    if let Err(error) = registrar.block_entity_part(&kind, CablePart) {
-        context.refuse(&error.to_string());
+    // The cubes are storage only: a buffer and a block entity, no tick and no
+    // slots. Slice 21 declares all four tiers as rows of one table, so a tier
+    // is its buffer and nothing else.
+    for tier in CUBE_DECLS {
+        let cube = registrar.block_key(tier.block);
+        registrar.block_energy(&cube, tier_battery(tier.capacity, tier.rate));
+        registrar
+            .block_entity_type(tier.kind)
+            .blocks(&[tier.kind])
+            .build();
+    }
+    // The cables are buffered transmitters: a buffer and a ticking block entity
+    // that moves what it holds between the blocks beside it.
+    for tier in CABLE_DECLS {
+        let cable = registrar.block_key(tier.block);
+        registrar.block_energy(&cable, tier_battery(tier.capacity, tier.capacity));
+        let kind = registrar
+            .block_entity_type(tier.kind)
+            .blocks(&[tier.kind])
+            .build();
+        let part = CablePart {
+            capacity: tier.capacity,
+        };
+        if let Err(error) = registrar.block_entity_part(&kind, part) {
+            context.refuse(&error.to_string());
+        }
     }
     // Slice 4: one block entity holding one tank of one chemical, answered
     // through the port's own capability, and the item that carries a chemical.
@@ -764,26 +861,29 @@ pub(crate) fn machine_battery(capacity: i32) -> ModEnergyBuffer {
     }
 }
 
-/// The Basic Energy Cube's buffer: 4,000,000 FE moved at the tier's 4,000 FE/t.
-pub(crate) fn cube_battery() -> ModEnergyBuffer {
+/// A tier's energy buffer: `capacity` FE filled and drained on every face, one
+/// call moving at most `rate`. Every cube and every cable tier is this shape
+/// with its own two numbers.
+pub(crate) fn tier_battery(capacity: i32, rate: i32) -> ModEnergyBuffer {
     ModEnergyBuffer {
-        capacity: CUBE_CAPACITY,
-        max_insert: CUBE_RATE,
-        max_extract: CUBE_RATE,
+        capacity,
+        max_insert: rate,
+        max_extract: rate,
         insert_faces: [true; 6],
         extract_faces: [true; 6],
     }
 }
 
+/// The Basic Energy Cube's buffer: 4,000,000 FE moved at the tier's 4,000 FE/t.
+#[cfg(test)]
+pub(crate) fn cube_battery() -> ModEnergyBuffer {
+    tier_battery(CUBE_TIERS[0].capacity, CUBE_TIERS[0].rate)
+}
+
 /// The Basic Universal Cable's buffer: one 8,000 FE throughput in transit.
+#[cfg(test)]
 pub(crate) fn cable_battery() -> ModEnergyBuffer {
-    ModEnergyBuffer {
-        capacity: CABLE_CAPACITY,
-        max_insert: CABLE_CAPACITY,
-        max_extract: CABLE_CAPACITY,
-        insert_faces: [true; 6],
-        extract_faces: [true; 6],
-    }
+    tier_battery(CABLE_TIERS[0], CABLE_TIERS[0])
 }
 
 /// A machine's buffer capacity, `None` for a block this port gives none.
@@ -806,8 +906,14 @@ pub(crate) fn machine_capacity(id: &str) -> Option<i32> {
         INFUSER => Some(INFUSER_CAPACITY),
         SEPARATOR => Some(SEPARATOR_CAPACITY),
         CONDENSENTRATOR => Some(CONDENSENTRATOR_CAPACITY),
-        CUBE => Some(CUBE_CAPACITY),
-        CABLE => Some(CABLE_CAPACITY),
+        CUBE => Some(CUBE_TIERS[0].capacity),
+        ADVANCED_CUBE => Some(CUBE_TIERS[1].capacity),
+        ELITE_CUBE => Some(CUBE_TIERS[2].capacity),
+        ULTIMATE_CUBE => Some(CUBE_TIERS[3].capacity),
+        CABLE => Some(CABLE_TIERS[0]),
+        ADVANCED_CABLE => Some(CABLE_TIERS[1]),
+        ELITE_CABLE => Some(CABLE_TIERS[2]),
+        ULTIMATE_CABLE => Some(CABLE_TIERS[3]),
         _ => None,
     }
 }
@@ -1383,9 +1489,13 @@ impl BlockEntityPart for MachinePart {
     }
 }
 
-/// The Basic Universal Cable's behaviour: a ticked block entity that moves
-/// energy between the block entities beside it.
-pub(crate) struct CablePart;
+/// A universal cable's behaviour: a ticked block entity that moves energy
+/// between the block entities beside it, inside its **tier's** buffer.
+pub(crate) struct CablePart {
+    /// The tier's buffer ([`CABLE_TIERS`]), which is also its per-tick
+    /// throughput.
+    capacity: i32,
+}
 
 #[mod_api::horizon_part]
 impl BlockPart for CablePart {}
@@ -1409,8 +1519,9 @@ impl BlockEntityPart for CablePart {
     /// pull that yields nothing and would starve the face that does give.
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         let pos = event.pos;
+        let capacity = self.capacity;
         let mut saved = Tag::Compound(event.entity.nbt.clone());
-        let energy = read_energy(&saved, CABLE_CAPACITY);
+        let energy = read_energy(&saved, capacity);
         let Some(level) = host.level(host.dimension()) else {
             return;
         };
@@ -1428,7 +1539,7 @@ impl BlockEntityPart for CablePart {
         let after = host.transaction(move |host, tx| {
             let mut current = energy;
             for handler in &neighbours {
-                let room = CABLE_CAPACITY.saturating_sub(current);
+                let room = capacity.saturating_sub(current);
                 let stored = to_i32(handler.amount(host));
                 let (want, _) = energy_after_extract(stored, room, room);
                 if want <= 0 {
@@ -1456,7 +1567,7 @@ impl BlockEntityPart for CablePart {
         let Ok(after) = after else {
             return;
         };
-        let after = clamp_energy(after, CABLE_CAPACITY);
+        let after = clamp_energy(after, capacity);
         if after != energy {
             write_energy(&mut saved, after);
             if let Tag::Compound(nbt) = saved {
@@ -4135,6 +4246,7 @@ pub(crate) fn toggle_mode(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runtime::{CABLE_CAPACITY, CUBE_CAPACITY, CUBE_RATE};
 
     /// The tank's saved shape: `chemical` + `amount`, the empty chemical at 0 for
     /// an empty tank, and nothing else invented.
