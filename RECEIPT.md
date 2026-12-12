@@ -1,11 +1,11 @@
-# Package receipt — mekanism 0.2.22
+# Package receipt — mekanism 0.2.23
 
 | field | value |
 |---|---|
-| version | `0.2.22` |
+| version | `0.2.23` |
 | file | `mekanism.hmod` |
-| bytes | 308,185 |
-| sha256 | `bc2cb07f55e1d88f4dda6a5abcb7d181105746d6b1b4ddaa9a23823dafbc9c73` |
+| bytes | 337,695 |
+| sha256 | `5628908ae3aca756e21641983420831b855ed860f9dd9e42cb2d81967dfc07a8` |
 | source | this tag — the tree here is the source that produced the archive |
 | game | 26.3 |
 | horizon | `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` |

@@ -96,6 +96,13 @@ def main() -> int:
         for item, n in ingredients:
             run("give", item, str(n))
         wait(3)
+        # Poll (read-only) until every given stack actually landed, for the
+        # same give-lag reason as craft_family.load (slice 23 full attempt
+        # 3). find() still fails if a stack never lands.
+        for _ in range(100):
+            if all(count(item) >= n for item, n in ingredients):
+                break
+            wait(2)
         run("interact", x, y, z)
         wait(5)
 

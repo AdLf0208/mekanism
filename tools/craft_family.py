@@ -119,6 +119,15 @@ def main() -> int:
         for item, n in totals.items():
             run("give", item, str(n))
         wait(3)
+        # Poll (read-only) until every given stack actually landed: under a
+        # saturated queue a give can be processed after the fixed 3-tick
+        # wait (slice 23 full attempt 3: "missing ingredient
+        # mekanism:nugget_uranium" while the give landed in the game log
+        # moments later). place() still fails if a stack never lands.
+        for _ in range(100):
+            if all(count(item) >= n for item, n in totals.items()):
+                break
+            wait(2)
         for slot, item in sorted(cells.items()):
             place(item, GRID[slot])
 

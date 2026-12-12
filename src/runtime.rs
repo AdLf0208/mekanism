@@ -126,12 +126,45 @@ pub const PURIFY_OPERATION: Operation = Operation {
     usage: PURIFY_USAGE,
 };
 
+/// One factory tier (`FactoryTier`): how many operations of the same recipe
+/// its factories run side by side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FactoryTier {
+    /// `FactoryTier.BASIC`.
+    Basic,
+    /// `FactoryTier.ADVANCED`.
+    Advanced,
+    /// `FactoryTier.ELITE`.
+    Elite,
+    /// `FactoryTier.ULTIMATE`.
+    Ultimate,
+}
+
+impl FactoryTier {
+    /// The tier's process count, from the jar's `FactoryTier` static
+    /// initializer: BASIC 3, ADVANCED 5, ELITE 7, ULTIMATE 9.
+    #[must_use]
+    pub const fn processes(self) -> usize {
+        match self {
+            FactoryTier::Basic => 3,
+            FactoryTier::Advanced => 5,
+            FactoryTier::Elite => 7,
+            FactoryTier::Ultimate => 9,
+        }
+    }
+}
+
 /// How many processes one Basic factory runs (`FactoryTier.BASIC.processes`).
-///
-/// Upstream's tier table is `BASIC 3`, `ADVANCED 5`, `ELITE 7`, `ULTIMATE 9`;
-/// this slice ships the basic tier, which is the only one whose blocks the port
-/// registers.
-pub const FACTORY_PROCESSES: usize = 3;
+pub const FACTORY_PROCESSES: usize = FactoryTier::Basic.processes();
+
+/// How many processes one Advanced factory runs (`FactoryTier.ADVANCED`).
+pub const ADVANCED_FACTORY_PROCESSES: usize = FactoryTier::Advanced.processes();
+
+/// How many processes one Elite factory runs (`FactoryTier.ELITE`).
+pub const ELITE_FACTORY_PROCESSES: usize = FactoryTier::Elite.processes();
+
+/// How many processes one Ultimate factory runs (`FactoryTier.ULTIMATE`).
+pub const ULTIMATE_FACTORY_PROCESSES: usize = FactoryTier::Ultimate.processes();
 
 /// Ticks one factory operation takes (`TileEntityFactory.BASE_TICKS_REQUIRED`,
 /// the same `10 * TICKS_PER_SECOND` the single machines use).
@@ -179,6 +212,76 @@ pub const INJECTING_FACTORY_TANK: u32 = factory_tank(INJECTION_TANK, FACTORY_PRO
 /// The Basic Purifying Factory's tank: the purification chamber's 210 per
 /// process.
 pub const PURIFYING_FACTORY_TANK: u32 = factory_tank(PURIFY_TANK, FACTORY_PROCESSES);
+
+/// The Advanced Smelting Factory's buffer: the slice-7 rule at five processes
+/// (10,000 FE per process).
+pub const ADVANCED_SMELTING_FACTORY_CAPACITY: i32 =
+    factory_capacity(SMELTER_CAPACITY, SMELTER_USAGE, ADVANCED_FACTORY_PROCESSES);
+/// The Elite Smelting Factory's buffer, at seven processes.
+pub const ELITE_SMELTING_FACTORY_CAPACITY: i32 =
+    factory_capacity(SMELTER_CAPACITY, SMELTER_USAGE, ELITE_FACTORY_PROCESSES);
+/// The Ultimate Smelting Factory's buffer, at nine processes.
+pub const ULTIMATE_SMELTING_FACTORY_CAPACITY: i32 =
+    factory_capacity(SMELTER_CAPACITY, SMELTER_USAGE, ULTIMATE_FACTORY_PROCESSES);
+/// The Advanced Enriching Factory's buffer (see [`ADVANCED_SMELTING_FACTORY_CAPACITY`]).
+pub const ADVANCED_ENRICHING_FACTORY_CAPACITY: i32 =
+    factory_capacity(CHAMBER_CAPACITY, CHAMBER_USAGE, ADVANCED_FACTORY_PROCESSES);
+/// The Elite Enriching Factory's buffer, at seven processes.
+pub const ELITE_ENRICHING_FACTORY_CAPACITY: i32 =
+    factory_capacity(CHAMBER_CAPACITY, CHAMBER_USAGE, ELITE_FACTORY_PROCESSES);
+/// The Ultimate Enriching Factory's buffer, at nine processes.
+pub const ULTIMATE_ENRICHING_FACTORY_CAPACITY: i32 =
+    factory_capacity(CHAMBER_CAPACITY, CHAMBER_USAGE, ULTIMATE_FACTORY_PROCESSES);
+/// The Advanced Crushing Factory's buffer (see [`ADVANCED_SMELTING_FACTORY_CAPACITY`]).
+pub const ADVANCED_CRUSHING_FACTORY_CAPACITY: i32 =
+    factory_capacity(CRUSHER_CAPACITY, CRUSHER_USAGE, ADVANCED_FACTORY_PROCESSES);
+/// The Elite Crushing Factory's buffer, at seven processes.
+pub const ELITE_CRUSHING_FACTORY_CAPACITY: i32 =
+    factory_capacity(CRUSHER_CAPACITY, CRUSHER_USAGE, ELITE_FACTORY_PROCESSES);
+/// The Ultimate Crushing Factory's buffer, at nine processes.
+pub const ULTIMATE_CRUSHING_FACTORY_CAPACITY: i32 =
+    factory_capacity(CRUSHER_CAPACITY, CRUSHER_USAGE, ULTIMATE_FACTORY_PROCESSES);
+/// The Advanced Injecting Factory's buffer: 80,000 FE per process, five times.
+pub const ADVANCED_INJECTING_FACTORY_CAPACITY: i32 = factory_capacity(
+    INJECTION_CAPACITY,
+    INJECTION_USAGE,
+    ADVANCED_FACTORY_PROCESSES,
+);
+/// The Elite Injecting Factory's buffer, at seven processes.
+pub const ELITE_INJECTING_FACTORY_CAPACITY: i32 =
+    factory_capacity(INJECTION_CAPACITY, INJECTION_USAGE, ELITE_FACTORY_PROCESSES);
+/// The Ultimate Injecting Factory's buffer, at nine processes.
+pub const ULTIMATE_INJECTING_FACTORY_CAPACITY: i32 = factory_capacity(
+    INJECTION_CAPACITY,
+    INJECTION_USAGE,
+    ULTIMATE_FACTORY_PROCESSES,
+);
+/// The Advanced Purifying Factory's buffer: 40,000 FE per process, five times.
+pub const ADVANCED_PURIFYING_FACTORY_CAPACITY: i32 =
+    factory_capacity(PURIFY_CAPACITY, PURIFY_USAGE, ADVANCED_FACTORY_PROCESSES);
+/// The Elite Purifying Factory's buffer, at seven processes.
+pub const ELITE_PURIFYING_FACTORY_CAPACITY: i32 =
+    factory_capacity(PURIFY_CAPACITY, PURIFY_USAGE, ELITE_FACTORY_PROCESSES);
+/// The Ultimate Purifying Factory's buffer, at nine processes.
+pub const ULTIMATE_PURIFYING_FACTORY_CAPACITY: i32 =
+    factory_capacity(PURIFY_CAPACITY, PURIFY_USAGE, ULTIMATE_FACTORY_PROCESSES);
+
+/// The Advanced Injecting Factory's tank: 210 per process, five processes.
+pub const ADVANCED_INJECTING_FACTORY_TANK: u32 =
+    factory_tank(INJECTION_TANK, ADVANCED_FACTORY_PROCESSES);
+/// The Elite Injecting Factory's tank, at seven processes.
+pub const ELITE_INJECTING_FACTORY_TANK: u32 = factory_tank(INJECTION_TANK, ELITE_FACTORY_PROCESSES);
+/// The Ultimate Injecting Factory's tank, at nine processes.
+pub const ULTIMATE_INJECTING_FACTORY_TANK: u32 =
+    factory_tank(INJECTION_TANK, ULTIMATE_FACTORY_PROCESSES);
+/// The Advanced Purifying Factory's tank (see [`ADVANCED_INJECTING_FACTORY_TANK`]).
+pub const ADVANCED_PURIFYING_FACTORY_TANK: u32 =
+    factory_tank(PURIFY_TANK, ADVANCED_FACTORY_PROCESSES);
+/// The Elite Purifying Factory's tank, at seven processes.
+pub const ELITE_PURIFYING_FACTORY_TANK: u32 = factory_tank(PURIFY_TANK, ELITE_FACTORY_PROCESSES);
+/// The Ultimate Purifying Factory's tank, at nine processes.
+pub const ULTIMATE_PURIFYING_FACTORY_TANK: u32 =
+    factory_tank(PURIFY_TANK, ULTIMATE_FACTORY_PROCESSES);
 
 /// One Basic Energy Cube's storage (`EnergyCubeTier.BASIC`).
 pub const CUBE_CAPACITY: i32 = 4_000_000;
@@ -6246,6 +6349,127 @@ mod factory_tests {
         assert_eq!(processes[0].output.count, 1);
         assert_eq!(processes[2].output.count, 1);
         assert_eq!(energy, 10_000);
+    }
+
+    /// `FactoryTier` processes: BASIC 3, ADVANCED 5, ELITE 7, ULTIMATE 9
+    /// (the jar's `FactoryTier` static initializer, re-read this slice).
+    #[test]
+    fn the_factory_tiers_run_three_five_seven_and_nine_processes() {
+        assert_eq!(FactoryTier::Basic.processes(), 3, "FactoryTier.BASIC");
+        assert_eq!(FactoryTier::Advanced.processes(), 5, "FactoryTier.ADVANCED");
+        assert_eq!(FactoryTier::Elite.processes(), 7, "FactoryTier.ELITE");
+        assert_eq!(FactoryTier::Ultimate.processes(), 9, "FactoryTier.ULTIMATE");
+        assert_eq!(ADVANCED_FACTORY_PROCESSES, 5);
+        assert_eq!(ELITE_FACTORY_PROCESSES, 7);
+        assert_eq!(ULTIMATE_FACTORY_PROCESSES, 9);
+    }
+
+    /// The slice-7 buffer rule at the higher tiers: half the base machine's
+    /// storage per process (never under one tick's usage) times the tier's
+    /// process count — 10,000 FE per process for the item machines, 80,000
+    /// for injecting and 40,000 for purifying.
+    #[test]
+    fn the_higher_tiers_hold_the_slice7_buffer_times_their_processes() {
+        assert_eq!(ADVANCED_SMELTING_FACTORY_CAPACITY, 50_000, "10,000 x 5");
+        assert_eq!(ELITE_SMELTING_FACTORY_CAPACITY, 70_000, "10,000 x 7");
+        assert_eq!(ULTIMATE_SMELTING_FACTORY_CAPACITY, 90_000, "10,000 x 9");
+        assert_eq!(ADVANCED_ENRICHING_FACTORY_CAPACITY, 50_000);
+        assert_eq!(ELITE_ENRICHING_FACTORY_CAPACITY, 70_000);
+        assert_eq!(ULTIMATE_ENRICHING_FACTORY_CAPACITY, 90_000);
+        assert_eq!(ADVANCED_CRUSHING_FACTORY_CAPACITY, 50_000);
+        assert_eq!(ELITE_CRUSHING_FACTORY_CAPACITY, 70_000);
+        assert_eq!(ULTIMATE_CRUSHING_FACTORY_CAPACITY, 90_000);
+        assert_eq!(ADVANCED_INJECTING_FACTORY_CAPACITY, 400_000, "80,000 x 5");
+        assert_eq!(ELITE_INJECTING_FACTORY_CAPACITY, 560_000, "80,000 x 7");
+        assert_eq!(ULTIMATE_INJECTING_FACTORY_CAPACITY, 720_000, "80,000 x 9");
+        assert_eq!(ADVANCED_PURIFYING_FACTORY_CAPACITY, 200_000, "40,000 x 5");
+        assert_eq!(ELITE_PURIFYING_FACTORY_CAPACITY, 280_000, "40,000 x 7");
+        assert_eq!(ULTIMATE_PURIFYING_FACTORY_CAPACITY, 360_000, "40,000 x 9");
+        assert_eq!(
+            ADVANCED_SMELTING_FACTORY_CAPACITY,
+            factory_capacity(SMELTER_CAPACITY, SMELTER_USAGE, 5),
+            "the same rule as the basic tier, at five processes"
+        );
+    }
+
+    /// The gas tiers' shared tank is 210 per process at every tier.
+    #[test]
+    fn the_higher_gas_tiers_hold_210_per_process() {
+        assert_eq!(ADVANCED_INJECTING_FACTORY_TANK, 1_050, "210 x 5");
+        assert_eq!(ELITE_INJECTING_FACTORY_TANK, 1_470, "210 x 7");
+        assert_eq!(ULTIMATE_INJECTING_FACTORY_TANK, 1_890, "210 x 9");
+        assert_eq!(ADVANCED_PURIFYING_FACTORY_TANK, 1_050);
+        assert_eq!(ELITE_PURIFYING_FACTORY_TANK, 1_470);
+        assert_eq!(ULTIMATE_PURIFYING_FACTORY_TANK, 1_890);
+    }
+
+    /// Five ore in an Advanced Smelting Factory's five processes make five
+    /// ingots in one 200-tick window for exactly 5 x 10,000 FE.
+    #[test]
+    fn five_ore_in_five_processes_make_five_ingots_for_five_operations() {
+        let mut energy = ADVANCED_SMELTING_FACTORY_CAPACITY;
+        let mut processes = vec![process_with("minecraft:iron_ore", 1); 5];
+        let limits = vec![64; processes.len()];
+        let operations = operations_per_tick(SMELTER_OPERATION.ticks * 10, 1);
+        let mut produced = 0;
+        for _ in 0..SMELTER_OPERATION.ticks {
+            produced += process_factory_tick(
+                &mut energy,
+                &mut processes,
+                SMELTER_OPERATION,
+                &limits,
+                operations,
+                &smelting::lookup,
+            )
+            .iter()
+            .filter(|outcome| **outcome == Outcome::Produced)
+            .count();
+        }
+        assert_eq!(produced, 5, "one operation per process, side by side");
+        assert_eq!(
+            processes.iter().map(|p| p.output.count).sum::<u32>(),
+            5,
+            "five ingots, one per output slot"
+        );
+        assert_eq!(energy, 0, "5 x 10,000 FE from the shared 50,000 FE buffer");
+    }
+
+    /// Nine ore in an Ultimate Purifying Factory draw exactly 9 x 200 oxygen
+    /// and make 27 clumps for 9 x 40,000 FE.
+    #[test]
+    fn nine_ore_in_nine_processes_draw_nine_operations_of_oxygen() {
+        let mut energy = ULTIMATE_PURIFYING_FACTORY_CAPACITY;
+        let mut tank = Tank::new("mekanism:oxygen", 4_000);
+        let mut processes = vec![process_with("minecraft:iron_ore", 1); 9];
+        let limits = vec![64; processes.len()];
+        let operations = operations_per_tick(PURIFY_OPERATION.ticks * 10, 1);
+        let mut produced = 0;
+        for _ in 0..PURIFY_OPERATION.ticks {
+            produced += process_gas_factory_tick(
+                &mut energy,
+                &mut tank,
+                &mut processes,
+                PURIFY_OPERATION,
+                &limits,
+                operations,
+                &purifying::recipe_for,
+            )
+            .iter()
+            .filter(|outcome| **outcome == Outcome::Produced)
+            .count();
+        }
+        assert_eq!(produced, 9);
+        assert_eq!(
+            processes.iter().map(|p| p.output.count).sum::<u32>(),
+            27,
+            "three clumps per ore, nine processes"
+        );
+        assert_eq!(
+            tank.held(),
+            Some(("mekanism:oxygen", 4_000 - 9 * 200)),
+            "9 x 200 oxygen, one operation per process"
+        );
+        assert_eq!(energy, 0, "9 x 40,000 FE");
     }
 }
 

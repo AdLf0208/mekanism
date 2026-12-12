@@ -5584,3 +5584,171 @@ basic factory with the same five ore inputs finishes only three inputs' worth in
 ticks and an Ultimate Purifying Factory (9 processes) draws exactly 9 x 200 oxygen for nine
 ore into 27 clumps; `SELFTEST=factory-tiers` omitting one input slot flips the count.
 
+## Slice 23 — advanced/elite/ultimate factory tiers (0.2.23, 2026-12-11)
+
+### The scope authority, quoted
+
+Slice 22's *Next slice* above, from `FINDINGS.md` *Next slices* item 3. This slice is that
+item's factory half: the same five factory Parts over wider process counts, upgrades composing.
+
+### What the jar says (numbers with their files)
+
+Read from the pack jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1
+`b78945c40cfe7640408f3fd1e44da385a8c8b805`; evidence
+`../_shared/evidence/mekanism/slice23-javap-FactoryTier.log`,
+`slice23-javap-Factory-buffer.log`, `slice23-jar-factory-recipes.log`):
+
+| value | source | port |
+|---|---|---|
+| `FactoryTier` processes BASIC **3**, ADVANCED **5**, ELITE **7**, ULTIMATE **9** | `mekanism/common/tier/FactoryTier` static init (`iconst_3`/`iconst_5`/`bipush 7`/`bipush 9` beside `BaseTier.BASIC/ADVANCED/ELITE/ULTIMATE`) | `FactoryTier::processes()` widened; `ADVANCED/ELITE/ULTIMATE_FACTORY_PROCESSES` |
+| buffer = `clamp(max(storage x 0.5, usage) x processes)` | `mekanism/common/blocktype/Factory.setMachineData` energy lambda (`slice23-javap-Factory-buffer.log`) — the slice-7 rule | `factory_capacity(base, usage, processes)` per tier (table below) |
+| gas factories' shared tank at **210 per process** | the slice-7 `factory_tank` rule at the new counts | 630 basic, **1,050** advanced, **1,470** elite, **1,890** ultimate |
+| tier crafting recipes `ACA/IPI/ACA` over the tier's alloy + circuit tags, `c:ingots/{iron,osmium,…}`, centre = previous tier's factory (basic over the base machine) | jar `data/mekanism/recipe/factory/<tier>/<kind>.json` (`slice23-jar-factory-recipes.log`) | **not carried** — see Deviations |
+
+Buffers by tier (item factories / injecting / purifying): BASIC 30,000 / 240,000 / 120,000;
+ADVANCED **50,000 / 400,000 / 200,000**; ELITE **70,000 / 560,000 / 280,000**; ULTIMATE
+**90,000 / 720,000 / 360,000** FE. Per-process operation cost is unchanged from slice 7
+(10,000 FE item machines, 40,000 purifying, 80,000 injecting; gas 200 units a process).
+
+### The surface gate, before any code
+
+| surface | verdict |
+|---|---|
+| 15 new blocks (5 kinds x 3 tiers), settings/loot/lang from the basic factories | **present** — `tools/carry_factories.py` (77 carried files, `--check` green in the tables log) |
+| the shared factory Part widened to 5/7/9 processes (slots, saved progress int array, shared buffer/tank) | **present** — slice 7's `FactoryDecl`/`GasFactoryDecl` tables gain the tier rows; the container is hand-driven (`item replace block … container.N`), so no menu shape gates it |
+| parsed `/mekanism info` process readout | **present** — already prints `(N processes)` from the declaration |
+| upgrades composing over the wider counts | **present** — slice 22's counts derive each process's operation; F4 below |
+| tier crafting recipes | `blocked(alloy/circuit tiers not registered)` — the jar's alloy (`mekanism:alloys/<tier>`) and circuit (`c:circuits/<tier>`) tags name items this port does not register, the slice-21 higher-cube/cable reason copied; the blocks are give-placed and no stand-in recipe is faked |
+
+### Red → green
+
+`../_shared/evidence/mekanism/slice23-unit-red.log`: compile errors on the untouched tree,
+first `cannot find value ADVANCED_SMELTING_FACTORY`. Then the tier table, the widened
+declarations and the content made the crate green: **181 passed** (was 173), clippy
+`-D warnings` clean, fmt clean after the forwarded diff was applied by hand.
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| the 15 blocks give-able, placeable, reporting jar buffer + process count | **tested** | F0: all fifteen read `0/<buffer> FE (5\|7\|9 processes), progress 0/200` (`e2e-slice23-factories.log`) |
+| Advanced Smelting Factory: 5 ore → 5 ingots for exactly 50,000 FE; pre-run `0/50000 FE (5 processes), progress 0/200` | **tested** | F1 (frozen, stepped): progress 100 at 25,000 FE spent after 100 ticks, exactly 0 FE after 200, `output minecraft:iron_ingot x5` |
+| Basic differential: same ticks finish only its 3 inputs (30,000 FE) | **tested** | F1/F2 beside the advanced run: `x3` ingots, 0 FE |
+| Ultimate Purifying Factory: 9 ore → 27 clumps, exactly 1,800 oxygen (9 x 200) | **tested** | F3: `output mekanism:clump_iron x27`, neighbour tank `2200/64000` after a 4,000 insert, 360,000 FE spent exactly |
+| Elite tier operations | **tested (info + unit)** | F0 reports the 7-process buffers for all five elite kinds; the operation core is the same Part the advanced/ultimate legs run, and the tier math is unit-tested (`factory_capacity`/`factory_tank` at 5/7/9) |
+| gas factories' shared tanks at 210/process (1,050/1,470/1,890) | **tested (unit + ultimate leg)** | `factory_tank` rows in runtime tests; the ultimate purifying leg draws through the widened tank |
+| the widened progress arrays survive save + relaunch mid-operation | **tested** | F1b: stalled at progress 100 with 0 FE, saved, relaunched, both arrays read 100, then recharged and finished exactly |
+| a Speed Upgrade composes over the advanced processes | **tested** | F4: `progress 0/149`, buffer unchanged at 50,000 |
+| the counterfactual can fail | **tested** | `SELFTEST=factory-tiers` omits the fifth input slot → `FAIL: selftest: with one input slot omitted the advanced factory made 4 ingots…` + `EXIT:1` (`e2e-slice23-factories-selftest.log`) |
+| tier crafting recipes (`ACA/IPI/ACA` over alloy/circuit tiers) | **not ported** | `blocked(alloy/circuit tiers not registered)` — gate table above; no stand-in recipe faked |
+| higher-tier loot/tags | **carried** | 45 declared blocks in `mineable/pickaxe` with loot tables (tables log); the factories leg gives/places/reads each block but does not break one for its drop |
+| creative factory tier, factory GUI/side-config/ejector | **not ported** | unchanged gaps (FINDINGS items 3 remainder, 5, 6) |
+
+### The ladder (pin `11cd443`; one lease per step, `CARGO_INCREMENTAL=0`, no `--target-dir`)
+
+| Step | Command | Result |
+|---|---|---|
+| tests RED | `cargo test --offline` on the untouched tree (forwarded, `BUILD_LOCAL` unset) | compile errors, `ADVANCED_SMELTING_FACTORY` missing (`slice23-unit-red.log`) |
+| tests | `cargo test --offline` (forwarded) | **181 passed** (`slice23-unit.log`, refreshed into `sdk-test.log` for the package gate) |
+| lints / format | `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded) | exit 0 (`slice23-clippy.log`, `slice23-fmt-final.log`) |
+| recipe tables / art / tags | `tools/slice20-checks.sh` (forwarded; carry list gains `factories`) | green: `77 carried files match the jar`, 45 blocks in `mineable/pickaxe` (`slice23-recipe-tables.log`) |
+| package, twice | `cargo horizon-mod build` (forwarded) | **337,695 B** twice, sha256 in the changelog (`slice23-build.log`, `slice23-build-second.log`) |
+| registry check / fits | `cargo horizon-mod check` / `fits --build 11cd4438…` and `--build 0b14f8a` (scoped-local `BUILD_LOCAL=1`, per the slice-22 precedent: the logs show local slot execution with no forwarding line) | exit 0, `made for` / `fits` (`slice23-check.log`, `slice23-fits-pin.log`, `slice23-fits-other.log`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0, 181 tests (`slice23-verify-package.log`) |
+| launcher build | `launcher-game.sh build mekanism --rebuild` (slot step, `BUILD_LOCAL=1`) | `Compiling mekanism (1 of 1)`, `native-11cd443-34f0a8607def`, mekanism 0.2.23 (`slice23-launcher-build.log`) |
+| bounded factories leg | `tools/e2e-factories.sh` (slot e2e step, `BUILD_LOCAL=1`) | **PASS + EXIT:0** (`e2e-slice23-factories.log`, attempts 1–2 preserved) |
+| counterfactual | `SELFTEST=factory-tiers` on the same leg | **FAIL + EXIT:1** on the flipped count (`e2e-slice23-factories-selftest.log`) |
+| upgrades / cubes / acid legs | `tools/e2e-upgrades.sh`, `e2e-cubes.sh`, `e2e-acid.sh` + their SELFTEST flips (slot e2e step, `BUILD_LOCAL=1`) | all green on the 0.2.23 bytes (`slice23-bounded-legs.log`) |
+| full package leg | `tools/e2e.sh` (slot e2e step, `BUILD_LOCAL=1`) | **PASS + EXIT:0** (`e2e-slice23-package.log`) — attempts 1–2 rename-preserved (V2 fluid-reply lag), attempt 3 (storage give lag), attempt 4 (machine restart SIGTERM, no product failure) |
+
+Scoped-local steps this slice: `check`/`fits`, the launcher build and the e2e legs ran with
+`BUILD_LOCAL=1` (predecessor precedent for check/fits; the launcher binary needs libraries the
+remote box does not have); unit/clippy/fmt/tables/package-build forwarded with `BUILD_LOCAL`
+unset. The package bytes did not change after the predecessor's build (source mtimes precede
+the `.hmod`; sha256 re-verified this session), so the package was not rebuilt.
+
+### Harness defects found and fixed this slice (assertions unchanged)
+
+1. **The factories leg's progress parser read the x coordinate.** `progress1_at` took the
+   first integer of the `data get` chat line — `0, 64, 0 has…` — so attempt 1 read 0/4/0 at
+   x=0/4/0 while the FE spend (25,000 = 100 ticks x 250) proved the processes advancing. It
+   now takes the first entry after `block data:` (the last entry is the empty fifth process
+   in the selftest, whose progress is 0 by construction).
+2. **The relaunch check leaked ~96 ticks.** A relaunched game ticks before the freeze lands
+   (attempt 2 read progress 196, not 100). F1b now stalls all three factories at 0 FE before
+   saving — the full e2e's established persistence pattern — then recharges exactly the FE
+   the second hundred ticks spend.
+3. **The selftest failed on FE before the count flip.** With four processes the spend
+   differs by construction, so the exact-FE assertions now run after the counterfactual
+   check; the PASS run asserts the same FE values.
+4. **V2's fluid reply was throttled past the poll window** (full attempts 1–2; a bounded
+   probe of the identical placement answered on pass 1, `slice23-probe-v2.log`). V2 now
+   fills the washer through `washer_water_1000`, the saved-data pattern of the existing
+   `acid_tank_1000`: retry only while the saved amount is 0 (cannot double-insert), amount
+   compared as a number, fluid checked in the saved `fluids[0]`. The exact chat wording
+   stays asserted at the leg's other fluid inserts.
+5. **A give can land after the craft scripts' fixed wait** (full attempt 3: `missing
+   ingredient mekanism:nugget_uranium`, with the give visible in the game log moments
+   later). `craft_family.load` and `craft_check.setup` now poll the inventory (read-only,
+   bounded) until the given stacks land; `place`/`find` still fail if they never do.
+6. **The stale no-EXIT log was rename-preserved** (`e2e-attempt-idle-timeout.log` →
+   `.stale-noexit4`, bytes untouched), restoring the bare-form e2e gate.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The tier table, buffer rule and tank rule above are the jar's
+own; the wrong numbers this slice were in this port's own first harness draft (items 1–3).
+
+### Deviations this slice records
+
+- **No crafting recipes for the higher tiers.** The jar's recipes need the alloy and circuit
+  tiers (`mekanism:alloys/<tier>`, `c:circuits/<tier>`) this port does not register — slice
+  21's recorded reason for the higher cubes/cables, copied. The fifteen blocks are
+  give-placed; registering those tiers is the recorded follow-on (Next slice).
+- **Block models are the basic kind's**, per tier: upstream's per-tier composite differs only
+  in its front-LED colour, which the port's simplified machine model does not draw at any
+  tier (slice 7's recorded shape).
+- **The `facing` x `open` blockstate deviation** of every machine here applies unchanged.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.23) — supersedes 0.2.22
+
+> **0.2.23 — the advanced/elite/ultimate factory tiers.**
+> The fifteen higher factory blocks (smelting, enriching, crushing, injecting, purifying at
+> ADVANCED/ELITE/ULTIMATE) join the basic factories on the same Part at the jar's
+> `FactoryTier` process counts — **5, 7 and 9 processes** against basic's 3 — with each
+> buffer at the slice-7 rule `max(storage/2, usage) x processes` (item factories 50,000 /
+> 70,000 / 90,000 FE, injecting 400,000 / 560,000 / 720,000, purifying 200,000 / 280,000 /
+> 360,000) and the gas factories' shared tank at 210 a process (1,050 / 1,470 / 1,890).
+> Speed/energy upgrades compose over the wider counts exactly as slice 22 derived them.
+> Proven in game under a frozen, tick-stepped game: an Advanced Smelting Factory turns five
+> ore into five ingots for exactly 50,000 FE while a basic factory beside it finishes only
+> its three inputs' worth in the same 200 ticks; an Ultimate Purifying Factory draws exactly
+> 1,800 oxygen for nine ore into 27 clumps; the five- and nine-wide progress arrays survive
+> a save and relaunch; one Speed Upgrade takes the advanced processes to the jar's 149
+> ticks; and omitting the fifth input slot flips the count to four. No tier recipes ship —
+> they need the alloy and circuit tiers this port does not register yet. Package:
+> **543 entries, 337,695 B**, sha256
+> `5628908ae3aca756e21641983420831b855ed860f9dd9e42cb2d81967dfc07a8`; at pin `11cd443`;
+> 181 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the Metallurgic Infuser and the alloy family — `FINDINGS.md` *Next slices*
+item 7, with item 3's remainder riding on it. The infuser is the machine that makes the
+alloys (`mekanism:alloys/basic|infused|reinforced|atomic`) from a dust and an ingot-type
+input at the jar's FE/tick figures, and the alloys (with the circuit tiers) are exactly what
+every higher-tier recipe this port currently stand-ins or omits needs: slice 21's cubes/
+cables, slice 23's factories and slice 22's upgrade recipes (iron standing in for infused
+alloy) all name them. It fits the `machines` tier as the now-standard shape (one more
+two-input recipe machine on the shared chemical/item cores over the registered dusts and
+ingots — no new capability, entity or renderer; the alloy items are plain content).
+**In-game assertion:** a charged Metallurgic Infuser with the jar's basic-alloy inputs
+(iron dust + osmium ingot family, counts re-derived from the jar this session) finishes the
+jar's tick count for exactly the jar's FE, read through `/mekanism info` progress before and
+after, the alloy stack asserted in the output slot and both inputs consumed, while a
+wrong-input control spends nothing; then one basic alloy crafts into the next recipe tier up.
+`SELFTEST=infuser` flipping the expected output count must fail. (Exact FE/tick numbers to
+be measured from the jar first, as every slice here has done.)
+

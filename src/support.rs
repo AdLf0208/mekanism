@@ -15,24 +15,34 @@ use mod_api::{
 
 use crate::chemical::{CHEMICAL, Chemical, ITEM_CHEMICAL, ITEM_COMPONENT};
 use crate::runtime::{
-    CABLE_TIERS, CHAMBER_CAPACITY, CHAMBER_OPERATION, CHAMBER_TICKS, CHEMICALS,
-    CONDENSENTRATOR_CAPACITY, CONDENSENTRATOR_OPERATION, CONDENSENTRATOR_TANK,
-    CONDENSENTRATOR_TICKS, CRUSHER_CAPACITY, CRUSHER_OPERATION, CRUSHER_TICKS,
-    CRUSHING_FACTORY_CAPACITY, CRYSTALLIZER_CAPACITY, CRYSTALLIZER_OPERATION, CRYSTALLIZER_TANK,
-    CRYSTALLIZER_TICKS, CUBE_TIERS, CondensentratorMode, CrystallizeRecipe, DISSOLUTION_CAPACITY,
-    DISSOLUTION_OPERATION, DISSOLUTION_TANK, DISSOLUTION_TICKS, DROPPER_CAPACITY, EMPTY_CHEMICAL,
-    ENRICHING_FACTORY_CAPACITY, FACTORY_PROCESSES, FACTORY_TICKS, FactoryProcess, FluidTank,
-    GasRecipe, INFUSER_CAPACITY, INFUSER_OPERATION, INFUSER_TANK, INFUSER_TICKS,
-    INJECTING_FACTORY_CAPACITY, INJECTING_FACTORY_TANK, INJECTION_CAPACITY, INJECTION_OPERATION,
-    INJECTION_TANK, INJECTION_TICKS, IdleReason, ItemAmount, Machine, MachineRecipe,
-    OXIDIZER_CAPACITY, OXIDIZER_OPERATION, OXIDIZER_TANK, OXIDIZER_TICKS, Operation, Outcome,
-    PURIFY_CAPACITY, PURIFY_OPERATION, PURIFY_TANK, PURIFY_TICKS, PURIFYING_FACTORY_CAPACITY,
-    PURIFYING_FACTORY_TANK, SEPARATOR_CAPACITY, SEPARATOR_FLUID, SEPARATOR_GAS,
-    SEPARATOR_OPERATION, SEPARATOR_TICKS, SLURRIES, SMELTER_CAPACITY, SMELTER_OPERATION,
-    SMELTER_TICKS, SMELTING_FACTORY_CAPACITY, TANK_CAPACITY, Tank, UpgradeCounts, UpgradeKind,
-    WASHER_CAPACITY, WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER,
-    clamp_energy, condensentrating, crushing, crystallizer_pull, crystallizing, dissolve_pull,
-    dissolving, dropper_move, energy_after_extract, energy_after_insert, enriching,
+    ADVANCED_CRUSHING_FACTORY_CAPACITY, ADVANCED_ENRICHING_FACTORY_CAPACITY,
+    ADVANCED_FACTORY_PROCESSES, ADVANCED_INJECTING_FACTORY_CAPACITY,
+    ADVANCED_INJECTING_FACTORY_TANK, ADVANCED_PURIFYING_FACTORY_CAPACITY,
+    ADVANCED_PURIFYING_FACTORY_TANK, ADVANCED_SMELTING_FACTORY_CAPACITY, CABLE_TIERS,
+    CHAMBER_CAPACITY, CHAMBER_OPERATION, CHAMBER_TICKS, CHEMICALS, CONDENSENTRATOR_CAPACITY,
+    CONDENSENTRATOR_OPERATION, CONDENSENTRATOR_TANK, CONDENSENTRATOR_TICKS, CRUSHER_CAPACITY,
+    CRUSHER_OPERATION, CRUSHER_TICKS, CRUSHING_FACTORY_CAPACITY, CRYSTALLIZER_CAPACITY,
+    CRYSTALLIZER_OPERATION, CRYSTALLIZER_TANK, CRYSTALLIZER_TICKS, CUBE_TIERS, CondensentratorMode,
+    CrystallizeRecipe, DISSOLUTION_CAPACITY, DISSOLUTION_OPERATION, DISSOLUTION_TANK,
+    DISSOLUTION_TICKS, DROPPER_CAPACITY, ELITE_CRUSHING_FACTORY_CAPACITY,
+    ELITE_ENRICHING_FACTORY_CAPACITY, ELITE_FACTORY_PROCESSES, ELITE_INJECTING_FACTORY_CAPACITY,
+    ELITE_INJECTING_FACTORY_TANK, ELITE_PURIFYING_FACTORY_CAPACITY, ELITE_PURIFYING_FACTORY_TANK,
+    ELITE_SMELTING_FACTORY_CAPACITY, EMPTY_CHEMICAL, ENRICHING_FACTORY_CAPACITY, FACTORY_PROCESSES,
+    FACTORY_TICKS, FactoryProcess, FluidTank, GasRecipe, INFUSER_CAPACITY, INFUSER_OPERATION,
+    INFUSER_TANK, INFUSER_TICKS, INJECTING_FACTORY_CAPACITY, INJECTING_FACTORY_TANK,
+    INJECTION_CAPACITY, INJECTION_OPERATION, INJECTION_TANK, INJECTION_TICKS, IdleReason,
+    ItemAmount, Machine, MachineRecipe, OXIDIZER_CAPACITY, OXIDIZER_OPERATION, OXIDIZER_TANK,
+    OXIDIZER_TICKS, Operation, Outcome, PURIFY_CAPACITY, PURIFY_OPERATION, PURIFY_TANK,
+    PURIFY_TICKS, PURIFYING_FACTORY_CAPACITY, PURIFYING_FACTORY_TANK, SEPARATOR_CAPACITY,
+    SEPARATOR_FLUID, SEPARATOR_GAS, SEPARATOR_OPERATION, SEPARATOR_TICKS, SLURRIES,
+    SMELTER_CAPACITY, SMELTER_OPERATION, SMELTER_TICKS, SMELTING_FACTORY_CAPACITY, TANK_CAPACITY,
+    Tank, ULTIMATE_CRUSHING_FACTORY_CAPACITY, ULTIMATE_ENRICHING_FACTORY_CAPACITY,
+    ULTIMATE_FACTORY_PROCESSES, ULTIMATE_INJECTING_FACTORY_CAPACITY,
+    ULTIMATE_INJECTING_FACTORY_TANK, ULTIMATE_PURIFYING_FACTORY_CAPACITY,
+    ULTIMATE_PURIFYING_FACTORY_TANK, ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts,
+    UpgradeKind, WASHER_CAPACITY, WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER,
+    WATER, clamp_energy, condensentrating, crushing, crystallizer_pull, crystallizing,
+    dissolve_pull, dissolving, dropper_move, energy_after_extract, energy_after_insert, enriching,
     extract_chemical, factory_gas_want, gas_pull, infusing, injecting, insert_chemical,
     operations_per_tick, oxidizing, process_condensentrate_tick, process_crystal_tick,
     process_dissolve_tick, process_factory_tick, process_gas_factory_tick, process_gas_tick,
@@ -79,6 +89,25 @@ pub(crate) const ENRICHING_FACTORY: &str = "mekanism:basic_enriching_factory";
 pub(crate) const CRUSHING_FACTORY: &str = "mekanism:basic_crushing_factory";
 pub(crate) const INJECTING_FACTORY: &str = "mekanism:basic_injecting_factory";
 pub(crate) const PURIFYING_FACTORY: &str = "mekanism:basic_purifying_factory";
+
+/// Slice 23's higher factory tiers: the same five kinds at ADVANCED (5
+/// processes), ELITE (7) and ULTIMATE (9), each tier built over the tier below
+/// it (the jar's `factory/<tier>/<kind>` recipes).
+pub(crate) const ADVANCED_SMELTING_FACTORY: &str = "mekanism:advanced_smelting_factory";
+pub(crate) const ADVANCED_ENRICHING_FACTORY: &str = "mekanism:advanced_enriching_factory";
+pub(crate) const ADVANCED_CRUSHING_FACTORY: &str = "mekanism:advanced_crushing_factory";
+pub(crate) const ADVANCED_INJECTING_FACTORY: &str = "mekanism:advanced_injecting_factory";
+pub(crate) const ADVANCED_PURIFYING_FACTORY: &str = "mekanism:advanced_purifying_factory";
+pub(crate) const ELITE_SMELTING_FACTORY: &str = "mekanism:elite_smelting_factory";
+pub(crate) const ELITE_ENRICHING_FACTORY: &str = "mekanism:elite_enriching_factory";
+pub(crate) const ELITE_CRUSHING_FACTORY: &str = "mekanism:elite_crushing_factory";
+pub(crate) const ELITE_INJECTING_FACTORY: &str = "mekanism:elite_injecting_factory";
+pub(crate) const ELITE_PURIFYING_FACTORY: &str = "mekanism:elite_purifying_factory";
+pub(crate) const ULTIMATE_SMELTING_FACTORY: &str = "mekanism:ultimate_smelting_factory";
+pub(crate) const ULTIMATE_ENRICHING_FACTORY: &str = "mekanism:ultimate_enriching_factory";
+pub(crate) const ULTIMATE_CRUSHING_FACTORY: &str = "mekanism:ultimate_crushing_factory";
+pub(crate) const ULTIMATE_INJECTING_FACTORY: &str = "mekanism:ultimate_injecting_factory";
+pub(crate) const ULTIMATE_PURIFYING_FACTORY: &str = "mekanism:ultimate_purifying_factory";
 
 /// Slice 8's machine: the Chemical Washer, the port's first machine whose input
 /// is a **fluid** (water) beside a chemical (dirty slurry).
@@ -129,6 +158,21 @@ const ENRICHING_FACTORY_TYPE: &str = "basic_enriching_factory";
 const CRUSHING_FACTORY_TYPE: &str = "basic_crushing_factory";
 const INJECTING_FACTORY_TYPE: &str = "basic_injecting_factory";
 const PURIFYING_FACTORY_TYPE: &str = "basic_purifying_factory";
+const ADVANCED_SMELTING_FACTORY_TYPE: &str = "advanced_smelting_factory";
+const ADVANCED_ENRICHING_FACTORY_TYPE: &str = "advanced_enriching_factory";
+const ADVANCED_CRUSHING_FACTORY_TYPE: &str = "advanced_crushing_factory";
+const ADVANCED_INJECTING_FACTORY_TYPE: &str = "advanced_injecting_factory";
+const ADVANCED_PURIFYING_FACTORY_TYPE: &str = "advanced_purifying_factory";
+const ELITE_SMELTING_FACTORY_TYPE: &str = "elite_smelting_factory";
+const ELITE_ENRICHING_FACTORY_TYPE: &str = "elite_enriching_factory";
+const ELITE_CRUSHING_FACTORY_TYPE: &str = "elite_crushing_factory";
+const ELITE_INJECTING_FACTORY_TYPE: &str = "elite_injecting_factory";
+const ELITE_PURIFYING_FACTORY_TYPE: &str = "elite_purifying_factory";
+const ULTIMATE_SMELTING_FACTORY_TYPE: &str = "ultimate_smelting_factory";
+const ULTIMATE_ENRICHING_FACTORY_TYPE: &str = "ultimate_enriching_factory";
+const ULTIMATE_CRUSHING_FACTORY_TYPE: &str = "ultimate_crushing_factory";
+const ULTIMATE_INJECTING_FACTORY_TYPE: &str = "ultimate_injecting_factory";
+const ULTIMATE_PURIFYING_FACTORY_TYPE: &str = "ultimate_purifying_factory";
 const WASHER_TYPE: &str = "chemical_washer";
 const CRYSTALLIZER_TYPE: &str = "chemical_crystallizer";
 const DISSOLUTION_TYPE: &str = "chemical_dissolution_chamber";
@@ -147,10 +191,17 @@ const OUTPUT_SLOT: usize = 2;
 const MENU_SLOTS: usize = 3;
 
 /// A factory's slots: one input and one output per process, the inputs first so
-/// that automation can fill a process without knowing the layout.
-const FACTORY_SLOTS: usize = FACTORY_PROCESSES * 2;
-const FACTORY_INPUT_SLOTS: [usize; FACTORY_PROCESSES] = [0, 1, 2];
-const FACTORY_OUTPUT_SLOTS: [usize; FACTORY_PROCESSES] = [3, 4, 5];
+/// that automation can fill a process without knowing the layout. The `index`
+/// process's input is slot `index`, its output slot `processes + index` (the
+/// basic tier's `[0, 1, 2]` / `[3, 4, 5]` at three processes).
+fn factory_input_slot(index: usize) -> usize {
+    index
+}
+
+/// The output slot of a factory's `index` process at `processes` processes.
+fn factory_output_slot(processes: usize, index: usize) -> usize {
+    processes + index
+}
 
 /// The crystallizer's one slot: its output.
 const CRYSTAL_SLOT: usize = 0;
@@ -263,13 +314,15 @@ struct GasDecl {
     recipe_for: fn(&str) -> Option<GasRecipe>,
 }
 
-/// One basic factory's registration: the block, its block entity type's path,
-/// its operation, its buffer, and the table its processes read.
+/// One factory's registration: the block, its block entity type's path,
+/// its operation, its buffer, its tier's process count, and the table its
+/// processes read.
 struct FactoryDecl {
     block: &'static str,
     kind: &'static str,
     operation: Operation,
     capacity: i32,
+    processes: usize,
     lookup: fn(&str) -> Option<MachineRecipe>,
 }
 
@@ -279,6 +332,7 @@ struct GasFactoryDecl {
     kind: &'static str,
     operation: Operation,
     capacity: i32,
+    processes: usize,
     tank: u32,
     recipe_for: fn(&str) -> Option<GasRecipe>,
 }
@@ -537,6 +591,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             kind: SMELTING_FACTORY_TYPE,
             operation: SMELTER_OPERATION,
             capacity: SMELTING_FACTORY_CAPACITY,
+            processes: FACTORY_PROCESSES,
             lookup: smelting::lookup,
         },
         FactoryDecl {
@@ -544,6 +599,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             kind: ENRICHING_FACTORY_TYPE,
             operation: CHAMBER_OPERATION,
             capacity: ENRICHING_FACTORY_CAPACITY,
+            processes: FACTORY_PROCESSES,
             lookup: enriching::lookup,
         },
         FactoryDecl {
@@ -551,12 +607,87 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             kind: CRUSHING_FACTORY_TYPE,
             operation: CRUSHER_OPERATION,
             capacity: CRUSHING_FACTORY_CAPACITY,
+            processes: FACTORY_PROCESSES,
+            lookup: crushing::lookup,
+        },
+        // Slice 23: the higher tiers of the same three kinds — five, seven and
+        // nine processes over the same operations and tables.
+        FactoryDecl {
+            block: ADVANCED_SMELTING_FACTORY,
+            kind: ADVANCED_SMELTING_FACTORY_TYPE,
+            operation: SMELTER_OPERATION,
+            capacity: ADVANCED_SMELTING_FACTORY_CAPACITY,
+            processes: ADVANCED_FACTORY_PROCESSES,
+            lookup: smelting::lookup,
+        },
+        FactoryDecl {
+            block: ADVANCED_ENRICHING_FACTORY,
+            kind: ADVANCED_ENRICHING_FACTORY_TYPE,
+            operation: CHAMBER_OPERATION,
+            capacity: ADVANCED_ENRICHING_FACTORY_CAPACITY,
+            processes: ADVANCED_FACTORY_PROCESSES,
+            lookup: enriching::lookup,
+        },
+        FactoryDecl {
+            block: ADVANCED_CRUSHING_FACTORY,
+            kind: ADVANCED_CRUSHING_FACTORY_TYPE,
+            operation: CRUSHER_OPERATION,
+            capacity: ADVANCED_CRUSHING_FACTORY_CAPACITY,
+            processes: ADVANCED_FACTORY_PROCESSES,
+            lookup: crushing::lookup,
+        },
+        FactoryDecl {
+            block: ELITE_SMELTING_FACTORY,
+            kind: ELITE_SMELTING_FACTORY_TYPE,
+            operation: SMELTER_OPERATION,
+            capacity: ELITE_SMELTING_FACTORY_CAPACITY,
+            processes: ELITE_FACTORY_PROCESSES,
+            lookup: smelting::lookup,
+        },
+        FactoryDecl {
+            block: ELITE_ENRICHING_FACTORY,
+            kind: ELITE_ENRICHING_FACTORY_TYPE,
+            operation: CHAMBER_OPERATION,
+            capacity: ELITE_ENRICHING_FACTORY_CAPACITY,
+            processes: ELITE_FACTORY_PROCESSES,
+            lookup: enriching::lookup,
+        },
+        FactoryDecl {
+            block: ELITE_CRUSHING_FACTORY,
+            kind: ELITE_CRUSHING_FACTORY_TYPE,
+            operation: CRUSHER_OPERATION,
+            capacity: ELITE_CRUSHING_FACTORY_CAPACITY,
+            processes: ELITE_FACTORY_PROCESSES,
+            lookup: crushing::lookup,
+        },
+        FactoryDecl {
+            block: ULTIMATE_SMELTING_FACTORY,
+            kind: ULTIMATE_SMELTING_FACTORY_TYPE,
+            operation: SMELTER_OPERATION,
+            capacity: ULTIMATE_SMELTING_FACTORY_CAPACITY,
+            processes: ULTIMATE_FACTORY_PROCESSES,
+            lookup: smelting::lookup,
+        },
+        FactoryDecl {
+            block: ULTIMATE_ENRICHING_FACTORY,
+            kind: ULTIMATE_ENRICHING_FACTORY_TYPE,
+            operation: CHAMBER_OPERATION,
+            capacity: ULTIMATE_ENRICHING_FACTORY_CAPACITY,
+            processes: ULTIMATE_FACTORY_PROCESSES,
+            lookup: enriching::lookup,
+        },
+        FactoryDecl {
+            block: ULTIMATE_CRUSHING_FACTORY,
+            kind: ULTIMATE_CRUSHING_FACTORY_TYPE,
+            operation: CRUSHER_OPERATION,
+            capacity: ULTIMATE_CRUSHING_FACTORY_CAPACITY,
+            processes: ULTIMATE_FACTORY_PROCESSES,
             lookup: crushing::lookup,
         },
     ];
     for factory in factories {
         let key = registrar.block_key(factory.block);
-        registrar.block_container(&key, factory_container());
+        registrar.block_container(&key, factory_container(factory.processes));
         declare_upgraded_energy(registrar, factory.block, factory.capacity);
         let kind = registrar
             .block_entity_type(factory.kind)
@@ -565,6 +696,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
         let part = FactoryPart {
             operation: factory.operation,
             capacity: factory.capacity,
+            processes: factory.processes,
             lookup: factory.lookup,
         };
         if let Err(error) = registrar.block_entity_part(&kind, part) {
@@ -577,6 +709,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             kind: INJECTING_FACTORY_TYPE,
             operation: INJECTION_OPERATION,
             capacity: INJECTING_FACTORY_CAPACITY,
+            processes: FACTORY_PROCESSES,
             tank: INJECTING_FACTORY_TANK,
             recipe_for: injecting::recipe_for,
         },
@@ -585,13 +718,70 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             kind: PURIFYING_FACTORY_TYPE,
             operation: PURIFY_OPERATION,
             capacity: PURIFYING_FACTORY_CAPACITY,
+            processes: FACTORY_PROCESSES,
             tank: PURIFYING_FACTORY_TANK,
+            recipe_for: purifying::recipe_for,
+        },
+        // Slice 23: the higher tiers of the two gas kinds — 210 of tank per
+        // process over the same gas tables.
+        GasFactoryDecl {
+            block: ADVANCED_INJECTING_FACTORY,
+            kind: ADVANCED_INJECTING_FACTORY_TYPE,
+            operation: INJECTION_OPERATION,
+            capacity: ADVANCED_INJECTING_FACTORY_CAPACITY,
+            processes: ADVANCED_FACTORY_PROCESSES,
+            tank: ADVANCED_INJECTING_FACTORY_TANK,
+            recipe_for: injecting::recipe_for,
+        },
+        GasFactoryDecl {
+            block: ADVANCED_PURIFYING_FACTORY,
+            kind: ADVANCED_PURIFYING_FACTORY_TYPE,
+            operation: PURIFY_OPERATION,
+            capacity: ADVANCED_PURIFYING_FACTORY_CAPACITY,
+            processes: ADVANCED_FACTORY_PROCESSES,
+            tank: ADVANCED_PURIFYING_FACTORY_TANK,
+            recipe_for: purifying::recipe_for,
+        },
+        GasFactoryDecl {
+            block: ELITE_INJECTING_FACTORY,
+            kind: ELITE_INJECTING_FACTORY_TYPE,
+            operation: INJECTION_OPERATION,
+            capacity: ELITE_INJECTING_FACTORY_CAPACITY,
+            processes: ELITE_FACTORY_PROCESSES,
+            tank: ELITE_INJECTING_FACTORY_TANK,
+            recipe_for: injecting::recipe_for,
+        },
+        GasFactoryDecl {
+            block: ELITE_PURIFYING_FACTORY,
+            kind: ELITE_PURIFYING_FACTORY_TYPE,
+            operation: PURIFY_OPERATION,
+            capacity: ELITE_PURIFYING_FACTORY_CAPACITY,
+            processes: ELITE_FACTORY_PROCESSES,
+            tank: ELITE_PURIFYING_FACTORY_TANK,
+            recipe_for: purifying::recipe_for,
+        },
+        GasFactoryDecl {
+            block: ULTIMATE_INJECTING_FACTORY,
+            kind: ULTIMATE_INJECTING_FACTORY_TYPE,
+            operation: INJECTION_OPERATION,
+            capacity: ULTIMATE_INJECTING_FACTORY_CAPACITY,
+            processes: ULTIMATE_FACTORY_PROCESSES,
+            tank: ULTIMATE_INJECTING_FACTORY_TANK,
+            recipe_for: injecting::recipe_for,
+        },
+        GasFactoryDecl {
+            block: ULTIMATE_PURIFYING_FACTORY,
+            kind: ULTIMATE_PURIFYING_FACTORY_TYPE,
+            operation: PURIFY_OPERATION,
+            capacity: ULTIMATE_PURIFYING_FACTORY_CAPACITY,
+            processes: ULTIMATE_FACTORY_PROCESSES,
+            tank: ULTIMATE_PURIFYING_FACTORY_TANK,
             recipe_for: purifying::recipe_for,
         },
     ];
     for factory in gas_factories {
         let key = registrar.block_key(factory.block);
-        registrar.block_container(&key, factory_container());
+        registrar.block_container(&key, factory_container(factory.processes));
         declare_upgraded_energy(registrar, factory.block, factory.capacity);
         let kind = registrar
             .block_entity_type(factory.kind)
@@ -607,6 +797,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
         let part = GasFactoryPart {
             operation: factory.operation,
             capacity: factory.capacity,
+            processes: factory.processes,
             tank: factory.tank,
             recipe_for: factory.recipe_for,
         };
@@ -892,16 +1083,18 @@ pub(crate) fn container() -> ModContainer {
     }
 }
 
-/// A factory's container: one input and one output slot per process, every
-/// face reaching all six, and no vanilla menu (the six-slot factory GUI is
-/// upstream's, which this port does not draw).
-pub(crate) fn factory_container() -> ModContainer {
-    let all = (0..FACTORY_SLOTS).collect::<Vec<_>>();
+/// A factory's container at `processes` processes: one input and one output
+/// slot per process, every face reaching all of them, and no vanilla menu
+/// (upstream's factory GUI is its own, which this port does not draw).
+pub(crate) fn factory_container(processes: usize) -> ModContainer {
+    let all = (0..processes * 2).collect::<Vec<_>>();
     ModContainer {
-        slots: FACTORY_SLOTS,
+        slots: processes * 2,
         faces: std::array::from_fn(|_| all.clone()),
-        inputs: FACTORY_INPUT_SLOTS.to_vec(),
-        outputs: FACTORY_OUTPUT_SLOTS.to_vec(),
+        inputs: (0..processes).map(factory_input_slot).collect(),
+        outputs: (0..processes)
+            .map(|index| factory_output_slot(processes, index))
+            .collect(),
         menu: None,
     }
 }
@@ -999,6 +1192,21 @@ pub(crate) fn machine_capacity(id: &str) -> Option<i32> {
         CRUSHING_FACTORY => Some(CRUSHING_FACTORY_CAPACITY),
         INJECTING_FACTORY => Some(INJECTING_FACTORY_CAPACITY),
         PURIFYING_FACTORY => Some(PURIFYING_FACTORY_CAPACITY),
+        ADVANCED_SMELTING_FACTORY => Some(ADVANCED_SMELTING_FACTORY_CAPACITY),
+        ADVANCED_ENRICHING_FACTORY => Some(ADVANCED_ENRICHING_FACTORY_CAPACITY),
+        ADVANCED_CRUSHING_FACTORY => Some(ADVANCED_CRUSHING_FACTORY_CAPACITY),
+        ADVANCED_INJECTING_FACTORY => Some(ADVANCED_INJECTING_FACTORY_CAPACITY),
+        ADVANCED_PURIFYING_FACTORY => Some(ADVANCED_PURIFYING_FACTORY_CAPACITY),
+        ELITE_SMELTING_FACTORY => Some(ELITE_SMELTING_FACTORY_CAPACITY),
+        ELITE_ENRICHING_FACTORY => Some(ELITE_ENRICHING_FACTORY_CAPACITY),
+        ELITE_CRUSHING_FACTORY => Some(ELITE_CRUSHING_FACTORY_CAPACITY),
+        ELITE_INJECTING_FACTORY => Some(ELITE_INJECTING_FACTORY_CAPACITY),
+        ELITE_PURIFYING_FACTORY => Some(ELITE_PURIFYING_FACTORY_CAPACITY),
+        ULTIMATE_SMELTING_FACTORY => Some(ULTIMATE_SMELTING_FACTORY_CAPACITY),
+        ULTIMATE_ENRICHING_FACTORY => Some(ULTIMATE_ENRICHING_FACTORY_CAPACITY),
+        ULTIMATE_CRUSHING_FACTORY => Some(ULTIMATE_CRUSHING_FACTORY_CAPACITY),
+        ULTIMATE_INJECTING_FACTORY => Some(ULTIMATE_INJECTING_FACTORY_CAPACITY),
+        ULTIMATE_PURIFYING_FACTORY => Some(ULTIMATE_PURIFYING_FACTORY_CAPACITY),
         WASHER => Some(WASHER_CAPACITY),
         CRYSTALLIZER => Some(CRYSTALLIZER_CAPACITY),
         DISSOLUTION => Some(DISSOLUTION_CAPACITY),
@@ -1026,8 +1234,26 @@ pub(crate) fn machine_ticks(id: &str) -> Option<i32> {
         CRUSHER => Some(CRUSHER_TICKS),
         INJECTION => Some(INJECTION_TICKS),
         PURIFICATION => Some(PURIFY_TICKS),
-        SMELTING_FACTORY | ENRICHING_FACTORY | CRUSHING_FACTORY | INJECTING_FACTORY
-        | PURIFYING_FACTORY => Some(FACTORY_TICKS),
+        SMELTING_FACTORY
+        | ENRICHING_FACTORY
+        | CRUSHING_FACTORY
+        | INJECTING_FACTORY
+        | PURIFYING_FACTORY
+        | ADVANCED_SMELTING_FACTORY
+        | ADVANCED_ENRICHING_FACTORY
+        | ADVANCED_CRUSHING_FACTORY
+        | ADVANCED_INJECTING_FACTORY
+        | ADVANCED_PURIFYING_FACTORY
+        | ELITE_SMELTING_FACTORY
+        | ELITE_ENRICHING_FACTORY
+        | ELITE_CRUSHING_FACTORY
+        | ELITE_INJECTING_FACTORY
+        | ELITE_PURIFYING_FACTORY
+        | ULTIMATE_SMELTING_FACTORY
+        | ULTIMATE_ENRICHING_FACTORY
+        | ULTIMATE_CRUSHING_FACTORY
+        | ULTIMATE_INJECTING_FACTORY
+        | ULTIMATE_PURIFYING_FACTORY => Some(FACTORY_TICKS),
         WASHER => Some(WASHER_TICKS),
         CRYSTALLIZER => Some(CRYSTALLIZER_TICKS),
         DISSOLUTION => Some(DISSOLUTION_TICKS),
@@ -1081,7 +1307,7 @@ pub(crate) fn is_condensentrator(id: &str) -> bool {
     id == CONDENSENTRATOR
 }
 
-/// Whether one of the five basic factories stands at `id`.
+/// Whether one of the five kinds of factory, at any tier, stands at `id`.
 pub(crate) fn is_factory(id: &str) -> bool {
     matches!(
         id,
@@ -1090,7 +1316,37 @@ pub(crate) fn is_factory(id: &str) -> bool {
             | CRUSHING_FACTORY
             | INJECTING_FACTORY
             | PURIFYING_FACTORY
+            | ADVANCED_SMELTING_FACTORY
+            | ADVANCED_ENRICHING_FACTORY
+            | ADVANCED_CRUSHING_FACTORY
+            | ADVANCED_INJECTING_FACTORY
+            | ADVANCED_PURIFYING_FACTORY
+            | ELITE_SMELTING_FACTORY
+            | ELITE_ENRICHING_FACTORY
+            | ELITE_CRUSHING_FACTORY
+            | ELITE_INJECTING_FACTORY
+            | ELITE_PURIFYING_FACTORY
+            | ULTIMATE_SMELTING_FACTORY
+            | ULTIMATE_ENRICHING_FACTORY
+            | ULTIMATE_CRUSHING_FACTORY
+            | ULTIMATE_INJECTING_FACTORY
+            | ULTIMATE_PURIFYING_FACTORY
     )
+}
+
+/// How many processes the factory at `id` runs, from its tier's id segment
+/// (`FactoryTier`): basic factories keep the three-process shape the saved
+/// progress arrays of slice 7 read, the higher tiers widen it.
+pub(crate) fn factory_processes_for(id: &str) -> usize {
+    if id.contains(":advanced_") {
+        ADVANCED_FACTORY_PROCESSES
+    } else if id.contains(":elite_") {
+        ELITE_FACTORY_PROCESSES
+    } else if id.contains(":ultimate_") {
+        ULTIMATE_FACTORY_PROCESSES
+    } else {
+        FACTORY_PROCESSES
+    }
 }
 
 /// A saved int, 0 when absent or of another type.
@@ -1125,7 +1381,7 @@ const UPGRADES_KEY: &str = "upgrades";
 
 /// Whether this block takes SPEED/ENERGY upgrades: the machines whose tick
 /// runs the shared operation core — the three item machines, the two gas
-/// machines and the five basic factories. The fluid/chemical-tank machines
+/// machines and the factories at every tier. The fluid/chemical-tank machines
 /// (washer, crystallizer, dissolution, oxidizer, infuser, separator,
 /// condensentrator) keep their own per-operation fluid and gas semantics and
 /// are `blocked` for this slice (see `notes.md`); cubes and cables are
@@ -1143,6 +1399,21 @@ pub(crate) fn supports_upgrades(id: &str) -> bool {
             | CRUSHING_FACTORY
             | INJECTING_FACTORY
             | PURIFYING_FACTORY
+            | ADVANCED_SMELTING_FACTORY
+            | ADVANCED_ENRICHING_FACTORY
+            | ADVANCED_CRUSHING_FACTORY
+            | ADVANCED_INJECTING_FACTORY
+            | ADVANCED_PURIFYING_FACTORY
+            | ELITE_SMELTING_FACTORY
+            | ELITE_ENRICHING_FACTORY
+            | ELITE_CRUSHING_FACTORY
+            | ELITE_INJECTING_FACTORY
+            | ELITE_PURIFYING_FACTORY
+            | ULTIMATE_SMELTING_FACTORY
+            | ULTIMATE_ENRICHING_FACTORY
+            | ULTIMATE_CRUSHING_FACTORY
+            | ULTIMATE_INJECTING_FACTORY
+            | ULTIMATE_PURIFYING_FACTORY
     )
 }
 
@@ -1229,25 +1500,26 @@ pub(crate) fn write_factory_state(saved: &mut Tag, energy: i32, processes: &[Fac
 }
 
 /// A factory's processes as the pure core reads them: one input and one output
-/// slot per process, and the saved progress.
+/// slot per process (inputs first), and the saved progress.
 fn factory_processes(
     host: &dyn Host,
     items: &[Option<ItemStack>],
     progress: &[i32],
+    processes: usize,
 ) -> Vec<FactoryProcess> {
-    (0..FACTORY_PROCESSES)
+    (0..processes)
         .map(|index| FactoryProcess {
             progress: progress.get(index).copied().unwrap_or(0),
             input: slot_stack(
                 host,
                 items
-                    .get(FACTORY_INPUT_SLOTS[index])
+                    .get(factory_input_slot(index))
                     .and_then(Option::as_ref),
             ),
             output: slot_stack(
                 host,
                 items
-                    .get(FACTORY_OUTPUT_SLOTS[index])
+                    .get(factory_output_slot(processes, index))
                     .and_then(Option::as_ref),
             ),
         })
@@ -1340,7 +1612,7 @@ pub(crate) fn aggregate_stacks(stacks: &[ItemAmount]) -> ItemAmount {
 }
 
 /// The `/mekanism info` report line for one factory: its shared buffer, the
-/// furthest-along process, and the sum of its three input and output slots.
+/// furthest-along process, and the sum of its input and output slots.
 pub(crate) fn factory_info_text(
     id: &str,
     capacity: i32,
@@ -1877,12 +2149,13 @@ impl BlockEntityPart for GasPart {
     }
 }
 
-/// A basic item factory's behaviour — the Basic Smelting, Enriching and
-/// Crushing factories: three processes of the shared operation, each with its
-/// own slots and progress, over one shared energy buffer.
+/// An item factory's behaviour — the Smelting, Enriching and Crushing
+/// factories at every tier: its tier's processes of the shared operation,
+/// each with its own slots and progress, over one shared energy buffer.
 pub(crate) struct FactoryPart {
     operation: Operation,
     capacity: i32,
+    processes: usize,
     lookup: fn(&str) -> Option<MachineRecipe>,
 }
 
@@ -1895,22 +2168,24 @@ impl BlockEntityPart for FactoryPart {
         event.ticks = true;
     }
 
-    /// One server tick of all three processes. Every working process spends its
-    /// own tick's energy from the one buffer, so a factory working flat out
-    /// spends three times what a single machine would. An idle tick where every
-    /// process is out of energy or out of output room changes nothing and
-    /// answers `Unchanged`, as the single machines do.
+    /// One server tick of all the tier's processes. Every working process spends
+    /// its own tick's energy from the one buffer, so a factory working flat out
+    /// spends its process count times what a single machine would. An idle tick
+    /// where every process is out of energy or out of output room changes
+    /// nothing and answers `Unchanged`, as the single machines do.
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
-        let resized = event.entity.items.len() != FACTORY_SLOTS;
+        let slots = self.processes * 2;
+        let resized = event.entity.items.len() != slots;
         if resized {
-            event.entity.items.resize(FACTORY_SLOTS, None);
+            event.entity.items.resize(slots, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
         // Slice 22: saved SPEED/ENERGY counts make every process's operation.
         let (_, operation, capacity) = upgraded_machine(&saved, self.operation, self.capacity);
         let mut energy = read_energy(&saved, capacity);
-        let saved_progress = read_factory_progress(&saved, FACTORY_PROCESSES);
-        let mut processes = factory_processes(&*host, &event.entity.items, &saved_progress);
+        let saved_progress = read_factory_progress(&saved, self.processes);
+        let mut processes =
+            factory_processes(&*host, &event.entity.items, &saved_progress, self.processes);
         let ceiling = (operation.ticks - 1).max(0);
         for process in &mut processes {
             process.progress = process.progress.clamp(0, ceiling);
@@ -1936,13 +2211,13 @@ impl BlockEntityPart for FactoryPart {
             set_slot(
                 &*host,
                 &mut event.entity.items,
-                FACTORY_INPUT_SLOTS[index],
+                factory_input_slot(index),
                 &process.input,
             );
             set_slot(
                 &*host,
                 &mut event.entity.items,
-                FACTORY_OUTPUT_SLOTS[index],
+                factory_output_slot(self.processes, index),
                 &process.output,
             );
         }
@@ -1958,13 +2233,13 @@ impl BlockEntityPart for FactoryPart {
     }
 }
 
-/// A basic gas factory's behaviour — the Basic Injecting and Basic Purifying
-/// factories: the item factory's three processes over one shared tank, which is
-/// topped up from an adjacent chemical handler for every process that can work
-/// this tick.
+/// A gas factory's behaviour — the Injecting and Purifying factories at every
+/// tier: the item factory's processes over one shared tank, which is topped up
+/// from an adjacent chemical handler for every process that can work this tick.
 pub(crate) struct GasFactoryPart {
     operation: Operation,
     capacity: i32,
+    processes: usize,
     tank: u32,
     recipe_for: fn(&str) -> Option<GasRecipe>,
 }
@@ -1979,21 +2254,23 @@ impl BlockEntityPart for GasFactoryPart {
     }
 
     /// One server tick: draw the gas every working process needs (one tick's
-    /// worth each) through the chemical capability, then run all three. The
+    /// worth each) through the chemical capability, then run them all. The
     /// factory holds none of the gas after a working tick: the tank is a buffer,
     /// as the single machines' 210-unit tanks are.
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
-        let resized = event.entity.items.len() != FACTORY_SLOTS;
+        let slots = self.processes * 2;
+        let resized = event.entity.items.len() != slots;
         if resized {
-            event.entity.items.resize(FACTORY_SLOTS, None);
+            event.entity.items.resize(slots, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
         // Slice 22: saved SPEED/ENERGY counts make every process's operation.
         let (_, operation, capacity) = upgraded_machine(&saved, self.operation, self.capacity);
         let mut energy = read_energy(&saved, capacity);
         let mut tank = read_tank(&saved);
-        let saved_progress = read_factory_progress(&saved, FACTORY_PROCESSES);
-        let mut processes = factory_processes(&*host, &event.entity.items, &saved_progress);
+        let saved_progress = read_factory_progress(&saved, self.processes);
+        let mut processes =
+            factory_processes(&*host, &event.entity.items, &saved_progress, self.processes);
         let ceiling = (operation.ticks - 1).max(0);
         for process in &mut processes {
             process.progress = process.progress.clamp(0, ceiling);
@@ -2042,13 +2319,13 @@ impl BlockEntityPart for GasFactoryPart {
             set_slot(
                 &*host,
                 &mut event.entity.items,
-                FACTORY_INPUT_SLOTS[index],
+                factory_input_slot(index),
                 &process.input,
             );
             set_slot(
                 &*host,
                 &mut event.entity.items,
-                FACTORY_OUTPUT_SLOTS[index],
+                factory_output_slot(self.processes, index),
                 &process.output,
             );
         }
@@ -4262,11 +4539,12 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
     let entity = host.block_entity(level, pos)?;
     let saved = Tag::Compound(entity.data(&*host)?);
     if is_factory(&id) {
-        let progress = read_factory_progress(&saved, FACTORY_PROCESSES);
-        let items: Vec<Option<ItemStack>> = (0..FACTORY_SLOTS)
+        let count = factory_processes_for(&id);
+        let progress = read_factory_progress(&saved, count);
+        let items: Vec<Option<ItemStack>> = (0..count * 2)
             .map(|slot| entity.item_slot(&*host, slot as u32).ok().flatten())
             .collect();
-        let processes = factory_processes(&*host, &items, &progress);
+        let processes = factory_processes(&*host, &items, &progress, count);
         // Slice 22: the factory's saved counts raise its buffer and shorten
         // its processes' ticks, as they report here.
         let counts = read_upgrades(&saved);
@@ -4422,7 +4700,7 @@ pub(crate) fn progress_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<
     };
     let ticks = counts.upgraded_ticks(machine_ticks(&id).unwrap_or(0));
     if is_factory(&id) {
-        let progress = read_factory_progress(&saved, FACTORY_PROCESSES);
+        let progress = read_factory_progress(&saved, factory_processes_for(&id));
         let furthest = progress.iter().copied().max().unwrap_or(0);
         return Some(format!(
             "Progress {furthest}/{ticks} of {} processes.",
@@ -5003,8 +5281,8 @@ mod factory_support_tests {
     /// does not have).
     #[test]
     fn a_basic_factory_declares_one_input_output_pair_per_process() {
-        let container = factory_container();
-        assert_eq!(container.slots, FACTORY_SLOTS, "three pairs");
+        let container = factory_container(FACTORY_PROCESSES);
+        assert_eq!(container.slots, 6, "three pairs");
         assert_eq!(
             container.inputs,
             vec![0, 1, 2],
@@ -5105,6 +5383,83 @@ mod factory_support_tests {
             ),
             "mekanism:basic_purifying_factory: 1000/120000 FE (3 processes), \
              progress 120/200, input mixed x3, output mixed x9"
+        );
+    }
+
+    /// An advanced factory declares one input and one output slot per process
+    /// at five processes — inputs first, then outputs, every face reaching
+    /// all ten — and the ultimate tier at nine.
+    #[test]
+    fn an_advanced_factory_declares_five_input_output_pairs() {
+        let container = factory_container(5);
+        assert_eq!(container.slots, 10, "five pairs");
+        assert_eq!(container.inputs, vec![0, 1, 2, 3, 4]);
+        assert_eq!(container.outputs, vec![5, 6, 7, 8, 9]);
+        assert_eq!(
+            container.faces,
+            std::array::from_fn(|_| (0..10).collect::<Vec<_>>()),
+            "every face reaches all ten slots"
+        );
+        assert_eq!(container.menu, None, "no vanilla menu fits ten slots");
+        let ultimate = factory_container(9);
+        assert_eq!(ultimate.slots, 18, "nine pairs");
+        assert_eq!(ultimate.inputs, (0..9).collect::<Vec<_>>());
+        assert_eq!(ultimate.outputs, (9..18).collect::<Vec<_>>());
+    }
+
+    /// The fifteen higher-tier factories carry their jar numbers through the
+    /// machine tables `/mekanism` reads: slice-7 buffers at 5/7/9 processes,
+    /// 200-tick operations, factory recognition and upgrade support.
+    #[test]
+    fn the_higher_tier_factories_declare_their_jar_numbers() {
+        assert_eq!(machine_capacity(ADVANCED_SMELTING_FACTORY), Some(50_000));
+        assert_eq!(machine_capacity(ELITE_SMELTING_FACTORY), Some(70_000));
+        assert_eq!(machine_capacity(ULTIMATE_SMELTING_FACTORY), Some(90_000));
+        assert_eq!(machine_capacity(ADVANCED_ENRICHING_FACTORY), Some(50_000));
+        assert_eq!(machine_capacity(ELITE_CRUSHING_FACTORY), Some(70_000));
+        assert_eq!(machine_capacity(ULTIMATE_CRUSHING_FACTORY), Some(90_000));
+        assert_eq!(machine_capacity(ADVANCED_INJECTING_FACTORY), Some(400_000));
+        assert_eq!(machine_capacity(ELITE_INJECTING_FACTORY), Some(560_000));
+        assert_eq!(machine_capacity(ULTIMATE_INJECTING_FACTORY), Some(720_000));
+        assert_eq!(machine_capacity(ADVANCED_PURIFYING_FACTORY), Some(200_000));
+        assert_eq!(machine_capacity(ELITE_PURIFYING_FACTORY), Some(280_000));
+        assert_eq!(machine_capacity(ULTIMATE_PURIFYING_FACTORY), Some(360_000));
+        for id in [
+            ADVANCED_SMELTING_FACTORY,
+            ELITE_ENRICHING_FACTORY,
+            ULTIMATE_INJECTING_FACTORY,
+            ULTIMATE_PURIFYING_FACTORY,
+        ] {
+            assert_eq!(machine_ticks(id), Some(FACTORY_TICKS), "{id} ticks");
+            assert!(is_factory(id), "{id} is a factory");
+            assert!(supports_upgrades(id), "{id} takes upgrades");
+        }
+        assert_eq!(ADVANCED_INJECTING_FACTORY_TANK, 1_050);
+        assert_eq!(ELITE_PURIFYING_FACTORY_TANK, 1_470);
+        assert_eq!(ULTIMATE_PURIFYING_FACTORY_TANK, 1_890);
+    }
+
+    /// `/mekanism info` at an advanced factory reports five processes and
+    /// the summed slots, one line as the basic tier answers.
+    #[test]
+    fn an_advanced_factory_reports_five_processes() {
+        let processes: Vec<FactoryProcess> = (0..5)
+            .map(|_| FactoryProcess {
+                progress: 0,
+                input: ItemAmount::new("minecraft:iron_ore", 1),
+                output: ItemAmount::default(),
+            })
+            .collect();
+        assert_eq!(
+            factory_info_text(
+                ADVANCED_SMELTING_FACTORY,
+                ADVANCED_SMELTING_FACTORY_CAPACITY,
+                0,
+                &processes,
+                UpgradeCounts::default()
+            ),
+            "mekanism:advanced_smelting_factory: 0/50000 FE (5 processes), \
+             progress 0/200, input minecraft:iron_ore x5, output empty x0"
         );
     }
 

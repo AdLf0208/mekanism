@@ -469,6 +469,39 @@ acid_tank_1000() { # acid_tank_1000 X Y Z
     fail "chemical insert at $x,$y,$z never landed: $amt"
 }
 
+# Fill a washer's water tank to 1000 and assert fluid and amount from the
+# block entity's saved `fluids` list, not from chat feedback, for the same
+# throttled-reply reason as `acid_tank_1000` above: slice 23's full leg lost
+# V2's `[CHAT] fluid:` reply past the 150-pass poll window twice (attempts
+# 1-2), while a bounded probe of the identical placement answered on pass 1.
+# A retry only runs when the saved amount is still 0, so it cannot
+# double-insert; the exact chat wording stays asserted at the other fluid
+# inserts in this leg. The amount is compared as a number, so a double
+# insert (2000) fails loudly instead of being read as a retry.
+washer_water_1000() { # washer_water_1000 X Y Z
+    local x=$1 y=$2 z=$3 attempt amt fid v
+    for attempt in 1 2 3; do
+        say "mekanism fluid insert 1000 $x $y $z" >/dev/null
+        ctl wait 8 >/dev/null
+        amt=$(block_data "$x" "$y" "$z" fluids[0].Amount)
+        fid=$(block_data "$x" "$y" "$z" fluids[0].Fluid)
+        v=$(printf '%s' "$amt" | grep -oE '[0-9]+' | tail -1)
+        case "$v" in
+            1000)
+                case "$fid" in
+                    *minecraft:water*)
+                        echo "  fluid insert 1000 $x $y $z: $amt $fid"
+                        return 0 ;;
+                    *) fail "washer fluid at $x,$y,$z is '$fid', expected minecraft:water (amount: $amt)" ;;
+                esac ;;
+            0|"")
+                ;;
+            *) fail "fluid insert at $x,$y,$z left an unexpected amount: $amt" ;;
+        esac
+    done
+    fail "fluid insert at $x,$y,$z never landed: $amt"
+}
+
 # One `/data get block` reply line, for asserting saved data exactly.
 block_data() { # block_data X Y Z PATH
     ctl command "data get block $1 $2 $3 $4" | jq -r '.chat[0] // ""'
@@ -2052,8 +2085,7 @@ esac
 
 echo "== V2: the washer beside the chamber takes the slurry the chamber made =="
 place 2 74 0 "$WASHER"
-expect_fluid "inserted 1000 minecraft:water into mekanism:chemical_washer (1000/10000)" \
-    -- insert 1000 2 74 0
+washer_water_1000 2 74 0
 say "mekanism energy 40000 2 74 0"
 ctl wait 6
 ctl wait 230
