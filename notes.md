@@ -6171,3 +6171,152 @@ one infused alloy (result counted x8, ingredients consumed), and a wrong-grid co
 (alloy where a cable goes) leaves the result empty; `SELFTEST=cable-tiers` flipping the
 centre slot must fail.
 
+## Review fix — the smelting runtime table (0.2.27, 2026-12-12, PR #1829 item 4)
+
+### The finding, quoted
+
+The brief's context line: "`smelting::TABLE` (runtime.rs, 163 rows generated from prepared
+26.3 vanilla smelting via tools/gen_smelting.py) bundled in 0.2.21+ archives = Mojang data.
+Fix per reviewer + MI precedent (0.2.15: host.recipes_of_type("minecraft:smelting") runtime
+load, only MI-authored rows shipped): Energized Smelter + Basic Smelting Factory read vanilla
+recipes from live registry, keep mekanism-authored rows from generators."
+
+### Verified current state before touching anything
+
+The tiercrafting slice (0.2.26) had not touched the smelting code. `runtime::smelting::TABLE`
+still held the 163-row bundled vanilla table (73 recipes expanded over tags), `lookup`
+binary-searched it before falling back to the jar's seven `MEKANISM_ROWS`, and four consumers
+read it through that fn pointer: the Energized Smelter (`MachineDecl`/`MachinePart`) and the
+basic/advanced/elite/ultimate smelting factories (`FactoryDecl`/`FactoryPart`). Nothing was
+runtime-loaded, so this was a real fix, not an audit-only slice.
+
+### What changed
+
+- **`src/runtime.rs`** — the bundled TABLE and its generator markers are deleted. What ships
+  in `smelting` is now only the jar's seven authored dust -> ingot rows (`MEKANISM_ROWS`,
+  via `authored_rows()`), plus the pure runtime-resolution API, modelled on MI 0.2.15's
+  `LoadedSmelting`/`furnace_rows_to_add` but widened in one place MI did not need: MI converts
+  only plain-item ingredients (its shipped table never carried tag rows), while this port's
+  bundled table expanded tags (logs -> charcoal, leaves -> leaf litter), so a loaded record
+  here converts **once per candidate item** — the registry hands the ingredient over already
+  expanded, and every member becomes a row, preserving the old 163-row coverage.
+- **Resolution rules** (`smelting::loaded_rows_to_add`, pinned by fixture tests first): a
+  record converts only as `minecraft:smelting` with an enumerable ingredient and a non-empty
+  counted result; an authored (jar) row wins over a loaded row for the same input (a datapack
+  row for a dust never shadows the jar's row); among loaded rows the first for an input wins,
+  mirroring the game's first-match lookup. A record's furnace cooking time neither admits nor
+  refuses it — unlike MI's furnace, this machine's 200 ticks are upstream's smelter operation
+  ticks, not the recipe's cooking time.
+- **`src/support.rs`** — the glue converts each `mod_api::Recipe` from
+  `host.recipes_of_type(SMELTING_KIND)` into a `LoadedSmelting` (candidate set taken whole and
+  sorted; an ingredient with a custom predicate, a built-in rule or children has no exact
+  candidate set and converts to no items), merges it under the authored rows once per session
+  (`smelting_table`, leaked `'static`; an empty load is not cached, so the first in-world use
+  loads the real table), and both tick paths — the smelter's `MachinePart` and the smelting
+  factories' `FactoryPart`, selected by a new `smelting: bool` on the decls — look up in that
+  merged table. Enriching/crushing lookups are untouched.
+- **`tools/gen_smelting.py`** — no longer writes the package at all (its write mode is gone).
+  It stays as the sweep's oracle (`--rows` still expands the prepared 26.3 data to 163 rows,
+  read-only, never shipped) and its `--check` now proves the shipped module carries only the
+  jar's seven authored rows and no vanilla (`minecraft:`-input) row.
+- **Version** 0.2.27 in both manifests; description records the fix.
+
+### Red → green
+
+Tests first (`slice27-unit-red.log`): the four new fixture-registry tests (tag expansion,
+kind/result gates, authored precedence + first-loaded-wins, shipped-lookup-answers-only-dusts)
+failed on the untouched tree with **22 compile errors** (the API did not exist), forwarded
+`cargo test` exit 101. After the runtime change: **196 passed** (was 192), including the
+smelter/factory/upgrade tests repointed from the deleted bundled lookup to fixture merged
+tables. Clippy `-D warnings` clean, fmt clean.
+
+### Coverage — every family this fix ships or touches
+
+| family | status | proof |
+|---|---|---|
+| no bundled vanilla smelting row in the package | **tested** | unit `the_shipped_lookup_answers_only_the_jars_dust_rows` + `the_shipped_smelting_table_is_only_the_jars_dust_rows` (authored lookup answers `mekanism:dust_tin`, not `minecraft:iron_ore`; all 7 shipped inputs are `mekanism:`); `gen_smelting.py --check` scoped-local exit 0; packaged-code grep (`slice27-package-grep.log`): 0 `acacia_leaves`, 0 `leaf_litter`, 0 generated-table markers in the shipped `src/runtime.rs` |
+| a vanilla row crafts in the Energized Smelter from the live registry, output parsed + input consumed | **tested** | phase S: `info(0,64,-10): ... 10000/20000 FE, progress 0/200, input empty x0, output minecraft:coal x1` (coal ore), clay -> terracotta likewise, dirt control stays put (`e2e-slice27-package.log`) |
+| tag-expanded vanilla rows (the coverage the bundled table had and a plain-item-only conversion would lose) | **tested** | phase T sweep against the prepared-26.3 oracle: `rows from the 26.3 data's minecraft:smelting recipes: 163`, `rows smelted: 163 of 163` — every log/leaf/ore tag member smelts in a real smelter |
+| a Mekanism-authored row still crafts (the only smelting rows shipped) | **tested** | phase S tin dust: `output mekanism:ingot_tin x1` for 10,000 FE; phase T jar sweep `rows smelted: 7 of 7` |
+| the smelting factories read the same runtime table | **tested** | phase K: `info(0,70,12): mekanism:basic_smelting_factory: 0/30000 FE (3 processes), progress 0/200, input empty x0, output minecraft:iron_ingot x3` |
+| resolution rules (kind gate, empty result/count, authored precedence, first-loaded-wins, candidate expansion) | **tested** | unit tests `a_loaded_vanilla_row_converts_each_candidate_item`, `a_loaded_row_of_another_kind_or_without_a_result_is_skipped`, `an_authored_row_wins_and_the_first_loaded_row_wins` |
+| all prior legs (phases A–X) on the 0.2.27 bytes | **tested** | full `tools/e2e.sh` PASS + EXIT:0 (`e2e-slice27-package.log`) |
+
+### The ladder (pin `11cd443`; one lease per step, `CARGO_INCREMENTAL=0`, no `--target-dir`)
+
+| Step | Command | Result |
+|---|---|---|
+| runtime resolution tests (RED) | `cargo test --offline` on the untouched tree (forwarded) | **exit 101, 22 errors** — new API missing (`slice27-unit-red.log`) |
+| tests | `cargo test --offline` (forwarded, `BUILD_LOCAL` unset) | **196 passed** (`slice27-unit2.log`, refreshed into `sdk-test.log`) |
+| lints / format | `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded) | exit 0 both (`slice27-clippy.log`, `slice27-fmt.log`; one fmt hunk in a new test helper fixed and re-checked) |
+| recipe tables | `tools/slice20-checks.sh` (scoped-local `BUILD_LOCAL=1` with `HORIZON_RES` at the prepared 26.3 root) | exit 0: `gen_smelting` now reports only the jar's 7 authored rows ship, no vanilla row bundled; all other generators/carries green (`slice27-recipe-tables.log`; attempt 1 was a wrong relative path, rename-preserved) |
+| package, twice | `rm -f Cargo.lock && cargo horizon-mod build` (forwarded) | **368,883 B**, 596 entries, `cmp` identical twice (`slice27-build.log`, `slice27-build-second.log`) |
+| package proof | packaged `src/runtime.rs` greps | 0 vanilla rows / 0 table markers (`slice27-package-grep.log`) |
+| registry check / fits | `cargo horizon-mod check <hmod>` / `fits --build 11cd443` (scoped-local `BUILD_LOCAL=1` with `HORIZON_SDK_BASE=…/sdk/11cd443/channel`); `fits --build 0b14f8a` (scoped-local, default SDK cache — the channel override carries only the pin build) | exit 0; `11cd443 made for`, `0b14f8a fits` (`slice27-check.log`, `slice27-fits-pin.log`, `slice27-fits-other.log`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0 (`slice27-verify-package.log`) |
+| launcher build | `launcher-game.sh build mekanism --rebuild` (slot step, `BUILD_LOCAL=1`) | `native-11cd443-0ae379159c5a`, mekanism 0.2.27 (`slice27-launcher-build.log`) |
+| full package leg | `tools/e2e.sh` (slot e2e step, `BUILD_LOCAL=1`, launcher env block) | **PASS + EXIT:0** (`e2e-slice27-package.log`) — phases S/T/K smelting evidence above |
+| smeltingruntime counterfactual | `SELFTEST=smeltingruntime tools/e2e.sh` (slot e2e step, launcher env block; adopted from the prior respawn's e2e-guard log `mekanism-20261212-193005-2817426.log`, copied byte-for-byte, sha256 `2a855008…4276`) | **FAIL + EXIT:1 as required**: `expected /mekanism info at 0,64,-10 to say '…output minecraft:stone x1', got '…output minecraft:coal x1'` (`e2e-slice27-smeltingruntime-selftest.log`) |
+| generic selftest | `SELFTEST=1 tools/e2e.sh` (slot e2e step, launcher env block; adopted from the prior respawn's e2e-guard log `mekanism-20261212-202308-4030266.log`, copied byte-for-byte, sha256 `0a6cc866…a15`) | **FAIL + EXIT:1 as required**: the flipped dissolution row expects `output mekanism:dirty_copper 1000/10000` for deepslate iron ore and gets `output mekanism:dirty_iron 1000/10000` (`e2e-slice27-package-selftest.log`) |
+
+Scoped-local steps this slice: the recipe tables, `check`/`fits`, the launcher build and the
+e2e legs ran with `BUILD_LOCAL=1` (the slice-22–26 precedent; the forwarded box lacks the
+prepared 26.3 root and the launcher SDK channel); unit/clippy/fmt/package-build forwarded with
+`BUILD_LOCAL` unset.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The defect fixed here is this port's own bundling of Mojang's
+vanilla recipe data, per the review finding above.
+
+### Deviations this fix records
+
+- **A datapack `/reload` that changes smelting recipes is picked up only by a restart.** The
+  merged table is loaded once on first in-world use (re-reading per tick would leak a fresh
+  table each tick); upstream reads its live recipe manager. Same recorded deviation as MI
+  0.2.15's furnace.
+- **Non-enumerable ingredients convert to no rows.** A recipe whose ingredient carries a
+  custom predicate, a built-in component rule or children has no exact candidate set in the
+  glue's conversion and is skipped, where the bundled table (built from the data files) could
+  only ever have carried plain/tag ingredients anyway. Vanilla smelting has none of these;
+  the 163-row sweep against the prepared data proves the conversion loses nothing vanilla.
+- **`gen_smelting.py` is an oracle, not a generator.** It no longer writes `src/runtime.rs`;
+  `--rows` reads the prepared 26.3 resources at sweep time only. The seven authored rows in
+  `MEKANISM_ROWS` are verified against the jar by `--check` but are edited by hand with the
+  jar in view, as every other authored table in this port's history was.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.27) — supersedes 0.2.26
+
+> **0.2.27 — vanilla smelting is read live, not shipped (PR #1829 review item 4).**
+> The Energized Smelter and the four smelting factory tiers no longer carry a bundled copy of
+> vanilla's smelting table: the 163 rows expanded from Mojang's 26.3 data are gone from the
+> package, and every `minecraft:smelting` recipe is read from the live game registry at
+> runtime through `Host::recipes_of_type`, converted once per candidate item (tag ingredients
+> arrive already expanded, so logs, leaves and ores smelt exactly as the bundled table had
+> them), with the jar's seven authored dust -> ingot rows — now the only smelting rows shipped —
+> winning over a loaded row for the same input. `tools/gen_smelting.py` no longer feeds the
+> package; it remains the in-game sweep's oracle from the prepared 26.3 data, and its
+> `--check` proves no vanilla row ships. Proven in game on the delivered bytes: all 163 vanilla
+> rows and the 7 authored rows smelt in real smelters with inputs consumed and outputs
+> asserted, the basic smelting factory smelts three ore in three processes from the same
+> runtime table, and the full leg passes. Package: **596 entries, 368,883 B**, sha256
+> `a77b8938174ee5a288f9c3bfc9223ce5e2963f37f60f1f5a41cc63af5f1279b6`; at pin `11cd443`;
+> 196 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the universal-cable tier recipes — slice 21's higher-cable row, blocked then on
+the alloy tiers (now registered). The jar's `recipe/transmitter/universal_cable/<tier>.json`
+rows are `PPP/PAP/PPP` over eight of the previous tier's cable around the tier alloy
+(infused/reinforced/atomic), result count **8**, for advanced, elite and ultimate — every
+ingredient registered here, the factories' shape. The energy-cube tier rows in the sibling
+jar folder (`recipe/energy_cube/<tier>.json`, `AEA/IPI/AEA`) census-block on
+`mekanism:energy_tablet`, which this port does not register (FINDINGS item 9), and stay
+blocked with their reason printed. Plain content, no new capability. **In-game assertion:**
+craft eight advanced universal cables in a real table from eight basic universal cables +
+one infused alloy (result counted x8, ingredients consumed), and a wrong-grid control
+(alloy where a cable goes) leaves the result empty; `SELFTEST=cable-tiers` flipping the
+centre slot must fail.
+

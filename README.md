@@ -74,7 +74,10 @@ upstream analysis (the numbers and the files read from tag
 `v1.21.1-10.7.19.85`).
 
 The recipe tables are generated into `src/runtime.rs` by
-`tools/gen_smelting.py` (the 26.3 vanilla smelting recipes),
+`tools/gen_smelting.py` (only the jar's seven authored dust -> ingot rows
+ship; vanilla `minecraft:smelting` recipes are read from the live game
+registry at runtime since slice 27, and `--rows` is the sweep's oracle,
+not shipped data),
 `tools/gen_enriching.py`, `tools/gen_crushing.py`, `tools/gen_injecting.py`,
 `tools/gen_purifying.py`, `tools/gen_washing.py` and `tools/gen_crystallizing.py`
 (the jar's `mekanism:*` recipes over the items and chemicals the port registers);

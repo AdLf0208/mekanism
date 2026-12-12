@@ -337,290 +337,12 @@ pub const CUBE_TIERS: [CubeTier; 4] = [
 /// its static initializer the same way as the cube tiers.
 pub const CABLE_TIERS: [i32; 4] = [8_000, 128_000, 1_024_000, 8_192_000];
 
-/// The Energized Smelter's recipe table: every `minecraft:smelting` recipe of
-/// the prepared 26.3 resources, expanded over item tags by
-/// `tools/gen_smelting.py` (upstream adds them all to its own smelting type).
+/// The Energized Smelter's recipe table: the jar's own dust rows shipped
+/// here, plus every `minecraft:smelting` recipe read from the live registry
+/// at runtime (upstream adds them all to its own smelting type). No vanilla
+/// smelting data is bundled (slice 27, PR #1829 review item 4).
 pub mod smelting {
     use super::ItemAmount;
-
-    // BEGIN GENERATED SMELTING TABLE (tools/gen_smelting.py)
-    // Generated from the prepared 26.3 resources by
-    // `tools/gen_smelting.py`; do not edit by hand. Mekanism adds every
-    // `minecraft:smelting` recipe to its own smelting type
-    // (`MekanismRecipeType.getRecipesUncached`), so the smelter smelts exactly
-    // what a furnace smelts. Each row is `(input item, output item, count)`,
-    // sorted by input; a tag ingredient is expanded to its member items.
-    // Source recipes: 73. Rows: 163.
-    static TABLE: &[(&str, &str, u32)] = &[
-        ("minecraft:acacia_leaves", "minecraft:leaf_litter", 1),
-        ("minecraft:acacia_log", "minecraft:charcoal", 1),
-        ("minecraft:acacia_wood", "minecraft:charcoal", 1),
-        ("minecraft:ancient_debris", "minecraft:netherite_scrap", 1),
-        ("minecraft:azalea_leaves", "minecraft:leaf_litter", 1),
-        ("minecraft:basalt", "minecraft:smooth_basalt", 1),
-        ("minecraft:beef", "minecraft:cooked_beef", 1),
-        ("minecraft:birch_leaves", "minecraft:leaf_litter", 1),
-        ("minecraft:birch_log", "minecraft:charcoal", 1),
-        ("minecraft:birch_wood", "minecraft:charcoal", 1),
-        (
-            "minecraft:black_terracotta",
-            "minecraft:black_glazed_terracotta",
-            1,
-        ),
-        (
-            "minecraft:blue_terracotta",
-            "minecraft:blue_glazed_terracotta",
-            1,
-        ),
-        (
-            "minecraft:brown_terracotta",
-            "minecraft:brown_glazed_terracotta",
-            1,
-        ),
-        ("minecraft:cactus", "minecraft:green_dye", 1),
-        ("minecraft:chainmail_boots", "minecraft:iron_nugget", 1),
-        ("minecraft:chainmail_chestplate", "minecraft:iron_nugget", 1),
-        ("minecraft:chainmail_helmet", "minecraft:iron_nugget", 1),
-        ("minecraft:chainmail_leggings", "minecraft:iron_nugget", 1),
-        ("minecraft:cherry_leaves", "minecraft:leaf_litter", 1),
-        ("minecraft:cherry_log", "minecraft:charcoal", 1),
-        ("minecraft:cherry_wood", "minecraft:charcoal", 1),
-        ("minecraft:chicken", "minecraft:cooked_chicken", 1),
-        ("minecraft:chorus_fruit", "minecraft:popped_chorus_fruit", 1),
-        ("minecraft:clay", "minecraft:terracotta", 1),
-        ("minecraft:clay_ball", "minecraft:brick", 1),
-        ("minecraft:coal_ore", "minecraft:coal", 1),
-        ("minecraft:cobbled_deepslate", "minecraft:deepslate", 1),
-        ("minecraft:cobblestone", "minecraft:stone", 1),
-        ("minecraft:cod", "minecraft:cooked_cod", 1),
-        ("minecraft:copper_axe", "minecraft:copper_nugget", 1),
-        ("minecraft:copper_boots", "minecraft:copper_nugget", 1),
-        ("minecraft:copper_chestplate", "minecraft:copper_nugget", 1),
-        ("minecraft:copper_helmet", "minecraft:copper_nugget", 1),
-        ("minecraft:copper_hoe", "minecraft:copper_nugget", 1),
-        ("minecraft:copper_horse_armor", "minecraft:copper_nugget", 1),
-        ("minecraft:copper_leggings", "minecraft:copper_nugget", 1),
-        (
-            "minecraft:copper_nautilus_armor",
-            "minecraft:copper_nugget",
-            1,
-        ),
-        ("minecraft:copper_ore", "minecraft:copper_ingot", 1),
-        ("minecraft:copper_pickaxe", "minecraft:copper_nugget", 1),
-        ("minecraft:copper_shovel", "minecraft:copper_nugget", 1),
-        ("minecraft:copper_spear", "minecraft:copper_nugget", 1),
-        ("minecraft:copper_sword", "minecraft:copper_nugget", 1),
-        (
-            "minecraft:cyan_terracotta",
-            "minecraft:cyan_glazed_terracotta",
-            1,
-        ),
-        ("minecraft:dark_oak_leaves", "minecraft:leaf_litter", 1),
-        ("minecraft:dark_oak_log", "minecraft:charcoal", 1),
-        ("minecraft:dark_oak_wood", "minecraft:charcoal", 1),
-        (
-            "minecraft:deepslate_bricks",
-            "minecraft:cracked_deepslate_bricks",
-            1,
-        ),
-        ("minecraft:deepslate_coal_ore", "minecraft:coal", 1),
-        (
-            "minecraft:deepslate_copper_ore",
-            "minecraft:copper_ingot",
-            1,
-        ),
-        ("minecraft:deepslate_diamond_ore", "minecraft:diamond", 1),
-        ("minecraft:deepslate_emerald_ore", "minecraft:emerald", 1),
-        ("minecraft:deepslate_gold_ore", "minecraft:gold_ingot", 1),
-        ("minecraft:deepslate_iron_ore", "minecraft:iron_ingot", 1),
-        ("minecraft:deepslate_lapis_ore", "minecraft:lapis_lazuli", 1),
-        ("minecraft:deepslate_redstone_ore", "minecraft:redstone", 1),
-        (
-            "minecraft:deepslate_tiles",
-            "minecraft:cracked_deepslate_tiles",
-            1,
-        ),
-        ("minecraft:diamond_ore", "minecraft:diamond", 1),
-        ("minecraft:emerald_ore", "minecraft:emerald", 1),
-        (
-            "minecraft:flowering_azalea_leaves",
-            "minecraft:leaf_litter",
-            1,
-        ),
-        ("minecraft:gold_ore", "minecraft:gold_ingot", 1),
-        ("minecraft:golden_axe", "minecraft:gold_nugget", 1),
-        ("minecraft:golden_boots", "minecraft:gold_nugget", 1),
-        ("minecraft:golden_chestplate", "minecraft:gold_nugget", 1),
-        ("minecraft:golden_helmet", "minecraft:gold_nugget", 1),
-        ("minecraft:golden_hoe", "minecraft:gold_nugget", 1),
-        ("minecraft:golden_horse_armor", "minecraft:gold_nugget", 1),
-        ("minecraft:golden_leggings", "minecraft:gold_nugget", 1),
-        (
-            "minecraft:golden_nautilus_armor",
-            "minecraft:gold_nugget",
-            1,
-        ),
-        ("minecraft:golden_pickaxe", "minecraft:gold_nugget", 1),
-        ("minecraft:golden_shovel", "minecraft:gold_nugget", 1),
-        ("minecraft:golden_spear", "minecraft:gold_nugget", 1),
-        ("minecraft:golden_sword", "minecraft:gold_nugget", 1),
-        (
-            "minecraft:gray_terracotta",
-            "minecraft:gray_glazed_terracotta",
-            1,
-        ),
-        (
-            "minecraft:green_terracotta",
-            "minecraft:green_glazed_terracotta",
-            1,
-        ),
-        ("minecraft:iron_axe", "minecraft:iron_nugget", 1),
-        ("minecraft:iron_boots", "minecraft:iron_nugget", 1),
-        ("minecraft:iron_chestplate", "minecraft:iron_nugget", 1),
-        ("minecraft:iron_helmet", "minecraft:iron_nugget", 1),
-        ("minecraft:iron_hoe", "minecraft:iron_nugget", 1),
-        ("minecraft:iron_horse_armor", "minecraft:iron_nugget", 1),
-        ("minecraft:iron_leggings", "minecraft:iron_nugget", 1),
-        ("minecraft:iron_nautilus_armor", "minecraft:iron_nugget", 1),
-        ("minecraft:iron_ore", "minecraft:iron_ingot", 1),
-        ("minecraft:iron_pickaxe", "minecraft:iron_nugget", 1),
-        ("minecraft:iron_shovel", "minecraft:iron_nugget", 1),
-        ("minecraft:iron_spear", "minecraft:iron_nugget", 1),
-        ("minecraft:iron_sword", "minecraft:iron_nugget", 1),
-        ("minecraft:jungle_leaves", "minecraft:leaf_litter", 1),
-        ("minecraft:jungle_log", "minecraft:charcoal", 1),
-        ("minecraft:jungle_wood", "minecraft:charcoal", 1),
-        ("minecraft:kelp", "minecraft:dried_kelp", 1),
-        ("minecraft:lapis_ore", "minecraft:lapis_lazuli", 1),
-        (
-            "minecraft:light_blue_terracotta",
-            "minecraft:light_blue_glazed_terracotta",
-            1,
-        ),
-        (
-            "minecraft:light_gray_terracotta",
-            "minecraft:light_gray_glazed_terracotta",
-            1,
-        ),
-        (
-            "minecraft:lime_terracotta",
-            "minecraft:lime_glazed_terracotta",
-            1,
-        ),
-        (
-            "minecraft:magenta_terracotta",
-            "minecraft:magenta_glazed_terracotta",
-            1,
-        ),
-        ("minecraft:mangrove_leaves", "minecraft:leaf_litter", 1),
-        ("minecraft:mangrove_log", "minecraft:charcoal", 1),
-        ("minecraft:mangrove_wood", "minecraft:charcoal", 1),
-        ("minecraft:mutton", "minecraft:cooked_mutton", 1),
-        (
-            "minecraft:nether_bricks",
-            "minecraft:cracked_nether_bricks",
-            1,
-        ),
-        ("minecraft:nether_gold_ore", "minecraft:gold_ingot", 1),
-        ("minecraft:nether_quartz_ore", "minecraft:quartz", 1),
-        ("minecraft:netherrack", "minecraft:nether_brick", 1),
-        ("minecraft:oak_leaves", "minecraft:leaf_litter", 1),
-        ("minecraft:oak_log", "minecraft:charcoal", 1),
-        ("minecraft:oak_wood", "minecraft:charcoal", 1),
-        ("minecraft:orange_poplar_leaves", "minecraft:leaf_litter", 1),
-        (
-            "minecraft:orange_terracotta",
-            "minecraft:orange_glazed_terracotta",
-            1,
-        ),
-        ("minecraft:pale_oak_leaves", "minecraft:leaf_litter", 1),
-        ("minecraft:pale_oak_log", "minecraft:charcoal", 1),
-        ("minecraft:pale_oak_wood", "minecraft:charcoal", 1),
-        (
-            "minecraft:pink_terracotta",
-            "minecraft:pink_glazed_terracotta",
-            1,
-        ),
-        (
-            "minecraft:polished_blackstone_bricks",
-            "minecraft:cracked_polished_blackstone_bricks",
-            1,
-        ),
-        ("minecraft:poplar_log", "minecraft:charcoal", 1),
-        ("minecraft:poplar_wood", "minecraft:charcoal", 1),
-        ("minecraft:porkchop", "minecraft:cooked_porkchop", 1),
-        ("minecraft:potato", "minecraft:baked_potato", 1),
-        (
-            "minecraft:purple_terracotta",
-            "minecraft:purple_glazed_terracotta",
-            1,
-        ),
-        ("minecraft:quartz_block", "minecraft:smooth_quartz", 1),
-        ("minecraft:rabbit", "minecraft:cooked_rabbit", 1),
-        ("minecraft:raw_copper", "minecraft:copper_ingot", 1),
-        ("minecraft:raw_gold", "minecraft:gold_ingot", 1),
-        ("minecraft:raw_iron", "minecraft:iron_ingot", 1),
-        ("minecraft:red_poplar_leaves", "minecraft:leaf_litter", 1),
-        ("minecraft:red_sand", "minecraft:glass", 1),
-        (
-            "minecraft:red_sandstone",
-            "minecraft:smooth_red_sandstone",
-            1,
-        ),
-        (
-            "minecraft:red_terracotta",
-            "minecraft:red_glazed_terracotta",
-            1,
-        ),
-        ("minecraft:redstone_ore", "minecraft:redstone", 1),
-        ("minecraft:resin_clump", "minecraft:resin_brick", 1),
-        ("minecraft:salmon", "minecraft:cooked_salmon", 1),
-        ("minecraft:sand", "minecraft:glass", 1),
-        ("minecraft:sandstone", "minecraft:smooth_sandstone", 1),
-        ("minecraft:sea_pickle", "minecraft:lime_dye", 1),
-        ("minecraft:spruce_leaves", "minecraft:leaf_litter", 1),
-        ("minecraft:spruce_log", "minecraft:charcoal", 1),
-        ("minecraft:spruce_wood", "minecraft:charcoal", 1),
-        ("minecraft:stone", "minecraft:smooth_stone", 1),
-        (
-            "minecraft:stone_bricks",
-            "minecraft:cracked_stone_bricks",
-            1,
-        ),
-        ("minecraft:stripped_acacia_log", "minecraft:charcoal", 1),
-        ("minecraft:stripped_acacia_wood", "minecraft:charcoal", 1),
-        ("minecraft:stripped_birch_log", "minecraft:charcoal", 1),
-        ("minecraft:stripped_birch_wood", "minecraft:charcoal", 1),
-        ("minecraft:stripped_cherry_log", "minecraft:charcoal", 1),
-        ("minecraft:stripped_cherry_wood", "minecraft:charcoal", 1),
-        ("minecraft:stripped_dark_oak_log", "minecraft:charcoal", 1),
-        ("minecraft:stripped_dark_oak_wood", "minecraft:charcoal", 1),
-        ("minecraft:stripped_jungle_log", "minecraft:charcoal", 1),
-        ("minecraft:stripped_jungle_wood", "minecraft:charcoal", 1),
-        ("minecraft:stripped_mangrove_log", "minecraft:charcoal", 1),
-        ("minecraft:stripped_mangrove_wood", "minecraft:charcoal", 1),
-        ("minecraft:stripped_oak_log", "minecraft:charcoal", 1),
-        ("minecraft:stripped_oak_wood", "minecraft:charcoal", 1),
-        ("minecraft:stripped_pale_oak_log", "minecraft:charcoal", 1),
-        ("minecraft:stripped_pale_oak_wood", "minecraft:charcoal", 1),
-        ("minecraft:stripped_poplar_log", "minecraft:charcoal", 1),
-        ("minecraft:stripped_poplar_wood", "minecraft:charcoal", 1),
-        ("minecraft:stripped_spruce_log", "minecraft:charcoal", 1),
-        ("minecraft:stripped_spruce_wood", "minecraft:charcoal", 1),
-        ("minecraft:wet_sponge", "minecraft:sponge", 1),
-        (
-            "minecraft:white_terracotta",
-            "minecraft:white_glazed_terracotta",
-            1,
-        ),
-        ("minecraft:yellow_poplar_leaves", "minecraft:leaf_litter", 1),
-        (
-            "minecraft:yellow_terracotta",
-            "minecraft:yellow_glazed_terracotta",
-            1,
-        ),
-    ];
-    // END GENERATED SMELTING TABLE
 
     /// The jar's own `minecraft:smelting` recipes: Mekanism's dusts into their
     /// ingots (`data/mekanism/recipe/processing/<material>/ingot/
@@ -638,50 +360,139 @@ pub mod smelting {
         ("mekanism:dust_uranium", "mekanism:ingot_uranium", 1),
     ];
 
-    /// How many of the jar's own `minecraft:smelting` rows the table carries
-    /// (the tests' size check).
-    #[cfg(test)]
-    #[must_use]
-    pub fn mekanism_rows() -> usize {
-        MEKANISM_ROWS.len()
+    /// The recipe-file kind the loaded rows answer under
+    /// (`Host::recipes_of_type`): the `minecraft:smelting` serializer's own
+    /// kind, distinct from `blasting`/`smoking`/`campfire_cooking`, which
+    /// upstream's smelting type does not add (it adds `minecraft:smelting`
+    /// recipes only, `MekanismRecipeType.getRecipesUncached`).
+    pub const SMELTING_KIND: &str = "minecraft:smelting";
+
+    /// One smelting recipe as the player's loaded game data holds it, read
+    /// through `recipes_of_type(SMELTING_KIND)` by the glue: the recipe id,
+    /// its kind, the ingredient's candidate items (a plain item, or a tag's
+    /// members already expanded by the game; empty when the ingredient is
+    /// not enumerable as a plain candidate set), and the counted result.
+    /// Nothing about vanilla's catalogue is embedded: what converts is
+    /// decided by [`loaded_rows_to_add`] from these records alone.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct LoadedSmelting {
+        /// The loaded recipe's id (`<namespace>:<path>`).
+        pub id: String,
+        /// The recipe type kind; only [`SMELTING_KIND`] converts.
+        pub kind: String,
+        /// The ingredient's candidate items, in the glue's sorted order.
+        pub items: Vec<String>,
+        /// The result item id.
+        pub result_item: String,
+        /// How many of the result one recipe makes.
+        pub result_count: u32,
     }
 
-    /// The result of smelting `item`, `None` when nothing smelts it.
+    /// One smelting row admitted to a machine's table: one item in, the
+    /// smelting result out. Owned, because a loaded row's ids are the
+    /// player's data, not this package's statics.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct SmeltingRow {
+        /// The one item taken.
+        pub input: String,
+        /// The item given.
+        pub output: String,
+        /// How many of the output one operation gives.
+        pub count: u32,
+    }
+
+    /// The jar's own `minecraft:smelting` rows this package ships
+    /// ([`MEKANISM_ROWS`]): the only smelting rows in the package. Vanilla
+    /// and datapack smelting rows are read from the live registry instead
+    /// (PR #1829 review item 4), so no vanilla recipe data ships here.
+    #[must_use]
+    pub fn authored_rows() -> &'static [(&'static str, &'static str, u32)] {
+        MEKANISM_ROWS
+    }
+
+    /// The loaded smelting rows converted for this package's tables, in
+    /// registry order.
     ///
-    /// Every vanilla smelting recipe takes one item. The jar's own
-    /// `minecraft:smelting` recipes (`processing/<material>/ingot/
-    /// from_dust_smelting.json`) are part of the same recipe type in the pack,
-    /// so [`MEKANISM_ROWS`] adds the dusts this port registers.
+    /// A record converts only when it is a `minecraft:smelting` recipe with
+    /// an enumerable ingredient (one candidate per row, as the bundled
+    /// table expanded tags) and a non-empty counted result. The smelter's
+    /// own 200 ticks are upstream's operation ticks, so a record's furnace
+    /// cooking time neither admits nor refuses it. Precedence: an authored
+    /// row wins over a loaded row for the same input (the jar's dust rows
+    /// are this port's own), and among loaded rows the first for an input
+    /// wins, mirroring the game's first-match lookup.
+    #[must_use]
+    pub fn loaded_rows_to_add(
+        authored: &[(&str, &str, u32)],
+        loaded: &[LoadedSmelting],
+    ) -> Vec<SmeltingRow> {
+        let mut rows: Vec<SmeltingRow> = Vec::new();
+        for record in loaded {
+            if record.kind != SMELTING_KIND
+                || record.result_item.is_empty()
+                || record.result_count == 0
+            {
+                continue;
+            }
+            for item in &record.items {
+                if item.is_empty()
+                    || authored.iter().any(|row| row.0 == item)
+                    || rows.iter().any(|row| &row.input == item)
+                {
+                    continue;
+                }
+                rows.push(SmeltingRow {
+                    input: item.clone(),
+                    output: record.result_item.clone(),
+                    count: record.result_count,
+                });
+            }
+        }
+        rows
+    }
+
+    /// The full table a smelting machine reads this session: the authored
+    /// jar rows first, then the loaded registry rows [`loaded_rows_to_add`]
+    /// admits. The glue leaks this once per session (see `support`).
+    #[must_use]
+    pub fn merged_rows(loaded: &[LoadedSmelting]) -> Vec<SmeltingRow> {
+        let mut rows: Vec<SmeltingRow> = MEKANISM_ROWS
+            .iter()
+            .map(|row| SmeltingRow {
+                input: row.0.to_owned(),
+                output: row.1.to_owned(),
+                count: row.2,
+            })
+            .collect();
+        rows.extend(loaded_rows_to_add(MEKANISM_ROWS, loaded));
+        rows
+    }
+
+    /// The result of smelting `item` in `rows`, `None` when nothing smelts
+    /// it. Every smelting recipe takes one item; the first row for the
+    /// input wins.
+    #[must_use]
+    pub fn lookup_in(rows: &[SmeltingRow], item: &str) -> Option<super::MachineRecipe> {
+        rows.iter()
+            .find(|row| row.input == item)
+            .map(|row| super::MachineRecipe {
+                input: 1,
+                output: ItemAmount::new(&row.output, row.count),
+            })
+    }
+
+    /// The result of smelting `item` by the rows this package ships alone:
+    /// the jar's dust rows. Vanilla rows answer only through a merged table
+    /// ([`merged_rows`] with [`lookup_in`]) built from the live registry.
     #[must_use]
     pub fn lookup(item: &str) -> Option<super::MachineRecipe> {
-        let one = |output: &str, count: u32| {
-            Some(super::MachineRecipe {
-                input: 1,
-                output: ItemAmount::new(output, count),
-            })
-        };
-        if let Ok(index) = TABLE.binary_search_by(|row| row.0.cmp(item)) {
-            return one(TABLE[index].1, TABLE[index].2);
-        }
         MEKANISM_ROWS
             .iter()
             .find(|row| row.0 == item)
-            .and_then(|row| one(row.1, row.2))
-    }
-
-    /// The vanilla rows themselves, so a test can assert every one of them is
-    /// reachable through [`lookup`] and fix the count e2e phase T must sweep.
-    #[cfg(test)]
-    #[must_use]
-    pub fn rows() -> &'static [(&'static str, &'static str, u32)] {
-        TABLE
-    }
-
-    /// How many recipe rows the table holds (the tests' size check).
-    #[cfg(test)]
-    #[must_use]
-    pub fn len() -> usize {
-        TABLE.len()
+            .map(|row| super::MachineRecipe {
+                input: 1,
+                output: ItemAmount::new(row.1, row.2),
+            })
     }
 }
 
@@ -4656,27 +4467,205 @@ mod tests {
 
     #[test]
     fn the_smelting_table_has_the_vanilla_recipes() {
+        // Slice 27: the vanilla rows arrive from the live registry, so this
+        // fixture is the loaded table a furnace's own recipes answer with —
+        // plain items, and a tag ingredient expanded to its members (sand
+        // smelts through `#minecraft:smelts_to_glass`, and so does red sand).
+        let loaded = vec![
+            loaded_smelting(
+                "minecraft:iron_ingot",
+                smelting::SMELTING_KIND,
+                &["minecraft:iron_ore"],
+                "minecraft:iron_ingot",
+                1,
+            ),
+            loaded_smelting(
+                "minecraft:deepslate_iron_ingot",
+                smelting::SMELTING_KIND,
+                &["minecraft:deepslate_iron_ore"],
+                "minecraft:iron_ingot",
+                1,
+            ),
+            loaded_smelting(
+                "minecraft:glass",
+                smelting::SMELTING_KIND,
+                &["minecraft:red_sand", "minecraft:sand"],
+                "minecraft:glass",
+                1,
+            ),
+        ];
+        let rows = smelting::merged_rows(&loaded);
+        assert_eq!(
+            smelting::lookup_in(&rows, "minecraft:iron_ore"),
+            Some(one("minecraft:iron_ingot", 1))
+        );
+        assert_eq!(
+            smelting::lookup_in(&rows, "minecraft:deepslate_iron_ore"),
+            Some(one("minecraft:iron_ingot", 1))
+        );
+        assert_eq!(
+            smelting::lookup_in(&rows, "minecraft:sand"),
+            Some(one("minecraft:glass", 1))
+        );
+        assert_eq!(
+            smelting::lookup_in(&rows, "minecraft:red_sand"),
+            Some(one("minecraft:glass", 1))
+        );
+        assert_eq!(smelting::lookup_in(&rows, "minecraft:diamond"), None);
+        assert_eq!(smelting::lookup_in(&rows, "mekanism:does_not_exist"), None);
+    }
+
+    /// One loaded smelting record as the glue reads it out of the live
+    /// registry (`Host::recipes_of_type`), for the resolution rules below.
+    fn loaded_smelting(
+        id: &str,
+        kind: &str,
+        items: &[&str],
+        result_item: &str,
+        result_count: u32,
+    ) -> smelting::LoadedSmelting {
+        smelting::LoadedSmelting {
+            id: id.to_owned(),
+            kind: kind.to_owned(),
+            items: items.iter().map(|item| (*item).to_owned()).collect(),
+            result_item: result_item.to_owned(),
+            result_count,
+        }
+    }
+
+    /// Slice 27 (PR #1829 review item 4): vanilla smelting is no longer
+    /// bundled. A loaded record converts once per candidate item — a tag
+    /// ingredient arrives from the registry already expanded, so every log
+    /// becomes charcoal, exactly as the bundled table's rows did.
+    #[test]
+    fn a_loaded_vanilla_row_converts_each_candidate_item() {
+        let loaded = vec![loaded_smelting(
+            "minecraft:charcoal_from_logs",
+            smelting::SMELTING_KIND,
+            &["minecraft:acacia_log", "minecraft:birch_log"],
+            "minecraft:charcoal",
+            1,
+        )];
+        let rows = smelting::merged_rows(&loaded);
+        assert_eq!(
+            smelting::lookup_in(&rows, "minecraft:acacia_log"),
+            Some(one("minecraft:charcoal", 1))
+        );
+        assert_eq!(
+            smelting::lookup_in(&rows, "minecraft:birch_log"),
+            Some(one("minecraft:charcoal", 1))
+        );
+        assert_eq!(
+            smelting::loaded_rows_to_add(smelting::authored_rows(), &loaded).len(),
+            2,
+            "one added row per candidate item"
+        );
+    }
+
+    #[test]
+    fn a_loaded_row_of_another_kind_or_without_a_result_is_skipped() {
+        let loaded = vec![
+            loaded_smelting(
+                "minecraft:iron_ingot_from_iron_ore_blasting",
+                "minecraft:blasting",
+                &["minecraft:iron_ore"],
+                "minecraft:iron_ingot",
+                1,
+            ),
+            loaded_smelting(
+                "fixture:no_result",
+                smelting::SMELTING_KIND,
+                &["minecraft:sand"],
+                "",
+                1,
+            ),
+            loaded_smelting(
+                "fixture:zero_count",
+                smelting::SMELTING_KIND,
+                &["minecraft:sand"],
+                "minecraft:glass",
+                0,
+            ),
+            loaded_smelting(
+                "fixture:no_items",
+                smelting::SMELTING_KIND,
+                &[],
+                "minecraft:glass",
+                1,
+            ),
+        ];
+        assert!(
+            smelting::loaded_rows_to_add(smelting::authored_rows(), &loaded).is_empty(),
+            "only minecraft:smelting rows with an enumerable ingredient and a counted result convert"
+        );
+    }
+
+    /// The jar's own dust rows are this port's authored smelting, so they win
+    /// over a loaded row for the same input (a datapack row for a dust never
+    /// shadows the jar's row), and among loaded rows the first for an input
+    /// wins, mirroring the game's first-match lookup.
+    #[test]
+    fn an_authored_row_wins_and_the_first_loaded_row_wins() {
+        let loaded = vec![
+            loaded_smelting(
+                "fixture:dust_override",
+                smelting::SMELTING_KIND,
+                &["mekanism:dust_iron"],
+                "minecraft:stone",
+                1,
+            ),
+            loaded_smelting(
+                "fixture:first_iron",
+                smelting::SMELTING_KIND,
+                &["minecraft:iron_ore"],
+                "minecraft:iron_ingot",
+                1,
+            ),
+            loaded_smelting(
+                "fixture:second_iron",
+                smelting::SMELTING_KIND,
+                &["minecraft:iron_ore"],
+                "minecraft:stone",
+                1,
+            ),
+        ];
+        let rows = smelting::merged_rows(&loaded);
+        assert_eq!(
+            smelting::lookup_in(&rows, "mekanism:dust_iron"),
+            Some(one("minecraft:iron_ingot", 1)),
+            "the authored dust row wins over the loaded override"
+        );
+        assert_eq!(
+            smelting::lookup_in(&rows, "minecraft:iron_ore"),
+            Some(one("minecraft:iron_ingot", 1)),
+            "the first loaded row for the input wins"
+        );
+        assert_eq!(
+            smelting::loaded_rows_to_add(smelting::authored_rows(), &loaded).len(),
+            1,
+            "only the first iron row is added; the dust override is shadowed"
+        );
+    }
+
+    /// What ships is only the jar's seven dust rows: the authored lookup
+    /// answers those and no vanilla row at all (vanilla arrives at runtime
+    /// through the loaded registry, never from this package).
+    #[test]
+    fn the_shipped_lookup_answers_only_the_jars_dust_rows() {
+        assert_eq!(
+            smelting::lookup("mekanism:dust_tin"),
+            Some(one("mekanism:ingot_tin", 1))
+        );
         assert_eq!(
             smelting::lookup("minecraft:iron_ore"),
-            Some(one("minecraft:iron_ingot", 1))
+            None,
+            "no bundled vanilla smelting row"
         );
         assert_eq!(
-            smelting::lookup("minecraft:deepslate_iron_ore"),
-            Some(one("minecraft:iron_ingot", 1))
+            smelting::authored_rows().len(),
+            7,
+            "three vanilla-metal dusts and slice 12's four"
         );
-        assert_eq!(
-            smelting::lookup("minecraft:sand"),
-            Some(one("minecraft:glass", 1))
-        );
-        assert_eq!(smelting::lookup("minecraft:diamond"), None);
-        assert_eq!(smelting::lookup("mekanism:does_not_exist"), None);
-        // A tag ingredient is expanded: sand smelts through
-        // `#minecraft:smelts_to_glass`, and so do its sibling members.
-        assert_eq!(
-            smelting::lookup("minecraft:red_sand"),
-            Some(one("minecraft:glass", 1))
-        );
-        assert!(smelting::len() >= 73, "the table holds every expanded row");
     }
 
     #[test]
@@ -5191,25 +5180,21 @@ mod tests {
         }
     }
 
-    /// Slice 13's other half: the Energized Smelter's table is *the whole* 26.3
-    /// vanilla smelting table plus the jar's own dust rows, and every row is
-    /// reachable through the binary search the machine calls — the unit half of
-    /// e2e phase T, which smelts exactly these row counts in real smelters.
+    /// Slice 27's other half: what the package ships is only the jar's seven
+    /// dust rows, every one reachable through the authored lookup. The 163
+    /// vanilla rows are read from the live registry at runtime and swept in
+    /// game (e2e phase T) against the prepared 26.3 data, which stays the
+    /// oracle in `tools/gen_smelting.py --rows` without feeding the package.
     #[test]
-    fn the_smelting_table_covers_every_carried_smelting_row() {
-        let rows = smelting::rows();
+    fn the_shipped_smelting_table_is_only_the_jars_dust_rows() {
+        let rows = smelting::authored_rows();
         for &(input, output, count) in rows {
             assert_eq!(smelting::lookup(input), Some(one(output, count)), "{input}");
         }
-        assert_eq!(
-            rows.len(),
-            163,
-            "every row the 26.3 data's smelting recipes expand to"
-        );
-        assert_eq!(
-            rows.len() + smelting::mekanism_rows(),
-            170,
-            "163 vanilla rows plus the jar's 7 dust -> ingot rows"
+        assert_eq!(rows.len(), 7, "the jar's seven dust -> ingot rows");
+        assert!(
+            rows.iter().all(|row| row.0.starts_with("mekanism:")),
+            "no vanilla smelting row ships in the package"
         );
     }
 
@@ -5221,7 +5206,7 @@ mod tests {
             assert_eq!(smelting::lookup(&dust), Some(one(&ingot, 1)), "{dust}");
         }
         assert_eq!(
-            smelting::mekanism_rows(),
+            smelting::authored_rows().len(),
             7,
             "three vanilla-metal dusts and slice 12's four"
         );
@@ -6029,19 +6014,24 @@ mod factory_tests {
     fn run_item(energy: &mut i32, processes: &mut [FactoryProcess], operation: Operation) -> usize {
         let limits = [64; FACTORY_PROCESSES];
         let operations = operations_per_tick(operation.ticks * 10, 1);
+        // Slice 27: vanilla smelting arrives from the loaded registry, so the
+        // fixture table carries the one loaded row these processes smelt.
+        let loaded = vec![smelting::LoadedSmelting {
+            id: "minecraft:iron_ingot".to_owned(),
+            kind: smelting::SMELTING_KIND.to_owned(),
+            items: vec!["minecraft:iron_ore".to_owned()],
+            result_item: "minecraft:iron_ingot".to_owned(),
+            result_count: 1,
+        }];
+        let rows = smelting::merged_rows(&loaded);
+        let lookup = |item: &str| smelting::lookup_in(&rows, item);
         let mut produced = 0;
         for _ in 0..operation.ticks {
-            produced += process_factory_tick(
-                energy,
-                processes,
-                operation,
-                &limits,
-                operations,
-                &smelting::lookup,
-            )
-            .iter()
-            .filter(|outcome| **outcome == Outcome::Produced)
-            .count();
+            produced +=
+                process_factory_tick(energy, processes, operation, &limits, operations, &lookup)
+                    .iter()
+                    .filter(|outcome| **outcome == Outcome::Produced)
+                    .count();
         }
         produced
     }
@@ -6411,6 +6401,15 @@ mod factory_tests {
         let mut processes = vec![process_with("minecraft:iron_ore", 1); 5];
         let limits = vec![64; processes.len()];
         let operations = operations_per_tick(SMELTER_OPERATION.ticks * 10, 1);
+        let loaded = vec![smelting::LoadedSmelting {
+            id: "minecraft:iron_ingot".to_owned(),
+            kind: smelting::SMELTING_KIND.to_owned(),
+            items: vec!["minecraft:iron_ore".to_owned()],
+            result_item: "minecraft:iron_ingot".to_owned(),
+            result_count: 1,
+        }];
+        let rows = smelting::merged_rows(&loaded);
+        let lookup = |item: &str| smelting::lookup_in(&rows, item);
         let mut produced = 0;
         for _ in 0..SMELTER_OPERATION.ticks {
             produced += process_factory_tick(
@@ -6419,7 +6418,7 @@ mod factory_tests {
                 SMELTER_OPERATION,
                 &limits,
                 operations,
-                &smelting::lookup,
+                &lookup,
             )
             .iter()
             .filter(|outcome| **outcome == Outcome::Produced)
@@ -8616,6 +8615,16 @@ mod upgrade_tests {
         };
         let mut input = ItemAmount::new("minecraft:iron_ore", 1);
         let mut output = ItemAmount::default();
+        // Slice 27: the loaded registry is the vanilla table's source now.
+        let loaded = vec![smelting::LoadedSmelting {
+            id: "minecraft:iron_ingot".to_owned(),
+            kind: smelting::SMELTING_KIND.to_owned(),
+            items: vec!["minecraft:iron_ore".to_owned()],
+            result_item: "minecraft:iron_ingot".to_owned(),
+            result_count: 1,
+        }];
+        let rows = smelting::merged_rows(&loaded);
+        let lookup = |item: &str| smelting::lookup_in(&rows, item);
         let mut ticks = 0;
         loop {
             ticks += 1;
@@ -8625,7 +8634,7 @@ mod upgrade_tests {
                 &mut input,
                 &mut output,
                 64,
-                &smelting::lookup,
+                &lookup,
             ) {
                 Outcome::Produced => break,
                 Outcome::Working => {}

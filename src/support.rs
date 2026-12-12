@@ -13,6 +13,8 @@ use mod_api::{
     ModFluidTanks, Registrar, RegistrationContext, ResourceHandler, ServerHost, Tag, Transaction,
 };
 
+use std::sync::Mutex;
+
 use crate::chemical::{CHEMICAL, Chemical, ITEM_CHEMICAL, ITEM_COMPONENT};
 use crate::runtime::{
     ADVANCED_CRUSHING_FACTORY_CAPACITY, ADVANCED_ENRICHING_FACTORY_CAPACITY,
@@ -302,6 +304,9 @@ struct MachineDecl {
     operation: Operation,
     capacity: i32,
     lookup: fn(&str) -> Option<MachineRecipe>,
+    /// Whether the tick reads the runtime-loaded smelting table (the
+    /// Energized Smelter) instead of the bundled `lookup` table.
+    smelting: bool,
 }
 
 /// One gas machine's registration: the block, its block entity type's path, its
@@ -330,6 +335,9 @@ struct FactoryDecl {
     capacity: i32,
     processes: usize,
     lookup: fn(&str) -> Option<MachineRecipe>,
+    /// Whether the tick reads the runtime-loaded smelting table (the
+    /// smelting factories) instead of the bundled `lookup` table.
+    smelting: bool,
 }
 
 /// A gas factory's registration: the same, plus its one shared tank.
@@ -451,6 +459,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             operation: SMELTER_OPERATION,
             capacity: SMELTER_CAPACITY,
             lookup: smelting::lookup,
+            smelting: true,
         },
         MachineDecl {
             block: CHAMBER,
@@ -458,6 +467,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             operation: CHAMBER_OPERATION,
             capacity: CHAMBER_CAPACITY,
             lookup: enriching::lookup,
+            smelting: false,
         },
         MachineDecl {
             block: CRUSHER,
@@ -465,6 +475,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             operation: CRUSHER_OPERATION,
             capacity: CRUSHER_CAPACITY,
             lookup: crushing::lookup,
+            smelting: false,
         },
     ];
     for machine in machines {
@@ -483,6 +494,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             operation: machine.operation,
             capacity: machine.capacity,
             lookup: machine.lookup,
+            smelting: machine.smelting,
         };
         if let Err(error) = registrar.block_entity_part(&kind, part) {
             context.refuse(&error.to_string());
@@ -626,6 +638,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: SMELTING_FACTORY_CAPACITY,
             processes: FACTORY_PROCESSES,
             lookup: smelting::lookup,
+            smelting: true,
         },
         FactoryDecl {
             block: ENRICHING_FACTORY,
@@ -634,6 +647,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: ENRICHING_FACTORY_CAPACITY,
             processes: FACTORY_PROCESSES,
             lookup: enriching::lookup,
+            smelting: false,
         },
         FactoryDecl {
             block: CRUSHING_FACTORY,
@@ -642,6 +656,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: CRUSHING_FACTORY_CAPACITY,
             processes: FACTORY_PROCESSES,
             lookup: crushing::lookup,
+            smelting: false,
         },
         // Slice 23: the higher tiers of the same three kinds — five, seven and
         // nine processes over the same operations and tables.
@@ -652,6 +667,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: ADVANCED_SMELTING_FACTORY_CAPACITY,
             processes: ADVANCED_FACTORY_PROCESSES,
             lookup: smelting::lookup,
+            smelting: true,
         },
         FactoryDecl {
             block: ADVANCED_ENRICHING_FACTORY,
@@ -660,6 +676,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: ADVANCED_ENRICHING_FACTORY_CAPACITY,
             processes: ADVANCED_FACTORY_PROCESSES,
             lookup: enriching::lookup,
+            smelting: false,
         },
         FactoryDecl {
             block: ADVANCED_CRUSHING_FACTORY,
@@ -668,6 +685,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: ADVANCED_CRUSHING_FACTORY_CAPACITY,
             processes: ADVANCED_FACTORY_PROCESSES,
             lookup: crushing::lookup,
+            smelting: false,
         },
         FactoryDecl {
             block: ELITE_SMELTING_FACTORY,
@@ -676,6 +694,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: ELITE_SMELTING_FACTORY_CAPACITY,
             processes: ELITE_FACTORY_PROCESSES,
             lookup: smelting::lookup,
+            smelting: true,
         },
         FactoryDecl {
             block: ELITE_ENRICHING_FACTORY,
@@ -684,6 +703,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: ELITE_ENRICHING_FACTORY_CAPACITY,
             processes: ELITE_FACTORY_PROCESSES,
             lookup: enriching::lookup,
+            smelting: false,
         },
         FactoryDecl {
             block: ELITE_CRUSHING_FACTORY,
@@ -692,6 +712,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: ELITE_CRUSHING_FACTORY_CAPACITY,
             processes: ELITE_FACTORY_PROCESSES,
             lookup: crushing::lookup,
+            smelting: false,
         },
         FactoryDecl {
             block: ULTIMATE_SMELTING_FACTORY,
@@ -700,6 +721,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: ULTIMATE_SMELTING_FACTORY_CAPACITY,
             processes: ULTIMATE_FACTORY_PROCESSES,
             lookup: smelting::lookup,
+            smelting: true,
         },
         FactoryDecl {
             block: ULTIMATE_ENRICHING_FACTORY,
@@ -708,6 +730,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: ULTIMATE_ENRICHING_FACTORY_CAPACITY,
             processes: ULTIMATE_FACTORY_PROCESSES,
             lookup: enriching::lookup,
+            smelting: false,
         },
         FactoryDecl {
             block: ULTIMATE_CRUSHING_FACTORY,
@@ -716,6 +739,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: ULTIMATE_CRUSHING_FACTORY_CAPACITY,
             processes: ULTIMATE_FACTORY_PROCESSES,
             lookup: crushing::lookup,
+            smelting: false,
         },
     ];
     for factory in factories {
@@ -731,6 +755,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             capacity: factory.capacity,
             processes: factory.processes,
             lookup: factory.lookup,
+            smelting: factory.smelting,
         };
         if let Err(error) = registrar.block_entity_part(&kind, part) {
             context.refuse(&error.to_string());
@@ -1967,6 +1992,88 @@ fn write_menu_data(
     data[3] = operation.ticks;
 }
 
+/// One loaded smelting recipe as a pure [`smelting::LoadedSmelting`]: the
+/// typed `Recipe` fields the game parsed, with the ingredient's candidate
+/// set taken whole (a tag arrives already expanded) and sorted for a
+/// deterministic table. An ingredient carrying a custom predicate, a
+/// built-in rule or children has no exact candidate set, so it converts to
+/// no items and [`smelting::loaded_rows_to_add`] skips it.
+fn loaded_smelting(host: &dyn Host, recipe: &mod_api::Recipe) -> smelting::LoadedSmelting {
+    let items = match recipe.ingredients.first() {
+        Some(ingredient)
+            if ingredient.custom.is_none()
+                && ingredient.rule.is_none()
+                && ingredient.children.is_none() =>
+        {
+            let mut items: Vec<String> = ingredient.items.iter().cloned().collect();
+            items.sort();
+            items
+        }
+        _ => Vec::new(),
+    };
+    let (result_item, result_count) = recipe.results.first().map_or_else(
+        || (String::new(), 0),
+        |stack| (stack.item().id(host).to_owned(), stack.count()),
+    );
+    smelting::LoadedSmelting {
+        id: recipe.id.clone(),
+        kind: recipe.kind.clone(),
+        items,
+        result_item,
+        result_count,
+    }
+}
+
+/// The merged smelting table used this session: the jar's authored dust
+/// rows first, then the `minecraft:smelting` rows loaded from the player's
+/// game data through `Host::recipes_of_type` and converted by
+/// [`smelting::merged_rows`] (which states the precedence).
+///
+/// Loaded once, on first in-world use, and leaked into a `'static` table
+/// because the machine tick takes a plain lookup; re-reading the recipes
+/// every tick would leak a fresh table per tick. The cost is that a
+/// datapack `/reload` changing smelting recipes is picked up only by a
+/// restart, where upstream reads its live recipe manager — recorded as a
+/// deviation in `notes.md`. An empty load (outside a world, or before the
+/// recipes publish) is not cached as the merged table, so the first
+/// in-world use loads the real table; the authored rows alone stand in
+/// until then.
+fn smelting_table(host: &dyn Host) -> &'static [smelting::SmeltingRow] {
+    static TABLE: Mutex<Option<&'static [smelting::SmeltingRow]>> = Mutex::new(None);
+    static AUTHORED: Mutex<Option<&'static [smelting::SmeltingRow]>> = Mutex::new(None);
+    if let Some(table) = *TABLE
+        .lock()
+        .expect("the smelting table lock is not poisoned")
+    {
+        return table;
+    }
+    let loaded: Vec<smelting::LoadedSmelting> = host
+        .recipes_of_type(smelting::SMELTING_KIND)
+        .iter()
+        .map(|recipe| loaded_smelting(host, recipe))
+        .collect();
+    if loaded.is_empty() {
+        if let Some(table) = *AUTHORED
+            .lock()
+            .expect("the authored smelting table lock is not poisoned")
+        {
+            return table;
+        }
+        let leaked: &'static [smelting::SmeltingRow] =
+            Box::leak(smelting::merged_rows(&[]).into_boxed_slice());
+        *AUTHORED
+            .lock()
+            .expect("the authored smelting table lock is not poisoned") = Some(leaked);
+        return leaked;
+    }
+    let leaked: &'static [smelting::SmeltingRow] =
+        Box::leak(smelting::merged_rows(&loaded).into_boxed_slice());
+    *TABLE
+        .lock()
+        .expect("the smelting table lock is not poisoned") = Some(leaked);
+    leaked
+}
+
 /// A machine's behaviour (smelter, chamber or crusher): a ticked block entity.
 pub(crate) struct MachinePart {
     /// The operation this machine runs.
@@ -1975,6 +2082,9 @@ pub(crate) struct MachinePart {
     pub(crate) capacity: i32,
     /// The recipe table it reads (`smelting`, `enriching` or `crushing`).
     pub(crate) lookup: fn(&str) -> Option<MachineRecipe>,
+    /// Whether the table is the runtime-loaded smelting one (the smelter)
+    /// rather than the bundled `lookup` above.
+    pub(crate) smelting: bool,
 }
 
 #[mod_api::horizon_part]
@@ -2007,13 +2117,20 @@ impl BlockEntityPart for MachinePart {
         let mut input = slot_stack(&*host, event.entity.items[INPUT_SLOT].as_ref());
         let mut output = slot_stack(&*host, event.entity.items[OUTPUT_SLOT].as_ref());
         let limit = stack_limit(&*host, &output);
+        // Slice 27: the smelter's vanilla rows come from the live registry
+        // (loaded once per session), never from a table this package ships.
+        let table = self.smelting.then(|| smelting_table(&*host));
+        let lookup = |item: &str| match table {
+            Some(rows) => smelting::lookup_in(rows, item),
+            None => (self.lookup)(item),
+        };
         let outcome = process_tick(
             &mut machine,
             operation,
             &mut input,
             &mut output,
             limit,
-            &self.lookup,
+            &lookup,
         );
         write_state(&mut saved, machine.energy, machine.progress);
         if let Tag::Compound(nbt) = saved {
@@ -2353,6 +2470,9 @@ pub(crate) struct FactoryPart {
     capacity: i32,
     processes: usize,
     lookup: fn(&str) -> Option<MachineRecipe>,
+    /// Whether the table is the runtime-loaded smelting one (the smelting
+    /// factories) rather than the bundled `lookup` above.
+    smelting: bool,
 }
 
 #[mod_api::horizon_part]
@@ -2391,13 +2511,18 @@ impl BlockEntityPart for FactoryPart {
             .map(|process| stack_limit(&*host, &process.output))
             .collect();
         let operations = operations_per_tick(operation.ticks * 10, 1);
+        let table = self.smelting.then(|| smelting_table(&*host));
+        let lookup = |item: &str| match table {
+            Some(rows) => smelting::lookup_in(rows, item),
+            None => (self.lookup)(item),
+        };
         let outcomes = process_factory_tick(
             &mut energy,
             &mut processes,
             operation,
             &limits,
             operations,
-            &self.lookup,
+            &lookup,
         );
         write_factory_state(&mut saved, energy, &processes);
         if let Tag::Compound(nbt) = saved {

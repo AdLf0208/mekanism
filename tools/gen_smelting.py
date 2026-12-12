@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
-"""Generate `src/runtime.rs` from the prepared 26.3 vanilla data.
+"""The smelting rows: what ships, and the oracle the in-game sweep drives.
 
-Mekanism's Energized Smelter smelts every `minecraft:smelting` recipe (it adds
-them to its own `mekanism:smelting` type in
-`MekanismRecipeType.getRecipesUncached`), so the port's recipe table is
-vanilla's own data, expanded over item tags. Nothing is invented: every pair
-below is a `data/minecraft/recipe/*.json` file of the 26.3 resources.
+Slice 27 (PR #1829 review item 4): the bundled vanilla smelting TABLE is
+gone from the package. The Energized Smelter and the smelting factories read
+every `minecraft:smelting` recipe from the live game registry at runtime
+(`Host::recipes_of_type("minecraft:smelting")` in `src/support.rs`), exactly
+as upstream adds them to its own smelting type
+(`MekanismRecipeType.getRecipesUncached`). Only the jar's own seven dust ->
+ingot rows (`MEKANISM_ROWS` in `src/runtime.rs`) ship, and they are the
+authored rows this tool verifies. Vanilla recipe data must never be written
+into the package again: this generator's write mode no longer exists, and
+`--check` fails if a vanilla row ever reappears in the shipped module.
 
 Usage:
   python3 tools/gen_smelting.py [--resources DIR] [--check]
-  python3 tools/gen_smelting.py --rows            # the 163 vanilla rows as JSON
+  python3 tools/gen_smelting.py --rows            # the 163 vanilla rows as JSON (oracle only, not shipped)
   python3 tools/gen_smelting.py --mekanism-rows   # the jar's own dust rows as JSON
 
-`--check` reads the rows back out of the committed file (whatever rustfmt did to
-their layout) and fails if they differ from the 26.3 recipes. `--rows` and
-`--mekanism-rows` are what the in-game sweep (`tools/smelt_sweep.py`) drives real
-smelters with, so the scenario and the tables cannot drift apart.
+`--check` reads `MEKANISM_ROWS` back out of `src/runtime.rs` and fails if it
+differs from the jar's rows, or if any shipped smelting tuple names a
+vanilla (`minecraft:`) input. `--rows` reads the prepared 26.3 resources and
+prints the vanilla rows the in-game sweep (`tools/smelt_sweep.py`, e2e phase
+T) drives real smelters with: the scenario's oracle, deliberately not the
+package's table, so the two cannot drift apart unnoticed — the sweep fails
+if the runtime registry ever stops answering a row the data declares.
 """
 import argparse
 import json
@@ -28,18 +36,6 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_RESOURCES = Path(os.environ.get("HORIZON_RES", str(Path.home() / ".local/horizon-client/26.3")))
 DEFAULT_JAR = ROOT.parent / "_shared" / "carry-work" / "mekanism" / "Mekanism-1.21.1-10.7.19.85.jar"
 OUT = ROOT / "src" / "runtime.rs"
-BEGIN = "    // BEGIN GENERATED SMELTING TABLE (tools/gen_smelting.py)\n"
-END = "    // END GENERATED SMELTING TABLE\n"
-
-HEADER = """    // Generated from the prepared 26.3 resources by
-    // `tools/gen_smelting.py`; do not edit by hand. Mekanism adds every
-    // `minecraft:smelting` recipe to its own smelting type
-    // (`MekanismRecipeType.getRecipesUncached`), so the smelter smelts exactly
-    // what a furnace smelts. Each row is `(input item, output item, count)`,
-    // sorted by input; a tag ingredient is expanded to its member items.
-    // Source recipes: {recipes}. Rows: {rows}.
-    static TABLE: &[(&str, &str, u32)] = &[
-"""
 
 
 def tag_members(resources: Path, tag: str, seen: set[str]) -> list[str]:
@@ -95,12 +91,6 @@ def rows(resources: Path) -> list[tuple[str, str, int]]:
     return sorted((item, output, amount) for (item, output), amount in table.items()), count
 
 
-def render(resources: Path) -> str:
-    table, count = rows(resources)
-    body = "".join(f'        ("{i}", "{o}", {c}),\n' for i, o, c in table)
-    return HEADER.format(recipes=count, rows=len(table)) + body + "    ];\n"
-
-
 def registered_items() -> set[str]:
     """The non-vanilla items this port registers: one file per id under `horizon/item/`."""
     item_dir = ROOT / "data" / "mekanism" / "horizon" / "item"
@@ -138,21 +128,53 @@ def mekanism_rows(jar: Path) -> list[tuple[str, str, int]]:
     return sorted((item, output, count) for item, (output, count) in table.items())
 
 
-def replace(text: str, block: str) -> str:
-    start = text.index(BEGIN)
-    end = text.index(END)
-    return text[: start + len(BEGIN)] + block + text[end:]
+def smelting_region(text: str) -> str:
+    """The shipped `smelting` module: from its declaration to the next table."""
+    start = text.index("pub mod smelting {")
+    end = text.index("/// The Enrichment Chamber's recipe table", start)
+    return text[start:end]
 
 
-def committed_rows(text: str) -> list[tuple[str, str, int]]:
-    """The rows `TABLE` holds, however rustfmt wrapped them."""
-    block = text[text.index(BEGIN) + len(BEGIN) : text.index(END)]
+def shipped_tuples(region: str) -> list[tuple[str, str, int]]:
+    """Every `(input, output, count)` tuple literal the module ships."""
     return [
+        (item, output, int(count))
+        for item, output, count in re.findall(
+            r'"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*(\d+)\s*\)?\s*,', region
+        )
+    ]
+
+
+def check(jar: Path) -> int:
+    region = smelting_region(OUT.read_text())
+    shipped = shipped_tuples(region)
+    vanilla = [row for row in shipped if row[0].startswith("minecraft:")]
+    if vanilla:
+        print(
+            f"{OUT}: {len(vanilla)} vanilla smelting rows ship in the package; "
+            "vanilla smelting is read from the live registry at runtime "
+            "(slice 27) and must not be bundled"
+        )
+        return 1
+    block = region[region.index("static MEKANISM_ROWS") :]
+    block = block[: block.index("];") + 2]
+    authored = sorted(
         (item, output, int(count))
         for item, output, count in re.findall(
             r'"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*(\d+)\s*\)?\s*,', block
         )
-    ]
+    )
+    expected = mekanism_rows(jar)
+    if authored != expected:
+        print(f"{OUT}: MEKANISM_ROWS is stale: {len(authored)} rows shipped, {len(expected)} in the jar")
+        print(f"  shipped: {authored}")
+        print(f"  jar:     {expected}")
+        return 1
+    print(
+        f"{OUT} ships only the jar's {len(expected)} authored dust rows; "
+        "no vanilla smelting row is bundled (read at runtime via recipes_of_type)"
+    )
+    return 0
 
 
 def main() -> int:
@@ -160,7 +182,7 @@ def main() -> int:
     parser.add_argument("--resources", type=Path, default=DEFAULT_RESOURCES)
     parser.add_argument("--jar", type=Path, default=DEFAULT_JAR)
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--rows", action="store_true", help="print the vanilla rows as JSON")
+    parser.add_argument("--rows", action="store_true", help="print the vanilla rows as JSON (oracle only)")
     parser.add_argument(
         "--mekanism-rows", action="store_true", help="print the jar's own dust rows as JSON"
     )
@@ -175,20 +197,13 @@ def main() -> int:
             indent=1,
         ))
         return 0
-    text = OUT.read_text()
-    expected, count = rows(args.resources)
     if args.check:
-        committed = committed_rows(text)
-        if committed != expected:
-            print(
-                f"{OUT} is stale: {len(committed)} rows committed, {len(expected)} "
-                f"from the {count} 26.3 smelting recipes"
-            )
-            return 1
-        print(f"{OUT} is up to date ({len(expected)} rows from {count} recipes)")
-        return 0
-    OUT.write_text(replace(text, render(args.resources)))
-    print(f"updated {OUT} ({len(text)} bytes)")
+        return check(args.jar)
+    print(
+        "gen_smelting.py no longer writes the package: vanilla smelting is "
+        "read from the live registry at runtime (slice 27). Use --rows for "
+        "the sweep oracle and --mekanism-rows/--check for the authored rows."
+    )
     return 0
 
 
