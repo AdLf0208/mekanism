@@ -404,6 +404,27 @@ def main() -> int:
         "mekanism:rotary_condensentrator", 1, "minecraft:glass",
     )
 
+    # --- slice 24: the Metallurgic Infuser --------------------------------
+    # The jar's own pattern and ingredients, all registered here: iron corners,
+    # furnaces top and bottom centre, redstone mid-left and mid-right, osmium
+    # ingot in the centre. IFI / ROR / IFI.
+    check(
+        "metallurgic infuser: 4 iron + 2 furnaces + 2 redstone + osmium",
+        [
+            ("minecraft:iron_ingot", 4),
+            ("minecraft:furnace", 2),
+            ("minecraft:redstone", 2),
+            ("mekanism:ingot_osmium", 1),
+        ],
+        [
+            ("minecraft:iron_ingot", every(100, 102, 106, 108)),
+            ("minecraft:furnace", every(101, 107)),
+            ("minecraft:redstone", every(103, 105)),
+            ("mekanism:ingot_osmium", every(104)),
+        ],
+        "mekanism:metallurgic_infuser", 1, "mekanism:ingot_osmium",
+    )
+
     # --- controls: a wrong ingredient leaves the result empty -------------
     empty_control(
         "smelter with a stick where the glass goes",

@@ -5752,3 +5752,146 @@ wrong-input control spends nothing; then one basic alloy crafts into the next re
 `SELFTEST=infuser` flipping the expected output count must fail. (Exact FE/tick numbers to
 be measured from the jar first, as every slice here has done.)
 
+## Slice 24 — the Metallurgic Infuser and the alloy family (0.2.24, 2026-12-12)
+
+### The scope authority, quoted
+
+Slice 23's *Next slice* above, from `FINDINGS.md` *Next slices* item 7 (with item 3's
+remainder riding on it). The brief re-derived the family from the jar first, and the jar
+corrected the slice-23 guess in two places, recorded here rather than silently: the
+infuser takes an item **plus an infuse chemical**, not two items, and there is **no basic
+alloy item** — the family is infused, reinforced and atomic, chained by the
+`mekanism:alloys/<tier>` tags over `c:alloys/<advanced|elite|ultimate>`.
+
+### What the jar says (numbers with their files)
+
+Read from the pack jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1
+`b78945c40cfe7640408f3fd1e44da385a8c8b805`; evidence
+`../_shared/evidence/mekanism/slice24-jar-infuser.log`):
+
+| value | source | port |
+|---|---|---|
+| 200 ticks per operation | `TileEntityMetallurgicInfuser.BASE_TICKS_REQUIRED` (`javap -constants`) | `METALLURGIC_TICKS = 200` |
+| infusion tank **1,000** units | `MAX_INFUSE = 1000l`, the tank's `BasicChemicalTank` capacity in `getInitialChemicalTanks` | `METALLURGIC_TANK = 1_000` |
+| usage **50 FE/t**, storage **20,000 FE** | `UsageConfig.metallurgicInfuser` (`50l`), `StorageConfig.metallurgicInfuser` (`20_000l, 1`) | `METALLURGIC_USAGE`, `METALLURGIC_CAPACITY`; one operation 10,000 FE |
+| both inputs consumed **at the finish** | every jar row carries `per_tick_usage: false`; `createNewCachedRecipe` then builds `TwoInputCachedRecipe.itemChemicalToItem`, not the constant-usage cache | `process_infusing_tick` spends item + chemical on the 200th tick |
+| alloy rows: copper + **10 redstone** -> infused; infused + **20 diamond** -> reinforced; reinforced + **40 refined obsidian** -> atomic | jar `recipe/metallurgic_infusing/alloy/{infused,reinforced,atomic}.json` | generated rows (`tools/gen_metallurgic.py`) |
+| block `facing` only, no `active`; self-drop loot; shaped `IFI/ROR/IFI` over iron/furnace/redstone/osmium | jar `blockstates/metallurgic_infuser.json`, `loot_table/blocks/metallurgic_infuser.json`, `recipe/metallurgic_infuser.json` | barrel template (`facing` x `open`, the machines' recorded deviation) over the jar's own element model; the recipe in 26.3 shape over this port's osmium ingot |
+
+### The surface gate, before any code
+
+| surface | verdict |
+|---|---|
+| energy buffer (insert-only, declared) | **present** — `machine_battery(20_000)`, the washer's shape; the dynamic upgradeable handler is **not** used |
+| item slots in/out (3-slot furnace container) | **present** — `container()`, input 0 / output 2 |
+| chemical tank (1,000 units, saved `chemical` + `amount`) | **present** — the port's own `mekanism:chemical` capability (`ChemicalTank` at `METALLURGIC_TANK`), the gas machines' shape; upstream's tank predicate (only a chemical with a row for the *current input item*) is not modelled on the handler — the machine itself resets on a wrong pair, so a foreign insert of a useless chemical is stored but never spent (the gas machines' recorded shape) |
+| tick conversion | **present** — a `BlockEntityPart` tick over `process_infusing_tick`; the neighbour pull (`infusing_pull` / `metallurgic_draw`) asks for one operation's chemical only when the machine could work, the crystallizer's recorded deviation (no pipes) |
+| info readout | **present** — `metallurgic_info_text`: buffer, progress, input, `infuse <chemical> <amount>/1000`, output |
+| saved state | **present** — FE/progress in the BE compound, the tank in `chemical`/`amount` (`read_tank`/`write_tank`), slots in the container |
+| upstream's infusion fill slot (converts an infuse-material item into tank units) | **not modelled** — a container convenience, recorded as a deviation like the washer's and crystallizer's fill slots; the tank is filled through `mekanism:chemical` (neighbour pull / harness insert) |
+| upgrades on the infuser | `blocked(process_*_tick upgrade semantics)` — slice 22's shipped verdict, unchanged: `supports_upgrades` still refuses it by name (pinned by `only_the_shared_core_machines_take_upgrades`) |
+| upstream's upgrade GUI slot and 20-tick install delay | `blocked(vanilla-furnace-menu-slot)` — slice 22's shipped verdict, unchanged |
+
+### Red → green
+
+`../_shared/evidence/mekanism/slice24-unit-red.log`: **31 errors** on the untouched tree,
+first `cannot find type InfusingRecipe`. Then the pure rules, the generated table and the
+glue made the crate green: **190 passed** (was 181; +7 `runtime::metallurgic_tests`,
++2 `support::metallurgic_glue_tests`), clippy `-D warnings` clean, fmt clean.
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| the infuser block, its 20,000 FE buffer, 200 ticks, three slots, 1,000-unit tank | **tested** | I0/I2: `0/20000 FE, progress 0/200, input empty x0, infuse empty 0/1000, output empty x0`, then progress 199/200 at 50 FE left after 199 stepped ticks |
+| infused alloy: copper ingot + 10 redstone -> `alloy_infused`, exactly 10,000 FE, both inputs consumed, chemical spent at the finish | **tested** | I1–I3: neighbour tank reads 0 after the pull, machine tank reads `infuse mekanism:redstone 10/1000` mid-operation and empty at the finish, output `mekanism:alloy_infused x1`, FE 0 |
+| reinforced alloy: infused + 20 diamond -> `alloy_reinforced` | **tested** | I3 in the same stepped run, neighbour diamond tank loses exactly 20 |
+| atomic alloy: reinforced + 40 refined obsidian -> `alloy_atomic` | **tested** | I3, neighbour tank loses exactly 40 |
+| the pair is the recipe key (dirt + bio -> podzol, beside dirt + fungi -> mycelium in the table) | **tested** | I3 dirt differential makes podzol for 10 bio; unit `the_alloy_rows` pins both dirt rows and the copper+diamond non-row |
+| wrong input (diamond + redstone) spends no FE and draws no chemical | **tested** | I2/I3 control: FE reads 10,000 after 199 ticks and progress 0/200 at the end, its neighbour tank still reads 10 |
+| the counterfactual can fail | **tested** | `SELFTEST=infuser` leaves the main tank empty → `FAIL: selftest: …` + `EXIT:1` (`e2e-slice24-infuser-selftest.log`) |
+| the infuser block's own crafting recipe (jar pattern over this port's osmium ingot) | **tested** | B1 in the full leg: `metallurgic infuser: 4 iron + 2 furnaces + 2 redstone + osmium -> mekanism:metallurgic_infuser`, osmium consumed (22nd shaped recipe) |
+| the infuser's loot table; the block and three alloys give-able | **tested** | B2 (full leg, the block joins A1/A2/B2's lists) and I0 gives |
+| the other 17 carried metallurgic rows (blackstone, clay, mossy, sand, ...) in a real infuser | **tested (unit)** | table generated from the jar (`tools/gen_metallurgic.py --check`: 20 rows from 37 recipes, 18 skipped with reasons); the tick core is the one the alloy legs run |
+| control circuits, bronze, enriched iron/steel, netherite and refined-obsidian dusts, the Biomes We've Gone compat rows | **not ported** | their outputs/inputs are not registered (`tools/gen_metallurgic.py` prints each skip); registering the circuit tiers is a later slice |
+| upgrades, side configuration, the Configurator, ejector, machine GUI, `active` front | `blocked(process_*_tick upgrade semantics)` / `blocked(vanilla-furnace-menu-slot)` / not ported | gate table above; the barrel template's unused `open` state stands in for upstream's (absent) `active` |
+
+### The ladder (pin `11cd443`; one lease per step, `CARGO_INCREMENTAL=0`, no `--target-dir`)
+
+| Step | Command | Result |
+|---|---|---|
+| tests RED | `cargo test --offline metallurgic_tests` on the untouched tree (forwarded, `BUILD_LOCAL` unset) | **31 errors**, `InfusingRecipe` missing (`slice24-unit-red.log`) |
+| tests | `cargo test --offline` (forwarded; re-run on the post-fmt tree) | **190 passed** (`slice24-unit-final.log`, refreshed into `sdk-test.log` for the package gate) |
+| lints / format | `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded) | exit 0 (`slice24-clippy-final.log`, `slice24-fmt-final.log`) |
+| recipe tables / art / tags | `tools/slice20-checks.sh` (forwarded; gen gains `metallurgic`, carry gains `infuser`) | green: `20 rows from 37 recipes, 18 skipped`, `12 carried files match the jar`, 46 blocks (`slice24-recipe-tables.log`) |
+| package, twice | `cargo horizon-mod build` (forwarded) | **352,454 B**, `cmp` identical twice, sha256 in the changelog (`slice24-build.log`, `slice24-build-second.log`) |
+| registry check / fits | `cargo horizon-mod check` / `fits` (scoped-local `BUILD_LOCAL=1` with `HORIZON_SDK_BASE=…/sdk/11cd443/channel`, per the slice-22/23 precedent) | exit 0 (`slice24-check.log`, `slice24-fits.log`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0 |
+| launcher build | `launcher-game.sh build mekanism --rebuild` (slot step, `BUILD_LOCAL=1`) | `native-11cd443-6f02613483c7`, mekanism 0.2.24 (`slice24-launcher-build.log`) |
+| bounded infuser leg | `tools/e2e-infuser.sh` (slot e2e step, `BUILD_LOCAL=1`) | **PASS + EXIT:0** (`e2e-slice24-infuser.log`; attempt 1 rename-preserved — the harness's own control-line substring missed the infuse segment, the product state in that log is the asserted one) |
+| counterfactual | `SELFTEST=infuser` on the same leg | **FAIL + EXIT:1** on the flipped output (`e2e-slice24-infuser-selftest.log`) |
+| factories / upgrades / cubes / acid legs | their bounded legs + SELFTEST flips (slot e2e step, `BUILD_LOCAL=1`) | all green on the 0.2.24 bytes (`slice24-bounded-legs.log`) |
+| full package leg | `tools/e2e.sh` (slot e2e step, `BUILD_LOCAL=1`) | **PASS + EXIT:0** (`e2e-slice24-package.log`) — B1 crafts twenty-two recipes, A1 gives forty-nine items and twenty-one blocks; attempt 1 rename-preserved (V2 washer timing, the slices 21–23 flake class; the washer is untouched by this slice) |
+
+Scoped-local steps this slice: `check`/`fits`, the launcher build and the e2e legs ran with
+`BUILD_LOCAL=1` (the slice-22/23 precedent); unit/clippy/fmt/tables/package-build forwarded
+with `BUILD_LOCAL` unset.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The jar's numbers, rows and block recipe above are its own;
+the two corrections this slice makes are to this port's own earlier guesses (slice 23's
+*Next slice* described a two-item infuser and a basic alloy item; the jar has neither),
+recorded in the scope note rather than as upstream defects.
+
+### Deviations this slice records
+
+- **No infusion fill slot.** Upstream converts an infuse-material item placed in the
+  infusion slot into tank units; this port draws no such slot (the washer's and
+  crystallizer's fill-slot deviation), so the tank is filled through
+  `mekanism:chemical`: a neighbour pull for the operation about to run, or the harness
+  insert. The tank predicate (only a chemical with a row for the current input item) is
+  likewise not enforced on insert; the machine resets on a wrong pair instead.
+- **The block model is the jar's element model over the barrel template**, whose
+  `facing` x `open` blockstate stands in for upstream's `facing`-only one; `open` is
+  never set. The jar model has no `active` variant to lose.
+- **No upgrades, no tier recipes for the alloys' consumers.** The alloy items register
+  now, but the higher-tier cube/cable/factory recipes that name them still ship without
+  recipes (their other ingredients — the circuit tiers — are not registered), and the
+  infuser itself takes no upgrades per the blocked verdicts above.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+### Changelog (0.2.24) — supersedes 0.2.23
+
+> **0.2.24 — the Metallurgic Infuser and the alloy family.**
+> The infuser joins the machine family: an item plus an infuse chemical over 200 ticks at
+> 50 FE/t (10,000 FE an operation) in a 20,000 FE insert-only buffer, its chemical held in
+> a 1,000-unit tank answered through `mekanism:chemical` and spent when the operation
+> finishes, not per tick. The alloy chain runs copper ingot + 10 redstone -> infused
+> alloy, infused + 20 diamond -> reinforced, reinforced + 40 refined obsidian -> atomic —
+> three new plain items in the jar's art — beside the jar's vanilla conversion rows
+> (gilded blackstone, slime from clay, mossy stone and stone brick, podzol and mycelium
+> from dirt, sand to dirt): 20 rows of the jar's 37 metallurgic_infusing recipes, the
+> other 17 naming outputs this port does not register. The infuser block crafts from the
+> jar's own pattern over this port's osmium ingot. Proven in game under a frozen,
+> tick-stepped game: each tier finishes at tick 200 for exactly 10,000 FE with its
+> chemical drawn from the neighbour tank and spent at the finish and both inputs
+> consumed, a wrong-input control spends nothing and draws nothing, and omitting the
+> chemical flips the output. Package: **561 entries, 352,454 B**, sha256
+> `91aa5ce81e9e759f12632a8dd1838cd88871a46d87afe2d24e59a98240f7c99c`; at pin `11cd443`;
+> 190 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the control-circuit tiers — `FINDINGS.md` *Next slices* item 3's remainder
+(the circuits slice 21–23's recipes stand in for): `mekanism:basic_control_circuit`
+(osmium ingot + 20 redstone in the infuser this slice built) and the advanced/elite/
+ultimate circuits chained through it (infused rows in the jar). They fit the same
+`machines` shape — plain items plus four generated infusing rows, no new capability —
+and they are what the higher-tier cube, cable, factory and upgrade recipes name.
+**In-game assertion:** a charged infuser with an osmium ingot and 20 redstone infuse
+finishes a `basic_control_circuit` in 200 ticks for exactly 10,000 FE with both inputs
+consumed, and one advanced circuit crafts/finishes the next tier up; a wrong-input
+control spends nothing and `SELFTEST=circuits` flipping the output fails.
+

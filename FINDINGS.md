@@ -548,3 +548,40 @@ Where the rewrite differs (recorded deviations):
   per-tick gas over the (shorter) upgraded tick count; upstream's
   randomized-consumption mean multiplier is the standing recorded deviation.
 
+## Slice 24 — the Metallurgic Infuser and the alloy family (0.2.24, 2026-12-12)
+
+Read from the installed jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1
+`b78945c40cfe7640408f3fd1e44da385a8c8b805`) with `javap` and its data files
+(analysis only; evidence `../_shared/evidence/mekanism/slice24-jar-infuser.log`):
+
+- `mekanism/common/tile/machine/TileEntityMetallurgicInfuser.class`:
+  `BASE_TICKS_REQUIRED` **200**, `MAX_INFUSE` **1000** (the infusion tank,
+  `BasicChemicalTank` at 1000 units, predicate `containsRecipeBA` over the
+  input item), slots infusion-fill / input / output / energy, and the recipe
+  cache chosen by `recipe.perTickUsage()`: the jar's rows are all
+  `per_tick_usage: false`, so they run `TwoInputCachedRecipe` — both inputs
+  consumed **at the finish**, not per tick.
+- `UsageConfig.metallurgicInfuser` **50** FE/t and
+  `StorageConfig.metallurgicInfuser` **20,000** FE: one operation is
+  200 x 50 = **10,000 FE**, buffer two operations — the smelter's numbers.
+- The alloy family is three items, not four: `mekanism:alloy_infused`
+  (copper ingot + **10** `mekanism:redstone`), `mekanism:alloy_reinforced`
+  (infused alloy + **20** `mekanism:diamond`), `mekanism:alloy_atomic`
+  (reinforced alloy + **40** `mekanism:refined_obsidian`). There is no basic
+  alloy item: `mekanism:alloys/basic` is the tag holding redstone itself, and
+  `alloys/infused|reinforced|atomic` chain through `c:alloys/advanced|elite|
+  ultimate`. 37 `mekanism:metallurgic_infusing` recipes in all; the 20 this
+  port can run are the three alloys and the vanilla conversions (gilded
+  blackstone 100 gold, clay/dirt/mossy/sand with bio and fungi), the other 17
+  (control circuits, bronze, enriched iron, steel, netherite dust, the
+  Biomes We've Gone compat rows) name outputs or inputs this port does not
+  register (`tools/gen_metallurgic.py` prints each skip).
+- The block: `facing`-only blockstate over its own element model (no `active`
+  state), self-drop loot in the jar, and a shaped recipe `IFI/ROR/IFI` over
+  iron ingots, a furnace, redstone and an osmium ingot — every ingredient this
+  port registers, so the block crafts from the jar's own pattern.
+
+This closes *Next slices* item 7 (the infuser half). Upgrades on it stay
+`blocked(process_*_tick upgrade semantics)` — slice 22's shipped verdict,
+unchanged — as does every machine GUI/side-config surface.
+

@@ -8735,3 +8735,554 @@ mod upgrade_tests {
         assert_eq!(UpgradeKind::from_ordinal(2), None);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Slice 24: the Metallurgic Infuser — an item and infuse chemical into an alloy
+// ---------------------------------------------------------------------------
+
+/// Ticks one Metallurgic Infuser operation takes
+/// (`TileEntityMetallurgicInfuser.BASE_TICKS_REQUIRED`), so one operation costs
+/// 200 x 50 = 10,000 FE.
+pub const METALLURGIC_TICKS: i32 = 200;
+
+/// Energy one Metallurgic Infuser operating tick costs
+/// (`UsageConfig.metallurgicInfuser`, default 50).
+pub const METALLURGIC_USAGE: i32 = 50;
+
+/// The Metallurgic Infuser's buffer (`StorageConfig.metallurgicInfuser`,
+/// default 20,000).
+pub const METALLURGIC_CAPACITY: i32 = 20_000;
+
+/// The infuser's own infusion tank, in units
+/// (`TileEntityMetallurgicInfuser.MAX_INFUSE`).
+pub const METALLURGIC_TANK: u32 = 1_000;
+
+/// The Metallurgic Infuser's one operation: 200 ticks at 50 FE/t.
+pub const METALLURGIC_OPERATION: Operation = Operation {
+    ticks: METALLURGIC_TICKS,
+    usage: METALLURGIC_USAGE,
+};
+
+/// One `mekanism:metallurgic_infusing` recipe as the infuser runs it: the item
+/// and the infuse chemical one operation consumes, and what it makes.
+///
+/// Both inputs are consumed **when the operation finishes** — every row in the
+/// jar carries `per_tick_usage: false`, so upstream runs them through
+/// `TwoInputCachedRecipe.itemChemicalToItem`, not the constant-usage cache the
+/// gas machines use. One operation therefore takes exactly one row's worth of
+/// each, however many ticks it runs.
+///
+/// Not `Recipe`, for the same reason as [`ItemAmount`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InfusingRecipe {
+    /// The item taken from the input slot.
+    pub input: &'static str,
+    /// Items of it one operation consumes.
+    pub input_count: u32,
+    /// The infuse chemical the tank must hold (`mekanism:redstone`, ...).
+    pub chemical: &'static str,
+    /// Units of it one operation consumes.
+    pub chemical_amount: u32,
+    /// The item it makes.
+    pub output: &'static str,
+    /// How many of it one operation makes.
+    pub output_count: u32,
+}
+
+/// The jar's `mekanism:metallurgic_infusing` recipes this port can run,
+/// generated into `src/runtime.rs` by `tools/gen_metallurgic.py`.
+pub mod metallurgic_infusing {
+    use super::{InfusingRecipe, ItemAmount};
+
+    /// How many rows the table holds.
+    pub const ROW_COUNT: usize = TABLE.len();
+
+    /// The recipe for `item` infused with `chemical`, `None` when no row takes
+    /// that pair. The pair is the key: dirt with bio makes podzol and with
+    /// fungi mycelium, and copper with diamond is no row at all.
+    #[must_use]
+    pub fn recipe_for(item: &str, chemical: &str) -> Option<InfusingRecipe> {
+        TABLE
+            .iter()
+            .find(|row| row.0 == item && row.2 == chemical)
+            .map(|row| InfusingRecipe {
+                input: row.0,
+                input_count: row.1,
+                chemical: row.2,
+                chemical_amount: row.3,
+                output: row.4,
+                output_count: row.5,
+            })
+    }
+
+    /// The chemicals any row accepts for `item`, in table order — the order an
+    /// empty tank asks a neighbour for them.
+    pub fn chemicals_for(item: &str) -> impl Iterator<Item = &'static str> {
+        TABLE
+            .iter()
+            .filter(move |row| row.0 == item)
+            .map(|row| row.2)
+    }
+
+    /// A row's result as the pure core's stack.
+    #[must_use]
+    pub fn output_of(recipe: &InfusingRecipe) -> ItemAmount {
+        ItemAmount::new(recipe.output, recipe.output_count)
+    }
+
+    /// `(input item, items consumed, infuse chemical, units consumed, output
+    /// item, output count)`.
+    type Row = (&'static str, u32, &'static str, u32, &'static str, u32);
+
+    // BEGIN GENERATED METALLURGIC INFUSING TABLE (tools/gen_metallurgic.py)
+    // Generated from the jar's `mekanism:metallurgic_infusing` recipes by
+    // `tools/gen_metallurgic.py`; do not edit by hand. Each row is
+    // `(input item, items consumed, infuse chemical, units consumed,
+    // output item, output count)`, the amounts one **operation** takes
+    // and makes (both inputs are consumed when it finishes, not per
+    // tick), and a recipe whose output the port does not register is
+    // left out.
+    // Source recipes: 37. Rows: 20. Skipped: 18.
+    static TABLE: &[Row] = &[
+        (
+            "mekanism:alloy_infused",
+            1,
+            "mekanism:diamond",
+            20,
+            "mekanism:alloy_reinforced",
+            1,
+        ),
+        (
+            "mekanism:alloy_reinforced",
+            1,
+            "mekanism:refined_obsidian",
+            40,
+            "mekanism:alloy_atomic",
+            1,
+        ),
+        (
+            "minecraft:blackstone",
+            1,
+            "mekanism:gold",
+            100,
+            "minecraft:gilded_blackstone",
+            1,
+        ),
+        (
+            "minecraft:clay",
+            1,
+            "mekanism:bio",
+            40,
+            "minecraft:slime_ball",
+            4,
+        ),
+        (
+            "minecraft:clay_ball",
+            1,
+            "mekanism:bio",
+            10,
+            "minecraft:slime_ball",
+            1,
+        ),
+        (
+            "minecraft:cobblestone",
+            1,
+            "mekanism:bio",
+            10,
+            "minecraft:mossy_cobblestone",
+            1,
+        ),
+        (
+            "minecraft:cobblestone_slab",
+            1,
+            "mekanism:bio",
+            10,
+            "minecraft:mossy_cobblestone_slab",
+            1,
+        ),
+        (
+            "minecraft:cobblestone_stairs",
+            1,
+            "mekanism:bio",
+            10,
+            "minecraft:mossy_cobblestone_stairs",
+            1,
+        ),
+        (
+            "minecraft:cobblestone_wall",
+            1,
+            "mekanism:bio",
+            10,
+            "minecraft:mossy_cobblestone_wall",
+            1,
+        ),
+        (
+            "minecraft:copper_ingot",
+            1,
+            "mekanism:redstone",
+            10,
+            "mekanism:alloy_infused",
+            1,
+        ),
+        (
+            "minecraft:crimson_nylium",
+            1,
+            "mekanism:fungi",
+            10,
+            "minecraft:warped_nylium",
+            1,
+        ),
+        (
+            "minecraft:dirt",
+            1,
+            "mekanism:bio",
+            10,
+            "minecraft:podzol",
+            1,
+        ),
+        (
+            "minecraft:dirt",
+            1,
+            "mekanism:fungi",
+            10,
+            "minecraft:mycelium",
+            1,
+        ),
+        (
+            "minecraft:netherrack",
+            1,
+            "mekanism:fungi",
+            10,
+            "minecraft:crimson_nylium",
+            1,
+        ),
+        (
+            "minecraft:red_sand",
+            1,
+            "mekanism:bio",
+            10,
+            "minecraft:dirt",
+            1,
+        ),
+        ("minecraft:sand", 1, "mekanism:bio", 10, "minecraft:dirt", 1),
+        (
+            "minecraft:stone_brick_slab",
+            1,
+            "mekanism:bio",
+            10,
+            "minecraft:mossy_stone_brick_slab",
+            1,
+        ),
+        (
+            "minecraft:stone_brick_stairs",
+            1,
+            "mekanism:bio",
+            10,
+            "minecraft:mossy_stone_brick_stairs",
+            1,
+        ),
+        (
+            "minecraft:stone_brick_wall",
+            1,
+            "mekanism:bio",
+            10,
+            "minecraft:mossy_stone_brick_wall",
+            1,
+        ),
+        (
+            "minecraft:stone_bricks",
+            1,
+            "mekanism:bio",
+            10,
+            "minecraft:mossy_stone_bricks",
+            1,
+        ),
+    ];
+    // END GENERATED METALLURGIC INFUSING TABLE
+}
+
+/// One tick of the Metallurgic Infuser (`TileEntityMetallurgicInfuser` through
+/// `TwoInputCachedRecipe.itemChemicalToItem`, the jar's `per_tick_usage:
+/// false` shape).
+///
+/// `lookup` answers the recipe for an (item, chemical) pair. Each operating
+/// tick costs `operation.usage` energy and adds one progress tick; on
+/// `operation.ticks` the recipe's item count and its chemical amount are
+/// consumed and its result goes into the output. An empty item slot, an empty
+/// tank, a pair with no row and a short tank or stack all **reset** the
+/// progress — upstream's `mismatchedRecipe`/`NOT_ENOUGH_INPUT` — and spend
+/// nothing. No energy and no output room **hold** it.
+pub fn process_infusing_tick(
+    machine: &mut Machine,
+    operation: Operation,
+    tank: &mut Tank,
+    input: &mut ItemAmount,
+    output: &mut ItemAmount,
+    max_stack: u32,
+    lookup: &dyn Fn(&str, &str) -> Option<InfusingRecipe>,
+) -> Outcome {
+    if input.is_empty() {
+        machine.progress = 0;
+        return Outcome::Idle(IdleReason::NoInput);
+    }
+    let Some((chemical, stored)) = tank.held() else {
+        machine.progress = 0;
+        return Outcome::Idle(IdleReason::NoChemicalInput);
+    };
+    let Some(recipe) = lookup(&input.item, chemical).filter(|recipe| recipe.output_count > 0)
+    else {
+        machine.progress = 0;
+        return Outcome::Idle(IdleReason::NoRecipe);
+    };
+    if stored < recipe.chemical_amount || input.count < recipe.input_count.max(1) {
+        machine.progress = 0;
+        return Outcome::Idle(IdleReason::NotEnoughInput);
+    }
+    let result = ItemAmount::new(recipe.output, recipe.output_count);
+    if room_for(output, &result, max_stack) < recipe.output_count {
+        return Outcome::Idle(IdleReason::NoOutputSpace);
+    }
+    if machine.energy < operation.usage {
+        return Outcome::Idle(IdleReason::NoEnergy);
+    }
+    machine.energy -= operation.usage;
+    machine.progress += 1;
+    if machine.progress < operation.ticks {
+        return Outcome::Working;
+    }
+    machine.progress = 0;
+    input.count -= recipe.input_count.max(1);
+    if input.count == 0 {
+        *input = ItemAmount::default();
+    }
+    tank.spend(recipe.chemical_amount);
+    if output.is_empty() {
+        *output = result;
+    } else {
+        output.count += recipe.output_count;
+    }
+    Outcome::Produced
+}
+
+/// The infuse chemical the infuser pulls from a neighbour for the operation it
+/// is about to run: which chemical and how much, or `None` when its own tank
+/// already holds the operation's worth (or a chemical the recipe does not
+/// take — the tank never mixes).
+///
+/// One **operation's** amount is asked for, not one tick's: this machine
+/// consumes its chemical when the operation finishes. The port's recorded
+/// deviation for the gas machines applies here: with no pipes, a machine takes
+/// from the handler beside it what it is about to spend.
+#[must_use]
+pub fn infusing_pull(recipe: &InfusingRecipe, tank: &Tank) -> Option<(&'static str, u32)> {
+    match tank.held() {
+        Some((held, stored)) if held == recipe.chemical => {
+            let want = recipe.chemical_amount.saturating_sub(stored);
+            (want > 0).then_some((recipe.chemical, want))
+        }
+        Some(_) => None,
+        None => Some((recipe.chemical, recipe.chemical_amount)),
+    }
+}
+
+/// Slice 24: the Metallurgic Infuser — an item and an infuse chemical into an
+/// alloy (or a converted block), the chemical spent when the operation
+/// finishes (`per_tick_usage: false` on every jar row).
+#[cfg(test)]
+mod metallurgic_tests {
+    use super::*;
+
+    fn infuse(item: &str, chemical: &str) -> Option<InfusingRecipe> {
+        metallurgic_infusing::recipe_for(item, chemical)
+    }
+
+    #[test]
+    fn the_jar_numbers() {
+        // TileEntityMetallurgicInfuser: BASE_TICKS_REQUIRED 200, MAX_INFUSE
+        // 1000; UsageConfig.metallurgicInfuser 50; StorageConfig 20,000.
+        assert_eq!(METALLURGIC_TICKS, 200);
+        assert_eq!(METALLURGIC_USAGE, 50);
+        assert_eq!(METALLURGIC_CAPACITY, 20_000);
+        assert_eq!(METALLURGIC_TANK, 1_000);
+        assert_eq!(
+            METALLURGIC_OPERATION.ticks * METALLURGIC_OPERATION.usage,
+            10_000
+        );
+    }
+
+    #[test]
+    fn the_alloy_rows() {
+        let infused = infuse("minecraft:copper_ingot", "mekanism:redstone").unwrap();
+        assert_eq!(infused.input_count, 1);
+        assert_eq!(infused.chemical_amount, 10);
+        assert_eq!(infused.output, "mekanism:alloy_infused");
+        assert_eq!(infused.output_count, 1);
+        let reinforced = infuse("mekanism:alloy_infused", "mekanism:diamond").unwrap();
+        assert_eq!(reinforced.chemical_amount, 20);
+        assert_eq!(reinforced.output, "mekanism:alloy_reinforced");
+        let atomic = infuse("mekanism:alloy_reinforced", "mekanism:refined_obsidian").unwrap();
+        assert_eq!(atomic.chemical_amount, 40);
+        assert_eq!(atomic.output, "mekanism:alloy_atomic");
+        // The pair matters, not either side alone: copper with diamond is no row.
+        assert_eq!(infuse("minecraft:copper_ingot", "mekanism:diamond"), None);
+        // One item, two chemicals, two rows.
+        assert_eq!(
+            infuse("minecraft:dirt", "mekanism:bio").unwrap().output,
+            "minecraft:podzol"
+        );
+        assert_eq!(
+            infuse("minecraft:dirt", "mekanism:fungi").unwrap().output,
+            "minecraft:mycelium"
+        );
+        assert_eq!(metallurgic_infusing::ROW_COUNT, 20);
+    }
+
+    #[test]
+    fn a_charged_infuser_finishes_basic_alloy_and_spends_exactly() {
+        // The jar's infused-alloy row: copper ingot + 10 redstone infuse,
+        // 200 ticks at 50 FE/t. Both inputs are consumed when it finishes.
+        let mut machine = Machine {
+            energy: 10_000,
+            progress: 0,
+        };
+        let mut tank = Tank::new("mekanism:redstone", 10);
+        let mut input = ItemAmount::new("minecraft:copper_ingot", 1);
+        let mut output = ItemAmount::default();
+        for _ in 0..199 {
+            assert_eq!(
+                process_infusing_tick(
+                    &mut machine,
+                    METALLURGIC_OPERATION,
+                    &mut tank,
+                    &mut input,
+                    &mut output,
+                    64,
+                    &metallurgic_infusing::recipe_for,
+                ),
+                Outcome::Working
+            );
+        }
+        assert_eq!(machine.energy, 50, "199 ticks x 50 FE spent");
+        assert_eq!(tank.amount, 10, "the chemical is spent at the finish");
+        assert_eq!(
+            process_infusing_tick(
+                &mut machine,
+                METALLURGIC_OPERATION,
+                &mut tank,
+                &mut input,
+                &mut output,
+                64,
+                &metallurgic_infusing::recipe_for,
+            ),
+            Outcome::Produced
+        );
+        assert_eq!(machine.energy, 0);
+        assert!(input.is_empty());
+        assert!(tank.held().is_none());
+        assert_eq!(output, ItemAmount::new("mekanism:alloy_infused", 1));
+    }
+
+    #[test]
+    fn a_wrong_input_spends_nothing_and_resets() {
+        let mut machine = Machine {
+            energy: 10_000,
+            progress: 50,
+        };
+        let mut tank = Tank::new("mekanism:redstone", 10);
+        let mut input = ItemAmount::new("minecraft:diamond", 1);
+        let mut output = ItemAmount::default();
+        let outcome = process_infusing_tick(
+            &mut machine,
+            METALLURGIC_OPERATION,
+            &mut tank,
+            &mut input,
+            &mut output,
+            64,
+            &metallurgic_infusing::recipe_for,
+        );
+        assert_eq!(outcome, Outcome::Idle(IdleReason::NoRecipe));
+        assert_eq!(machine.energy, 10_000);
+        assert_eq!(machine.progress, 0);
+        assert_eq!(tank.amount, 10);
+        assert!(output.is_empty());
+    }
+
+    #[test]
+    fn short_or_missing_chemical_resets_without_spending() {
+        for (tank, reason) in [
+            (
+                Tank::new("mekanism:redstone", 9),
+                IdleReason::NotEnoughInput,
+            ),
+            (Tank::default(), IdleReason::NoChemicalInput),
+        ] {
+            let mut machine = Machine {
+                energy: 10_000,
+                progress: 50,
+            };
+            let mut tank = tank;
+            let mut input = ItemAmount::new("minecraft:copper_ingot", 1);
+            let mut output = ItemAmount::default();
+            assert_eq!(
+                process_infusing_tick(
+                    &mut machine,
+                    METALLURGIC_OPERATION,
+                    &mut tank,
+                    &mut input,
+                    &mut output,
+                    64,
+                    &metallurgic_infusing::recipe_for,
+                ),
+                Outcome::Idle(reason)
+            );
+            assert_eq!(machine.energy, 10_000);
+            assert_eq!(machine.progress, 0);
+        }
+    }
+
+    #[test]
+    fn no_energy_holds_the_progress() {
+        let mut machine = Machine {
+            energy: 49,
+            progress: 37,
+        };
+        let mut tank = Tank::new("mekanism:redstone", 10);
+        let mut input = ItemAmount::new("minecraft:copper_ingot", 1);
+        let mut output = ItemAmount::default();
+        assert_eq!(
+            process_infusing_tick(
+                &mut machine,
+                METALLURGIC_OPERATION,
+                &mut tank,
+                &mut input,
+                &mut output,
+                64,
+                &metallurgic_infusing::recipe_for,
+            ),
+            Outcome::Idle(IdleReason::NoEnergy)
+        );
+        assert_eq!(machine.progress, 37);
+        assert_eq!(tank.amount, 10);
+    }
+
+    #[test]
+    fn the_pull_asks_for_one_operations_worth() {
+        let recipe = infuse("minecraft:copper_ingot", "mekanism:redstone").unwrap();
+        assert_eq!(
+            infusing_pull(&recipe, &Tank::default()),
+            Some(("mekanism:redstone", 10))
+        );
+        assert_eq!(
+            infusing_pull(&recipe, &Tank::new("mekanism:redstone", 4)),
+            Some(("mekanism:redstone", 6))
+        );
+        assert_eq!(
+            infusing_pull(&recipe, &Tank::new("mekanism:redstone", 10)),
+            None
+        );
+        assert_eq!(
+            infusing_pull(&recipe, &Tank::new("mekanism:diamond", 20)),
+            None
+        );
+    }
+}

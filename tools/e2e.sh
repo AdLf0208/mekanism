@@ -236,6 +236,7 @@ PURIFYING_FACTORY=mekanism:basic_purifying_factory
 WASHER=mekanism:chemical_washer
 CRYSTALLIZER=mekanism:chemical_crystallizer
 DISSOLUTION=mekanism:chemical_dissolution_chamber
+METALLURGIC_INFUSER=mekanism:metallurgic_infuser
 CRYSTAL=mekanism:crystal_iron
 BLOCK_LEAD=mekanism:block_lead
 BLOCK_OSMIUM=mekanism:block_osmium
@@ -651,7 +652,7 @@ echo "== A1: every carried block and item is give-able =="
 BLOCKS=("$SMELTER" "$CHAMBER" "$CRUSHER" "$INJECTION" "$PURIFICATION" "$CUBE" "$CABLE" "$TANK" \
     "$SMELTING_FACTORY" "$ENRICHING_FACTORY" "$CRUSHING_FACTORY" "$INJECTING_FACTORY" \
     "$PURIFYING_FACTORY" "$WASHER" "$CRYSTALLIZER" "$DISSOLUTION" \
-    "$BLOCK_LEAD" "$BLOCK_OSMIUM" "$BLOCK_TIN" "$BLOCK_URANIUM")
+    "$BLOCK_LEAD" "$BLOCK_OSMIUM" "$BLOCK_TIN" "$BLOCK_URANIUM" "$METALLURGIC_INFUSER")
 ITEMS=("mekanism:dust_iron" "mekanism:dust_gold" "mekanism:dust_copper" \
     "mekanism:shard_iron" "mekanism:shard_gold" "mekanism:shard_copper" \
     "mekanism:shard_lead" "mekanism:shard_osmium" "mekanism:shard_tin" \
@@ -672,6 +673,7 @@ ITEMS=("mekanism:dust_iron" "mekanism:dust_gold" "mekanism:dust_copper" \
     "mekanism:crystal_lead" "mekanism:crystal_osmium" "mekanism:crystal_tin" \
     "mekanism:crystal_uranium" \
     "mekanism:upgrade_speed" "mekanism:upgrade_energy" \
+    "mekanism:alloy_infused" "mekanism:alloy_reinforced" "mekanism:alloy_atomic" \
     "$DROPPER")
 for id in "${BLOCKS[@]}" "${ITEMS[@]}"; do
     ctl command "clear @s" >/dev/null
@@ -1025,7 +1027,7 @@ fi
 # ---------------------------------------------------------------------------
 # B. Recipes: the five shaped recipes in a real table, and the blocks' loot
 # ---------------------------------------------------------------------------
-echo "== B1: the twenty-one carried shaped recipes in a real crafting table =="
+echo "== B1: the twenty-two carried shaped recipes in a real crafting table =="
 place 10 64 28 minecraft:crafting_table
 ctl command "execute in minecraft:the_end run tp @s 9.5 64 28.5" >/dev/null
 ctl wait 4

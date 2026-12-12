@@ -31,24 +31,25 @@ use crate::runtime::{
     FACTORY_TICKS, FactoryProcess, FluidTank, GasRecipe, INFUSER_CAPACITY, INFUSER_OPERATION,
     INFUSER_TANK, INFUSER_TICKS, INJECTING_FACTORY_CAPACITY, INJECTING_FACTORY_TANK,
     INJECTION_CAPACITY, INJECTION_OPERATION, INJECTION_TANK, INJECTION_TICKS, IdleReason,
-    ItemAmount, Machine, MachineRecipe, OXIDIZER_CAPACITY, OXIDIZER_OPERATION, OXIDIZER_TANK,
-    OXIDIZER_TICKS, Operation, Outcome, PURIFY_CAPACITY, PURIFY_OPERATION, PURIFY_TANK,
-    PURIFY_TICKS, PURIFYING_FACTORY_CAPACITY, PURIFYING_FACTORY_TANK, SEPARATOR_CAPACITY,
-    SEPARATOR_FLUID, SEPARATOR_GAS, SEPARATOR_OPERATION, SEPARATOR_TICKS, SLURRIES,
-    SMELTER_CAPACITY, SMELTER_OPERATION, SMELTER_TICKS, SMELTING_FACTORY_CAPACITY, TANK_CAPACITY,
-    Tank, ULTIMATE_CRUSHING_FACTORY_CAPACITY, ULTIMATE_ENRICHING_FACTORY_CAPACITY,
+    InfusingRecipe, ItemAmount, METALLURGIC_CAPACITY, METALLURGIC_OPERATION, METALLURGIC_TANK,
+    METALLURGIC_TICKS, Machine, MachineRecipe, OXIDIZER_CAPACITY, OXIDIZER_OPERATION,
+    OXIDIZER_TANK, OXIDIZER_TICKS, Operation, Outcome, PURIFY_CAPACITY, PURIFY_OPERATION,
+    PURIFY_TANK, PURIFY_TICKS, PURIFYING_FACTORY_CAPACITY, PURIFYING_FACTORY_TANK,
+    SEPARATOR_CAPACITY, SEPARATOR_FLUID, SEPARATOR_GAS, SEPARATOR_OPERATION, SEPARATOR_TICKS,
+    SLURRIES, SMELTER_CAPACITY, SMELTER_OPERATION, SMELTER_TICKS, SMELTING_FACTORY_CAPACITY,
+    TANK_CAPACITY, Tank, ULTIMATE_CRUSHING_FACTORY_CAPACITY, ULTIMATE_ENRICHING_FACTORY_CAPACITY,
     ULTIMATE_FACTORY_PROCESSES, ULTIMATE_INJECTING_FACTORY_CAPACITY,
     ULTIMATE_INJECTING_FACTORY_TANK, ULTIMATE_PURIFYING_FACTORY_CAPACITY,
     ULTIMATE_PURIFYING_FACTORY_TANK, ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts,
     UpgradeKind, WASHER_CAPACITY, WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER,
     WATER, clamp_energy, condensentrating, crushing, crystallizer_pull, crystallizing,
     dissolve_pull, dissolving, dropper_move, energy_after_extract, energy_after_insert, enriching,
-    extract_chemical, factory_gas_want, gas_pull, infusing, injecting, insert_chemical,
-    operations_per_tick, oxidizing, process_condensentrate_tick, process_crystal_tick,
-    process_dissolve_tick, process_factory_tick, process_gas_factory_tick, process_gas_tick,
-    process_infuse_tick, process_oxidize_tick, process_separate_tick, process_tick,
-    process_wash_tick, purifying, room_for, room_in_tank, separating, smelting, washer_pull,
-    washing,
+    extract_chemical, factory_gas_want, gas_pull, infusing, infusing_pull, injecting,
+    insert_chemical, metallurgic_infusing, operations_per_tick, oxidizing,
+    process_condensentrate_tick, process_crystal_tick, process_dissolve_tick, process_factory_tick,
+    process_gas_factory_tick, process_gas_tick, process_infuse_tick, process_infusing_tick,
+    process_oxidize_tick, process_separate_tick, process_tick, process_wash_tick, purifying,
+    room_for, room_in_tank, separating, smelting, washer_pull, washing,
 };
 
 /// The five blocks of slices 1-3.
@@ -136,6 +137,10 @@ pub(crate) const SEPARATOR: &str = "mekanism:electrolytic_separator";
 /// the acid chain once the separator makes oxygen — water in, water vapour out.
 pub(crate) const CONDENSENTRATOR: &str = "mekanism:rotary_condensentrator";
 
+/// Slice 24's machine: the Metallurgic Infuser — an item plus an infuse
+/// chemical in, an alloy (or a converted block) out.
+pub(crate) const METALLURGIC_INFUSER: &str = "mekanism:metallurgic_infuser";
+
 /// The block entity types, in this mod's namespace (`/mekanism` has no
 /// bearing on them). One type per block, as the retired bundle's
 /// `block_entity` hook named the block it was asked about.
@@ -180,6 +185,7 @@ const OXIDIZER_TYPE: &str = "chemical_oxidizer";
 const INFUSER_TYPE: &str = "chemical_infuser";
 const SEPARATOR_TYPE: &str = "electrolytic_separator";
 const CONDENSENTRATOR_TYPE: &str = "rotary_condensentrator";
+const METALLURGIC_INFUSER_TYPE: &str = "metallurgic_infuser";
 
 /// A machine's menu slots: input, unused (the furnace menu's fuel slot) and
 /// output.
@@ -576,6 +582,33 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
             recipe_for: machine.recipe_for,
         };
         if let Err(error) = registrar.block_entity_part(&kind, part) {
+            context.refuse(&error.to_string());
+        }
+    }
+    // Slice 24: the Metallurgic Infuser. The gas machines' shape — a
+    // three-slot furnace-menu container, an insert-only buffer and a chemical
+    // tank of its own (upstream's `MAX_INFUSE`, 1,000) answered through
+    // `mekanism:chemical` — over a 200-tick, 50 FE/t operation whose rows
+    // spend their chemical when the operation finishes, not per tick. It
+    // takes no upgrades: slice 22's shipped verdict blocks the
+    // `process_*_tick` machines by name, this one included, and its buffer is
+    // the declared insert-only one like the washer's, not the dynamic
+    // upgradeable handler.
+    {
+        let key = registrar.block_key(METALLURGIC_INFUSER);
+        registrar.block_container(&key, container());
+        registrar.block_energy(&key, machine_battery(METALLURGIC_CAPACITY));
+        let kind = registrar
+            .block_entity_type(METALLURGIC_INFUSER_TYPE)
+            .blocks(&[METALLURGIC_INFUSER_TYPE])
+            .build();
+        registrar.block_entity_capability(&CHEMICAL, &kind, |_, at| {
+            Some(Box::new(ChemicalTank {
+                side: at,
+                capacity: METALLURGIC_TANK,
+            }) as Box<dyn ResourceHandler<Chemical>>)
+        });
+        if let Err(error) = registrar.block_entity_part(&kind, MetallurgicPart) {
             context.refuse(&error.to_string());
         }
     }
@@ -1214,6 +1247,7 @@ pub(crate) fn machine_capacity(id: &str) -> Option<i32> {
         INFUSER => Some(INFUSER_CAPACITY),
         SEPARATOR => Some(SEPARATOR_CAPACITY),
         CONDENSENTRATOR => Some(CONDENSENTRATOR_CAPACITY),
+        METALLURGIC_INFUSER => Some(METALLURGIC_CAPACITY),
         CUBE => Some(CUBE_TIERS[0].capacity),
         ADVANCED_CUBE => Some(CUBE_TIERS[1].capacity),
         ELITE_CUBE => Some(CUBE_TIERS[2].capacity),
@@ -1261,6 +1295,7 @@ pub(crate) fn machine_ticks(id: &str) -> Option<i32> {
         INFUSER => Some(INFUSER_TICKS),
         SEPARATOR => Some(SEPARATOR_TICKS),
         CONDENSENTRATOR => Some(CONDENSENTRATOR_TICKS),
+        METALLURGIC_INFUSER => Some(METALLURGIC_TICKS),
         _ => None,
     }
 }
@@ -1293,6 +1328,12 @@ pub(crate) fn is_oxidizer(id: &str) -> bool {
 /// three tanks'.
 pub(crate) fn is_infuser(id: &str) -> bool {
     id == INFUSER
+}
+
+/// Whether the Metallurgic Infuser stands at `id`: its `/mekanism info` line is
+/// its input slot's, its infusion tank's and its output slot's.
+pub(crate) fn is_metallurgic_infuser(id: &str) -> bool {
+    id == METALLURGIC_INFUSER
 }
 
 /// Whether the Electrolytic Separator stands at `id`: its `/mekanism info` line
@@ -1775,6 +1816,32 @@ pub(crate) fn infuser_info_text(
     )
 }
 
+/// The `/mekanism info` report line for the Metallurgic Infuser: its buffer,
+/// progress, input slot, infusion tank and output slot.
+pub(crate) fn metallurgic_info_text(
+    id: &str,
+    capacity: i32,
+    machine: Machine,
+    input: &ItemAmount,
+    tank: &Tank,
+    output: &ItemAmount,
+) -> String {
+    format!(
+        "{id}: {}/{} FE, progress {}/{}, input {} x{}, infuse {} {}/{}, output {} x{}",
+        machine.energy,
+        capacity,
+        machine.progress,
+        METALLURGIC_TICKS,
+        stack_name(input),
+        input.count,
+        tank_name(tank),
+        tank.amount,
+        METALLURGIC_TANK,
+        stack_name(output),
+        output.count
+    )
+}
+
 /// The `/mekanism info` report line for the Electrolytic Separator: its buffer,
 /// its one-tick progress, its water tank and its two gas output tanks.
 pub(crate) fn separator_info_text(
@@ -2147,6 +2214,135 @@ impl BlockEntityPart for GasPart {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
+}
+
+/// The Metallurgic Infuser's behaviour: one operation at a time over an item
+/// in its input slot, an infuse chemical in its own 1,000-unit tank and the
+/// alloy (or converted block) in its output slot, over its own 20,000 FE
+/// buffer.
+///
+/// Upstream fills the tank from its infusion slot, which converts an
+/// infuse-material item into tank units; that slot is a container convenience
+/// this port does not draw (the washer's and crystallizer's recorded
+/// deviation), so the tank is filled through `mekanism:chemical` — a neighbour
+/// pull for the operation it is about to run, or the harness insert. It takes
+/// no upgrades (slice 22's shipped verdict), so its operation is the plain
+/// 200 ticks at 50 FE/t.
+pub(crate) struct MetallurgicPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for MetallurgicPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for MetallurgicPart {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    /// One server tick: top the tank up from a neighbour when this tick could
+    /// work, then run the operation. An idle tick that only held its progress
+    /// (no energy or no output room) and drew nothing answers `Unchanged`; a
+    /// reset is a change and is written back, as the other machines are.
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let resized = event.entity.items.len() != MENU_SLOTS;
+        if resized {
+            event.entity.items.resize(MENU_SLOTS, None);
+        }
+        let mut saved = Tag::Compound(event.entity.nbt.clone());
+        let mut machine = read_machine(&saved, METALLURGIC_CAPACITY);
+        machine.progress = machine.progress.clamp(0, (METALLURGIC_TICKS - 1).max(0));
+        let mut tank = read_tank(&saved);
+        let mut input = slot_stack(&*host, event.entity.items[INPUT_SLOT].as_ref());
+        let mut output = slot_stack(&*host, event.entity.items[OUTPUT_SLOT].as_ref());
+        let limit = stack_limit(&*host, &output);
+        let pulled = metallurgic_draw(&machine, &mut tank, &input, &output, limit, host, event.pos);
+        let outcome = process_infusing_tick(
+            &mut machine,
+            METALLURGIC_OPERATION,
+            &mut tank,
+            &mut input,
+            &mut output,
+            limit,
+            &metallurgic_infusing::recipe_for,
+        );
+        write_state(&mut saved, machine.energy, machine.progress);
+        write_tank(&mut saved, &tank);
+        if let Tag::Compound(nbt) = saved {
+            event.entity.nbt = nbt;
+        }
+        set_slot(&*host, &mut event.entity.items, INPUT_SLOT, &input);
+        set_slot(&*host, &mut event.entity.items, OUTPUT_SLOT, &output);
+        write_menu_data(
+            &mut event.entity.data,
+            machine.energy,
+            machine.progress,
+            METALLURGIC_OPERATION,
+            METALLURGIC_CAPACITY,
+        );
+        let idle = matches!(
+            outcome,
+            Outcome::Idle(IdleReason::NoEnergy | IdleReason::NoOutputSpace)
+        );
+        if idle && !resized && pulled == 0 {
+            *event.reply = BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
+/// Draw the operation's infuse chemical from an adjacent chemical handler
+/// through [`CHEMICAL`], and answer how much the neighbour gave.
+///
+/// It draws only when the machine could actually work — energy for a tick, the
+/// recipe's items in the input slot and room for its result — so a stalled
+/// infuser never siphons a neighbour it cannot use. A tank already holding a
+/// chemical asks for that chemical's row with the input item; an empty tank
+/// asks for each chemical the item takes, in table order (dirt takes bio and
+/// fungi, and the first the neighbour actually gives is the one it runs).
+fn metallurgic_draw(
+    machine: &Machine,
+    tank: &mut Tank,
+    input: &ItemAmount,
+    output: &ItemAmount,
+    limit: u32,
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+) -> u32 {
+    if machine.energy < METALLURGIC_OPERATION.usage || input.is_empty() {
+        return 0;
+    }
+    let workable = |recipe: &InfusingRecipe| {
+        input.count >= recipe.input_count.max(1)
+            && room_for(output, &metallurgic_infusing::output_of(recipe), limit)
+                >= recipe.output_count
+    };
+    if let Some((held, _)) = tank.held() {
+        let Some(recipe) = metallurgic_infusing::recipe_for(&input.item, held) else {
+            return 0;
+        };
+        if !workable(&recipe) {
+            return 0;
+        }
+        let Some((chemical, want)) = infusing_pull(&recipe, tank) else {
+            return 0;
+        };
+        let pulled = pull_chemical(host, pos, chemical, want);
+        let _ = insert_chemical(tank, chemical, pulled, METALLURGIC_TANK);
+        return pulled;
+    }
+    for chemical in metallurgic_infusing::chemicals_for(&input.item) {
+        let Some(recipe) = metallurgic_infusing::recipe_for(&input.item, chemical) else {
+            continue;
+        };
+        if !workable(&recipe) {
+            continue;
+        }
+        let pulled = pull_chemical(host, pos, chemical, recipe.chemical_amount);
+        if pulled > 0 {
+            let _ = insert_chemical(tank, chemical, pulled, METALLURGIC_TANK);
+            return pulled;
+        }
+    }
+    0
 }
 
 /// An item factory's behaviour — the Smelting, Enriching and Crushing
@@ -4630,6 +4826,32 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
             &read_prefixed_tank(&saved, "center"),
         ));
     }
+    if is_metallurgic_infuser(&id) {
+        let input = slot_stack(
+            &*host,
+            entity
+                .item_slot(&*host, INPUT_SLOT as u32)
+                .ok()
+                .flatten()
+                .as_ref(),
+        );
+        let output = slot_stack(
+            &*host,
+            entity
+                .item_slot(&*host, OUTPUT_SLOT as u32)
+                .ok()
+                .flatten()
+                .as_ref(),
+        );
+        return Some(metallurgic_info_text(
+            &id,
+            capacity,
+            read_machine(&saved, capacity),
+            &input,
+            &read_tank(&saved),
+            &output,
+        ));
+    }
     if is_separator(&id) {
         let (left, right) = read_separator_tanks(&saved);
         return Some(separator_info_text(
@@ -6053,6 +6275,7 @@ mod upgrade_glue_tests {
             INFUSER,
             SEPARATOR,
             CONDENSENTRATOR,
+            METALLURGIC_INFUSER,
             CUBE,
             ADVANCED_CUBE,
             CABLE,
@@ -6061,5 +6284,54 @@ mod upgrade_glue_tests {
         ] {
             assert!(!supports_upgrades(id), "{id} takes no upgrades this slice");
         }
+    }
+}
+
+#[cfg(test)]
+mod metallurgic_glue_tests {
+    use super::*;
+
+    /// The infuser declares the jar's numbers: a 20,000 FE insert-only buffer
+    /// (no upgrades — slice 22's shipped verdict), 200 ticks, the three-slot
+    /// furnace container and a 1,000-unit tank.
+    #[test]
+    fn the_metallurgic_infuser_declares_the_jar_s_numbers() {
+        assert_eq!(machine_capacity(METALLURGIC_INFUSER), Some(20_000));
+        assert_eq!(machine_ticks(METALLURGIC_INFUSER), Some(200));
+        assert!(is_metallurgic_infuser(METALLURGIC_INFUSER));
+        assert!(!supports_upgrades(METALLURGIC_INFUSER));
+        let buffer = machine_battery(METALLURGIC_CAPACITY);
+        assert_eq!(
+            (buffer.capacity, buffer.max_insert, buffer.max_extract),
+            (20_000, 20_000, 0),
+            "insert-only, and the declared (not upgrade-dynamic) buffer"
+        );
+        let container = container();
+        assert_eq!(container.slots, 3);
+        assert_eq!(container.inputs, vec![INPUT_SLOT]);
+        assert_eq!(container.outputs, vec![OUTPUT_SLOT]);
+        assert_eq!(container.menu.as_deref(), Some("minecraft:furnace"));
+    }
+
+    /// `/mekanism info` at the infuser reports its buffer, progress, input,
+    /// infusion tank and output on one line.
+    #[test]
+    fn the_metallurgic_infuser_reports_its_tank_on_the_info_line() {
+        assert_eq!(
+            metallurgic_info_text(
+                METALLURGIC_INFUSER,
+                METALLURGIC_CAPACITY,
+                Machine {
+                    energy: 9_950,
+                    progress: 1,
+                },
+                &ItemAmount::new("minecraft:copper_ingot", 1),
+                &Tank::new("mekanism:redstone", 10),
+                &ItemAmount::default(),
+            ),
+            "mekanism:metallurgic_infuser: 9950/20000 FE, progress 1/200, \
+             input minecraft:copper_ingot x1, infuse mekanism:redstone 10/1000, \
+             output empty x0"
+        );
     }
 }
