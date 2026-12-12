@@ -6028,3 +6028,146 @@ alloy, an advanced circuit and osmium (ingredients consumed, result counted), cr
 advanced control circuit the shaped way (alloy + basic circuit), and a wrong-grid control
 (alloy for circuit) leaves the result empty.
 
+## Slice 26 — the tier crafting recipes (0.2.26, 2026-12-12)
+
+### The scope authority, quoted
+
+Slice 25's *Next slice* above: slice 23's coverage row
+`blocked(alloy/circuit tiers not registered)` is unblocked on both sides — the alloy tiers
+(slice 24) and the circuit tiers (slice 25) are registered — so the advanced/elite/ultimate
+factory recipes for the five factory kinds this port ships and the three shaped circuit
+recipes deferred in slice 25 can ship as the jar writes them. Plain content, no new
+capability.
+
+### What the jar says (grids with their files)
+
+Read from the pack jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1
+`b78945c40cfe7640408f3fd1e44da385a8c8b805`; evidence
+`../_shared/evidence/mekanism/slice26-jar-tiercrafting.log`). 30 jar rows scanned: the 27
+`recipe/factory/<tier>/<kind>.json` rows (9 kinds x 3 tiers, type
+`mekanism:mek_data`, pattern `ACA/IPI/ACA`) and the 3 shaped
+`recipe/control_circuit/{advanced,elite,ultimate}.json` rows (type
+`minecraft:crafting_shaped`, pattern `ACA`).
+
+| tier | A (corners) | C (top/bottom centre) | I (mid-left/right) | P (centre) |
+|---|---|---|---|---|
+| advanced factory | `mekanism:alloys/infused` | `c:circuits/advanced` | `c:ingots/osmium` | `basic_<kind>_factory` |
+| elite factory | `mekanism:alloys/reinforced` | `c:circuits/elite` | `c:ingots/gold` | `advanced_<kind>_factory` |
+| ultimate factory | `mekanism:alloys/atomic` | `c:circuits/ultimate` | `c:gems/diamond` | `elite_<kind>_factory` |
+| shaped circuit | the tier alloy (ends) | previous circuit (centre) | — | — |
+
+### The ingredient-registration census, before any file
+
+`tools/gen_tierrecipes.py` resolves every tag through the jar's own tag chain to the one
+member this game has and requires the result and every resolved ingredient to be
+registered (a `data/mekanism/horizon/{block,item}/<id>.json` declaration, or a vanilla id).
+Verdict: **18 carried, 12 blocked**, each blocked row printed with its reason
+(`slice26-tierrecipes-gen.log`):
+
+- carried — the 15 tier factory recipes for smelting, enriching, crushing, injecting and
+  purifying (alloys since slice 24, circuits since slice 25, osmium ingot and the
+  previous-tier factories all registered) and the 3 shaped circuit recipes;
+- blocked — combining, compressing, infusing and sawing at all three tiers: their factory
+  blocks are not registered, so both the result and the previous-tier ingredient name an
+  absent id (`result mekanism:advanced_combining_factory is not registered in this port;
+  P: ingredient mekanism:basic_combining_factory is not registered in this port`, and
+  likewise for the other eleven).
+
+### Red → green
+
+`../_shared/evidence/mekanism/slice26-tierrecipes-red.log`: **exit 1** on the untouched tree
+(18 tier-recipe files missing). Then the generator wrote the 18 files and `--check` went
+green. No Rust changed: the unit count stays **192 passed**.
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| 15 tier factory recipes (5 kinds x advanced/elite/ultimate), jar grids `ACA/IPI/ACA` | **tested** | T1/B1 in a real table: e.g. `advanced smelting factory: 4 mekanism:alloy_infused + 2 mekanism:advanced_control_circuit + 2 mekanism:ingot_osmium + a mekanism:basic_smelting_factory -> {"count": 1, "item": "mekanism:advanced_smelting_factory"}` with the previous factory consumed (`e2e-slice26-tiercrafting.log`, `e2e-slice26-package.log`) |
+| 3 shaped circuit recipes (`ACA`, alloy + previous circuit) | **tested** | `advanced control circuit (shaped): 2 mekanism:alloy_infused + mekanism:basic_control_circuit -> {"count": 1, "item": "mekanism:advanced_control_circuit"}`; elite and ultimate likewise |
+| circuits, infuser and factories legs on the 0.2.26 bytes | **tested** | bounded legs `e2e-slice26-circuits.log`, `e2e-slice26-infuser.log`, `e2e-slice26-factories.log`, all PASS + EXIT:0 |
+| wrong-grid control (alloy where the circuit goes, `AAA`) | **tested** | `advanced control circuit with alloy where the basic circuit goes -> null` in both T1 and the full leg's B1 |
+| the counterfactual can fail | **tested** | `SELFTEST=tiercrafting` (a stick where the basic smelting factory goes) → `FAIL: advanced smelting factory: … expected 1 mekanism:advanced_smelting_factory, got None` + `EXIT:1` (`e2e-slice26-tiercrafting-selftest.log`) |
+| slice 23's row `blocked(alloy/circuit tiers not registered)` | **closed** | the 15 recipes above are that row's family, crafted in game |
+| combining/compressing/infusing/sawing factory tier rows (12) | **not ported** | `blocked(result and previous-tier factory not registered)` — census above, reasons printed by the generator |
+| upgrades on the infuser and other process machines; upgrade GUI install | `blocked(process_*_tick upgrade semantics)` / `blocked(vanilla-furnace-menu-slot)` | the shipped slice-22/24/25 verdicts stand, unchanged |
+
+### The ladder (pin `11cd443`; one lease per step, `CARGO_INCREMENTAL=0`, no `--target-dir`)
+
+| Step | Command | Result |
+|---|---|---|
+| census RED | `tools/gen_tierrecipes.py --check` on the untouched tree | **exit 1**, 18 files missing (`slice26-tierrecipes-red.log`) |
+| tests | `cargo test --offline` (forwarded, `BUILD_LOCAL` unset) | **192 passed** (`slice26-unit.log`, refreshed into `sdk-test.log`) |
+| lints / format | `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded) | exit 0 (`slice26-clippy.log`, `slice26-fmt.log`) |
+| recipe tables / census | `tools/slice20-checks.sh` (scoped-local `BUILD_LOCAL=1` with `HORIZON_RES` at the prepared 26.3 root) | green: `18 tier-recipe files match the jar (18 carried of 30 jar rows, 12 blocked)`, recipe types ok (`slice26-recipe-tables.log`) |
+| package, twice | `cargo horizon-mod build` (forwarded) | **364,727 B**, `cmp` identical twice, sha256 in the changelog (`slice26-build.log`, `slice26-build-second.log`) |
+| registry check / fits | `cargo horizon-mod check` / `fits` (scoped-local `BUILD_LOCAL=1` with `HORIZON_SDK_BASE=…/sdk/11cd443/channel`, per the slice-22–25 precedent) | exit 0 (`slice26-check.log`, `slice26-fits-pin.log` made for, `slice26-fits-other.log` fits at `0b14f8a`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0 (`slice26-verify-package.log`) |
+| launcher build | `launcher-game.sh build mekanism --rebuild` (slot step, `BUILD_LOCAL=1`) | `native-11cd443-895cdc74d785`, mekanism 0.2.26 (`slice26-launcher-build.log`) |
+| bounded tiercrafting leg | `tools/e2e-tiercrafting.sh` (slot e2e step, `BUILD_LOCAL=1`) | **PASS + EXIT:0** (`e2e-slice26-tiercrafting.log`) — attempt 1 rename-preserved (`e2e-slice26-tiercrafting-attempt1-nogameenv.log`: the runner omitted the launcher env block, so the leg never launched; harness defect, product untouched) |
+| counterfactual | `SELFTEST=tiercrafting` on the same leg | **FAIL + EXIT:1** on the flipped centre slot (`e2e-slice26-tiercrafting-selftest.log`) |
+| circuits / infuser / factories legs | `tools/e2e-circuits.sh`, `tools/e2e-infuser.sh`, `tools/e2e-factories.sh` (slot e2e steps, `BUILD_LOCAL=1`) | all **PASS + EXIT:0** on the 0.2.26 bytes (`e2e-slice26-circuits.log`, `e2e-slice26-infuser.log`, `e2e-slice26-factories.log`) |
+| full package leg | `tools/e2e.sh` (slot e2e step, `BUILD_LOCAL=1`) | **PASS + EXIT:0** (`e2e-slice26-package.log`) — B1 now crafts forty shaped recipes |
+| full counterfactual | `SELFTEST=1` on the full leg | **FAIL + EXIT:1** (`e2e-slice26-package-selftest.log`) |
+
+Scoped-local steps this slice: the recipe tables, `check`/`fits`, the launcher build and the
+e2e legs ran with `BUILD_LOCAL=1` (the slice-22–25 precedent; the tables for the prepared
+26.3 root the forwarded box lacks); unit/clippy/fmt/package-build forwarded with
+`BUILD_LOCAL` unset.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The jar's grids, tags and counts above are its own.
+
+### Deviations this slice records
+
+- **`mek_data` becomes `minecraft:crafting_shaped`, and a tag becomes its one registered
+  member.** The jar types the factory rows `mekanism:mek_data` (the shaped recipe carrying
+  data components, which a factory upgrade does not use); the port writes the 26.3 shaped
+  shape with bare ids, the basic factories' and upgrade recipes' established form. Each
+  jar tag resolves to exactly one item this game has (`alloys/infused` ->
+  `alloy_infused`, `c:circuits/advanced` -> `advanced_control_circuit`,
+  `c:ingots/osmium` -> `ingot_osmium`, `c:ingots/gold` -> `minecraft:gold_ingot`,
+  `c:gems/diamond` -> `minecraft:diamond`).
+- **Both circuit paths now ship.** Slice 25 carried the infuser's infused circuit rows;
+  this slice adds the jar's shaped table paths beside them, as upstream has both.
+- **The basic factory recipes are untouched.** Their slice-7 stand-in ingredients
+  (gold/redstone/iron for the jar's basic alloy/circuit/iron tags) stay as they are; this
+  slice carries only the advanced/elite/ultimate tiers named in the brief.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+### Changelog (0.2.26) — supersedes 0.2.25
+
+> **0.2.26 — the tier crafting recipes.**
+> The fifteen advanced/elite/ultimate factory recipes for the five factory kinds this port
+> ships (smelting, enriching, crushing, injecting, purifying), each `ACA/IPI/ACA` over the
+> tier alloy, the tier circuit, the tier ingot or gem and the previous tier's factory, and
+> the three shaped control-circuit recipes (`ACA` over the tier alloy and the previous
+> circuit), carried from the jar by `tools/gen_tierrecipes.py` with an
+> ingredient-registration census: 18 of the jar's 30 tier rows carried, the 12
+> combining/compressing/infusing/sawing rows blocked with their reasons printed (those
+> factory blocks are not registered). Slice 23's `blocked(alloy/circuit tiers not
+> registered)` row is closed. Proven in game: all eighteen recipes craft in a real table
+> with their declared result and ingredients consumed (advanced smelting factory from a
+> basic smelting factory + infused alloy + advanced circuit + osmium; advanced control
+> circuit the shaped way), a wrong-grid control leaves the result empty, and
+> `SELFTEST=tiercrafting` fails as required. Package: **596 entries, 364,727 B**, sha256
+> `53b234463b0f8cd19d46ca691dfad49db1095267ab40fcfce7f6e55ea9ecf317`; at pin `11cd443`;
+> 192 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the universal-cable tier recipes — slice 21's higher-cable row, blocked then on
+the alloy tiers (now registered). The jar's `recipe/transmitter/universal_cable/<tier>.json`
+rows are `PPP/PAP/PPP` over eight of the previous tier's cable around the tier alloy
+(infused/reinforced/atomic), result count **8**, for advanced, elite and ultimate — every
+ingredient registered here, the factories' shape. The energy-cube tier rows in the sibling
+jar folder (`recipe/energy_cube/<tier>.json`, `AEA/IPI/AEA`) census-block on
+`mekanism:energy_tablet`, which this port does not register (FINDINGS item 9), and stay
+blocked with their reason printed. Plain content, no new capability. **In-game assertion:**
+craft eight advanced universal cables in a real table from eight basic universal cables +
+one infused alloy (result counted x8, ingredients consumed), and a wrong-grid control
+(alloy where a cable goes) leaves the result empty; `SELFTEST=cable-tiers` flipping the
+centre slot must fail.
+

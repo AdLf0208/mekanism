@@ -3,7 +3,7 @@
 set -euo pipefail
 PORT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$PORT"
-for gen in smelting enriching crushing injecting purifying washing crystallizing dissolving oxidizing infusing separating condensentrating metallurgic; do
+for gen in smelting enriching crushing injecting purifying washing crystallizing dissolving oxidizing infusing separating condensentrating metallurgic tierrecipes; do
     echo "--- gen_$gen ---"
     python3 "tools/gen_${gen}.py" --check
 done
