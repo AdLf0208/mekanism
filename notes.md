@@ -5895,3 +5895,136 @@ finishes a `basic_control_circuit` in 200 ticks for exactly 10,000 FE with both 
 consumed, and one advanced circuit crafts/finishes the next tier up; a wrong-input
 control spends nothing and `SELFTEST=circuits` flipping the output fails.
 
+## Slice 25 — the control-circuit tiers (0.2.25, 2026-12-12)
+
+### The scope authority, quoted
+
+Slice 24's *Next slice* above, from `FINDINGS.md` *Next slices* item 3's remainder (the
+circuits slice 21–23's recipes stand in for). The jar-first reading corrected nothing this
+time: the four rows are exactly as the brief stated, and the shaped crafting paths beside
+them were left out of scope and are recorded under coverage instead.
+
+### What the jar says (numbers with their files)
+
+Read from the pack jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1
+`b78945c40cfe7640408f3fd1e44da385a8c8b805`; evidence
+`../_shared/evidence/mekanism/slice25-jar-circuits.log`):
+
+| value | source | port |
+|---|---|---|
+| osmium ingot + **20 redstone** -> `basic_control_circuit` | jar `recipe/control_circuit/basic.json` (`c:ingots/osmium` x1, `mekanism:redstone` 20, `per_tick_usage: false`) | generated row (`tools/gen_metallurgic.py`: `c:ingots/osmium` expands to this port's `mekanism:ingot_osmium`) |
+| basic circuit + **60 redstone** -> `advanced_control_circuit` | jar `recipe/control_circuit/infused_advanced.json` (`c:circuits/basic` x1, redstone 60) | generated row (`c:circuits/basic` expands to `mekanism:basic_control_circuit`) |
+| advanced circuit + **120 diamond** -> `elite_control_circuit` | jar `recipe/control_circuit/infused_elite.json` (`c:circuits/advanced` x1, diamond 120) | generated row |
+| elite circuit + **240 refined obsidian** -> `ultimate_control_circuit` | jar `recipe/control_circuit/infused_ultimate.json` (`c:circuits/elite` x1, refined obsidian 240) | generated row |
+| the four items' art and names | jar `assets/mekanism/{models/item,textures/item}/<tier>_control_circuit.*`, lang `item.mekanism.<tier>_control_circuit` | carried by `tools/carry_circuits.py` (8 files); plain items on the `minecraft:gunpowder` template, the alloys' shape |
+| `c:circuits/<tier>` tags (one circuit each) and `c:circuits` (the four tier tags) | jar `data/c/tags/item/circuits*.json` | declared in `data/c/tags/item/circuits/` with each tier's own item |
+| operation 200 ticks at 50 FE/t = 10,000 FE, both inputs spent at the finish | slice 24's infuser numbers (`TileEntityMetallurgicInfuser`, every jar row `per_tick_usage: false`) | unchanged — the new rows run on the same Part and tick |
+
+The infusing table goes from 20 rows of the jar's 37 metallurgic_infusing recipes to **24**;
+the 14 skipped are carried forward with their printed reasons: the seven Biomes We've Gone
+compat rows (their inputs/outputs are not registered), bronze dust and ingot, enriched iron
+(from the ingot and from the dust), netherite dust, refined-obsidian dust (no 26.3 member of
+`c:dusts/obsidian`), and steel dust (its input `mekanism:enriched_iron` is not registered).
+
+### The surface gate, before any code
+
+| surface | verdict |
+|---|---|
+| four plain circuit items (declaration, model, texture, lang, tab, `c:circuits` tags) | **present** — the alloy items' shape, no code |
+| infusing rows on the existing infuser Part (item + chemical, spent at the finish) | **present** — the jar's rows are `per_tick_usage: false` like the alloys'; the generator gains the `c:circuits/<tier>` expansions and the four outputs |
+| energy, tank, slots, info, saved state | **present** — slice 24's infuser, unchanged |
+| upgrades on the infuser | `blocked(process_*_tick upgrade semantics)` — slice 22's shipped verdict, unchanged |
+| upgrade GUI install | `blocked(vanilla-furnace-menu-slot)` — slice 22's shipped verdict, unchanged |
+
+### Red → green
+
+`../_shared/evidence/mekanism/slice25-unit-red.log`: **3 failed, 6 passed** on the untouched
+rows (`the_circuit_rows` unwraps `None`, `the_alloy_rows` counts 20 against the new 24, and
+`a_charged_infuser_finishes_a_basic_circuit` gets `Idle(NoRecipe)`). Then the generator
+changes and the item registration made the crate green: **192 passed** (was 190; +2
+`runtime::metallurgic_tests`), clippy `-D warnings` clean, fmt clean.
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| the four circuit items give-able; the infuser reports its jar numbers | **tested** | I0: infuser + four circuits give, info reads `0/20000 FE, progress 0/200, input empty x0, infuse empty 0/1000, output empty x0` |
+| basic circuit: osmium ingot + 20 redstone, 200 ticks, exactly 10,000 FE, both inputs consumed, chemical spent at the finish | **tested** | I2/I3: at 199 ticks `50/20000 FE, progress 199/200, infuse mekanism:redstone 20/1000` with the neighbour tank at 0; at 200 `output mekanism:basic_control_circuit x1`, FE 0, tank empty |
+| advanced circuit: basic + 60 redstone | **tested** | I3: `output mekanism:advanced_control_circuit x1`, neighbour redstone tank loses exactly 60 |
+| elite circuit: advanced + 120 diamond | **tested** | I3: `output mekanism:elite_control_circuit x1`, neighbour diamond tank loses exactly 120 |
+| ultimate circuit: elite + 240 refined obsidian | **tested** | I3: `output mekanism:ultimate_control_circuit x1`, neighbour tank loses exactly 240 |
+| wrong pair (osmium + diamond) spends no FE and draws no chemical | **tested** | I2/I3 control: FE still 10,000, progress 0/200, neighbour diamond tank still 120; unit `the_circuit_rows` pins both non-rows |
+| the other 20 carried metallurgic rows still run (alloys included) | **tested** | infuser leg on the 0.2.25 bytes (`e2e-slice25-infuser.log`, PASS) and the unit table tests |
+| the counterfactual can fail | **tested** | `SELFTEST=circuits` leaves the main neighbour tank empty → `FAIL: selftest: … made 0 basic control circuits …` + `EXIT:1` (`e2e-slice25-circuits-selftest.log`) |
+| the four circuits in the full package leg (give-able, in the tab) | **tested** | A1: 53 items give-able; the creative tab carries the four (`data/mekanism/horizon/creative_tab/main.json`) |
+| the shaped crafting paths to advanced/elite/ultimate (`ACA` over the alloy and the previous circuit) | **not ported** | jar `recipe/control_circuit/{advanced,elite,ultimate}.json`; this slice's scope is the four infusing rows, so no shaped circuit recipe ships and none is faked with stand-ins |
+| bronze, enriched iron/steel, netherite and refined-obsidian dusts, the Biomes We've Gone compat rows | **not ported** | their outputs/inputs are not registered (`tools/gen_metallurgic.py` prints each skip, 14 now) |
+| upgrades, side configuration, the Configurator, ejector, machine GUI | `blocked(process_*_tick upgrade semantics)` / `blocked(vanilla-furnace-menu-slot)` / not ported | gate table above — the shipped verdicts stand |
+
+### The ladder (pin `11cd443`; one lease per step, `CARGO_INCREMENTAL=0`, no `--target-dir`)
+
+| Step | Command | Result |
+|---|---|---|
+| tests RED | `cargo test --offline metallurgic_tests` on the untouched rows (forwarded, `BUILD_LOCAL` unset) | **3 failed** (`slice25-unit-red.log`: rows `None`, count 20≠24, `NoRecipe`) |
+| tests | `cargo test --offline` (forwarded; re-run on the post-fmt tree) | **192 passed** (`slice25-unit-final.log`, refreshed into `sdk-test.log`) |
+| lints / format | `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded) | exit 0 (`slice25-clippy.log`, `slice25-fmt-final.log`; the first fmt run failed on the new test and the fresh generated rows, wrapped by the local rustfmt, then clean) |
+| recipe tables / art / tags | `tools/slice20-checks.sh` (scoped-local `BUILD_LOCAL=1` with `HORIZON_RES` at the prepared 26.3 root) | green: `24 rows from 37 recipes, 14 skipped`, `8 carried files match the jar`, 46 blocks (`slice25-recipe-tables.log`). The forwarded attempt failed first (exit 1: the remote slot has no prepared 26.3 root, so `gen_smelting` saw 0 recipes) — an environment miss, recorded rather than retried |
+| package, twice | `cargo horizon-mod build` (forwarded) | **357,903 B**, `cmp` identical twice, sha256 in the changelog (`slice25-build.log`, `slice25-build-second.log`) |
+| registry check / fits | `cargo horizon-mod check` / `fits` (scoped-local `BUILD_LOCAL=1` with `HORIZON_SDK_BASE=…/sdk/11cd443/channel`, per the slice-22/23/24 precedent) | exit 0 (`slice25-check.log`, `slice25-fits-pin.log` made for, `slice25-fits-other.log` fits at `0b14f8a`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0 (`slice25-verify-package.log`) |
+| launcher build | `launcher-game.sh build mekanism --rebuild` (slot step, `BUILD_LOCAL=1`) | `native-11cd443-132509dc2b6c`, mekanism 0.2.25 (`slice25-launcher-build.log`) |
+| bounded circuits leg | `tools/e2e-circuits.sh` (slot e2e step, `BUILD_LOCAL=1`) | **PASS + EXIT:0** (`e2e-slice25-circuits.log`) |
+| counterfactual | `SELFTEST=circuits` on the same leg | **FAIL + EXIT:1** on the flipped output (`e2e-slice25-circuits-selftest.log`) |
+| infuser / factories legs | `tools/e2e-infuser.sh`, `tools/e2e-factories.sh` (slot e2e steps, `BUILD_LOCAL=1`) | both **PASS + EXIT:0** on the 0.2.25 bytes (`e2e-slice25-infuser.log`, `e2e-slice25-factories.log`) |
+| full package leg | `tools/e2e.sh` (slot e2e step, `BUILD_LOCAL=1`) | **PASS + EXIT:0** (`e2e-slice25-package.log`) — A1 gives fifty-three items; attempt 1 rename-preserved (`e2e-slice25-package-attempt1-v2washer.log`, the slices 21–24 V2 washer timing flake; the washer is untouched by this slice) |
+
+Scoped-local steps this slice: the recipe tables, `check`/`fits`, the launcher build and the
+e2e legs ran with `BUILD_LOCAL=1` (the slice-22/23/24 precedent, the tables for the reason
+in their row); unit/clippy/fmt/package-build forwarded with `BUILD_LOCAL` unset.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The jar's four rows, amounts and circuit tags above are its own.
+
+### Deviations this slice records
+
+- **No shaped circuit recipes.** The jar also crafts advanced, elite and ultimate circuits
+  in a table (`ACA`, alloy + previous circuit); those three recipes are not carried, so the
+  infuser's infused rows are the one way up the circuit chain here. Recorded under coverage,
+  not faked with stand-ins.
+- **The circuits are plain items** (the `minecraft:gunpowder` template, stack 64), the same
+  deviation every item in this port records; the `c:circuits` tags are declared, so other
+  mods can ask for a tier by tag.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+### Changelog (0.2.25) — supersedes 0.2.24
+
+> **0.2.25 — the control-circuit tiers.**
+> The infuser's table gains the jar's four circuit rows: osmium ingot + 20 redstone makes a
+> basic control circuit, a basic circuit + 60 redstone makes advanced, advanced + 120
+> diamond makes elite and elite + 240 refined obsidian makes ultimate — the infusing table
+> now holds 24 rows, and the 14 skipped recipes name outputs or inputs this port does not
+> register (the generator prints each skip). Four new plain items in the jar's art, with their lang,
+> tab entries and the four `c:circuits` tags. Proven in game under a frozen, tick-stepped
+> game: each tier finishes at tick 200 for exactly 10,000 FE with its chemical drawn from
+> the neighbour tank and spent at the finish and both inputs consumed, and a wrong-pair
+> control (osmium with diamond) spends nothing and draws nothing. Package: **578 entries,
+> 357,903 B**, sha256
+> `ae0bc8ecdc68c1c93955acc03540df769553a2cdc0ac150f25f0ae6761e8c1c7`; at pin `11cd443`;
+> 192 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the tier crafting recipes the alloys and circuits were the missing ingredients
+for — slice 23's coverage row `blocked(alloy/circuit tiers not registered)` (the advanced/
+elite/ultimate factories) and slice 21's higher cube and cable recipes name exactly those
+tags. With both registered, the factory tier recipes (`ACA/IPI/ACA` over the alloy, the
+circuit, the tier ingot or gem and the previous tier's factory) and the three shaped
+circuit recipes (`ACA` over the alloy and the previous circuit) can ship as they are
+written. They fit the same plain-content shape — no new capability. **In-game assertion:**
+craft an advanced smelting factory in a real table from a basic smelting factory, infused
+alloy, an advanced circuit and osmium (ingredients consumed, result counted), craft an
+advanced control circuit the shaped way (alloy + basic circuit), and a wrong-grid control
+(alloy for circuit) leaves the result empty.
+

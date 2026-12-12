@@ -8842,8 +8842,16 @@ pub mod metallurgic_infusing {
     // and makes (both inputs are consumed when it finishes, not per
     // tick), and a recipe whose output the port does not register is
     // left out.
-    // Source recipes: 37. Rows: 20. Skipped: 18.
+    // Source recipes: 37. Rows: 24. Skipped: 14.
     static TABLE: &[Row] = &[
+        (
+            "mekanism:advanced_control_circuit",
+            1,
+            "mekanism:diamond",
+            120,
+            "mekanism:elite_control_circuit",
+            1,
+        ),
         (
             "mekanism:alloy_infused",
             1,
@@ -8858,6 +8866,30 @@ pub mod metallurgic_infusing {
             "mekanism:refined_obsidian",
             40,
             "mekanism:alloy_atomic",
+            1,
+        ),
+        (
+            "mekanism:basic_control_circuit",
+            1,
+            "mekanism:redstone",
+            60,
+            "mekanism:advanced_control_circuit",
+            1,
+        ),
+        (
+            "mekanism:elite_control_circuit",
+            1,
+            "mekanism:refined_obsidian",
+            240,
+            "mekanism:ultimate_control_circuit",
+            1,
+        ),
+        (
+            "mekanism:ingot_osmium",
+            1,
+            "mekanism:redstone",
+            20,
+            "mekanism:basic_control_circuit",
             1,
         ),
         (
@@ -9134,7 +9166,81 @@ mod metallurgic_tests {
             infuse("minecraft:dirt", "mekanism:fungi").unwrap().output,
             "minecraft:mycelium"
         );
-        assert_eq!(metallurgic_infusing::ROW_COUNT, 20);
+        assert_eq!(metallurgic_infusing::ROW_COUNT, 24);
+    }
+
+    #[test]
+    fn the_circuit_rows() {
+        // Jar `recipe/control_circuit/{basic,infused_*}.json`: osmium + 20
+        // redstone -> basic; basic + 60 redstone -> advanced; advanced + 120
+        // diamond -> elite; elite + 240 refined obsidian -> ultimate.
+        let basic = infuse("mekanism:ingot_osmium", "mekanism:redstone").unwrap();
+        assert_eq!(basic.input_count, 1);
+        assert_eq!(basic.chemical_amount, 20);
+        assert_eq!(basic.output, "mekanism:basic_control_circuit");
+        assert_eq!(basic.output_count, 1);
+        let advanced = infuse("mekanism:basic_control_circuit", "mekanism:redstone").unwrap();
+        assert_eq!(advanced.chemical_amount, 60);
+        assert_eq!(advanced.output, "mekanism:advanced_control_circuit");
+        let elite = infuse("mekanism:advanced_control_circuit", "mekanism:diamond").unwrap();
+        assert_eq!(elite.chemical_amount, 120);
+        assert_eq!(elite.output, "mekanism:elite_control_circuit");
+        let ultimate = infuse(
+            "mekanism:elite_control_circuit",
+            "mekanism:refined_obsidian",
+        )
+        .unwrap();
+        assert_eq!(ultimate.chemical_amount, 240);
+        assert_eq!(ultimate.output, "mekanism:ultimate_control_circuit");
+        // The pair is the key: osmium with diamond, a basic circuit with diamond.
+        assert_eq!(infuse("mekanism:ingot_osmium", "mekanism:diamond"), None);
+        assert_eq!(
+            infuse("mekanism:basic_control_circuit", "mekanism:diamond"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_charged_infuser_finishes_a_basic_circuit() {
+        let mut machine = Machine {
+            energy: 10_000,
+            progress: 0,
+        };
+        let mut tank = Tank::new("mekanism:redstone", 20);
+        let mut input = ItemAmount::new("mekanism:ingot_osmium", 1);
+        let mut output = ItemAmount::default();
+        for _ in 0..199 {
+            assert_eq!(
+                process_infusing_tick(
+                    &mut machine,
+                    METALLURGIC_OPERATION,
+                    &mut tank,
+                    &mut input,
+                    &mut output,
+                    64,
+                    &metallurgic_infusing::recipe_for,
+                ),
+                Outcome::Working
+            );
+        }
+        assert_eq!(machine.energy, 50);
+        assert_eq!(tank.amount, 20);
+        assert_eq!(
+            process_infusing_tick(
+                &mut machine,
+                METALLURGIC_OPERATION,
+                &mut tank,
+                &mut input,
+                &mut output,
+                64,
+                &metallurgic_infusing::recipe_for,
+            ),
+            Outcome::Produced
+        );
+        assert_eq!(machine.energy, 0);
+        assert!(input.is_empty());
+        assert!(tank.held().is_none());
+        assert_eq!(output, ItemAmount::new("mekanism:basic_control_circuit", 1));
     }
 
     #[test]

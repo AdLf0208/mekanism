@@ -7,7 +7,7 @@ for gen in smelting enriching crushing injecting purifying washing crystallizing
     echo "--- gen_$gen ---"
     python3 "tools/gen_${gen}.py" --check
 done
-for carry in acid crystallizer dissolution ore_chain separator shards storage condensentrator upgrades factories infuser; do
+for carry in acid crystallizer dissolution ore_chain separator shards storage condensentrator upgrades factories infuser circuits; do
     echo "--- carry_$carry ---"
     python3 "tools/carry_${carry}.py" --check
 done

@@ -75,6 +75,10 @@
     "mekanism:metallurgic_infuser",
     "mekanism:alloy_infused",
     "mekanism:alloy_reinforced",
-    "mekanism:alloy_atomic"
+    "mekanism:alloy_atomic",
+    "mekanism:basic_control_circuit",
+    "mekanism:advanced_control_circuit",
+    "mekanism:elite_control_circuit",
+    "mekanism:ultimate_control_circuit"
   ]
 }

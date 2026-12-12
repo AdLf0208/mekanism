@@ -48,9 +48,9 @@ ITEM_TAGS: dict[str, list[str]] = {
     "c:dusts/iron": ["mekanism:dust_iron"],
     "c:ingots/iron": ["minecraft:iron_ingot"],
     "c:dusts/obsidian": [],
-    "c:circuits/basic": [],
-    "c:circuits/advanced": [],
-    "c:circuits/elite": [],
+    "c:circuits/basic": ["mekanism:basic_control_circuit"],
+    "c:circuits/advanced": ["mekanism:advanced_control_circuit"],
+    "c:circuits/elite": ["mekanism:elite_control_circuit"],
 }
 
 # The infuse chemicals the jar's rows name (`MekanismChemicals`): a chemical
@@ -66,13 +66,18 @@ KNOWN_CHEMICALS = {
     "mekanism:tin",
 }
 
-# The non-vanilla outputs this slice registers (`data/mekanism/horizon/item/
-# alloy_<tier>.json`): the alloy family. Control circuits, bronze, enriched
-# iron, steel and netherite dust are not registered, so their rows are skipped.
+# The non-vanilla outputs this port registers (`data/mekanism/horizon/item/
+# <id>.json`): the alloy family and, since slice 25, the four control-circuit
+# tiers (`<tier>_control_circuit`). Bronze, enriched iron, steel and netherite
+# dust are not registered, so their rows are skipped.
 REGISTERED = {
+    "mekanism:advanced_control_circuit",
     "mekanism:alloy_atomic",
     "mekanism:alloy_infused",
     "mekanism:alloy_reinforced",
+    "mekanism:basic_control_circuit",
+    "mekanism:elite_control_circuit",
+    "mekanism:ultimate_control_circuit",
 }
 
 

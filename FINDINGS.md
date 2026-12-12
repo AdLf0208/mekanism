@@ -585,3 +585,37 @@ This closes *Next slices* item 7 (the infuser half). Upgrades on it stay
 `blocked(process_*_tick upgrade semantics)` — slice 22's shipped verdict,
 unchanged — as does every machine GUI/side-config surface.
 
+## Slice 25 — the control-circuit tiers (0.2.25, 2026-12-12)
+
+Read from the installed jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1
+`b78945c40cfe7640408f3fd1e44da385a8c8b805`; evidence
+`../_shared/evidence/mekanism/slice25-jar-circuits.log`):
+
+- `data/mekanism/recipe/control_circuit/basic.json` — osmium ingot (`c:ingots/osmium`)
+  + **20** `mekanism:redstone` -> `mekanism:basic_control_circuit`;
+- `infused_advanced.json` — basic circuit (`c:circuits/basic`) + **60** redstone ->
+  `advanced_control_circuit`; `infused_elite.json` — advanced + **120** diamond ->
+  `elite_control_circuit`; `infused_ultimate.json` — elite + **240** refined obsidian ->
+  `ultimate_control_circuit`. Every row `per_tick_usage: false`, so each runs on slice
+  24's infuser Part unchanged (200 ticks, 50 FE/t, 10,000 FE, both inputs at the finish).
+- The shaped paths beside them (`advanced/elite/ultimate.json`, `ACA` over the alloy and
+  the previous circuit) are jar recipes this slice does not carry — recorded, not faked.
+- The items: `item/generated` models over the jar's own textures, lang
+  `item.mekanism.<tier>_control_circuit`, and the `c:circuits/<tier>` tags (one circuit
+  each) under a `c:circuits` tag naming all four.
+
+Numbers carried: the four (input, chemical, amount) rows above, as generated rows of
+`tools/gen_metallurgic.py` (24 rows from the jar's 37 infusing recipes, 14 skipped with
+printed reasons — bronze, enriched iron/steel, netherite and refined-obsidian dusts, and
+the Biomes We've Gone compat rows).
+
+Where the rewrite differs (recorded deviations):
+
+- the circuits are plain items on the `minecraft:gunpowder` template, the alloys' shape;
+- no shaped circuit recipe ships, so the infuser's infused rows are the only way up the
+  circuit chain here.
+
+This closes *Next slices* item 3's remainder (the circuit tiers). What it unblocks is the
+tier crafting recipes of slices 21 and 23, whose `blocked(alloy/circuit tiers not
+registered)` had exactly these items missing.
+
