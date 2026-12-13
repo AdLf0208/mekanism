@@ -48,13 +48,14 @@ use crate::runtime::{
     WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER, clamp_energy,
     condensentrating, crushing, crystallizer_pull, crystallizing, dissolve_pull, dissolving,
     dropper_move, energy_after_extract, energy_after_insert, energy_slot_move, enriching,
-    extract_chemical, factory_gas_want, gas_can_work, gas_items_can_work, gas_pull, infusing,
-    infusing_can_work, infusing_items_can_work, infusing_pull, injecting, insert_chemical,
-    machine_can_work, metallurgic_infusing, operations_per_tick, oxidizing,
-    process_condensentrate_tick, process_crystal_tick, process_dissolve_tick, process_factory_tick,
-    process_gas_factory_tick, process_gas_tick, process_infuse_tick, process_infusing_tick,
-    process_oxidize_tick, process_separate_tick, process_tick, process_wash_tick, purifying,
-    room_for, room_in_tank, separating, smelting, washer_pull, washing,
+    extract_chemical, factory_gas_want, factory_items_can_work, gas_can_work, gas_factory_can_work,
+    gas_items_can_work, gas_pull, infusing, infusing_can_work, infusing_items_can_work,
+    infusing_pull, injecting, insert_chemical, machine_can_work, metallurgic_infusing,
+    operations_per_tick, oxidizing, process_condensentrate_tick, process_crystal_tick,
+    process_dissolve_tick, process_factory_tick, process_gas_factory_tick, process_gas_tick,
+    process_infuse_tick, process_infusing_tick, process_oxidize_tick, process_separate_tick,
+    process_tick, process_wash_tick, purifying, room_for, room_in_tank, separating, smelting,
+    washer_pull, washing,
 };
 
 /// The five blocks of slices 1-3.
@@ -227,6 +228,14 @@ fn factory_input_slot(index: usize) -> usize {
 /// The output slot of a factory's `index` process at `processes` processes.
 fn factory_output_slot(processes: usize, index: usize) -> usize {
     processes + index
+}
+
+/// A factory's energy-battery slot (slice 32): the slot after every process
+/// slot, where upstream's `TileEntityFactory.getInitialInventory` adds its
+/// `EnergyInventorySlot` last (after the process slots; a gas factory adds
+/// its chemical slot between them upstream, which this port never drew).
+fn factory_energy_slot(processes: usize) -> usize {
+    processes * 2
 }
 
 /// The crystallizer's one slot: its output.
@@ -1177,14 +1186,20 @@ pub(crate) fn container() -> ModContainer {
 }
 
 /// A factory's container at `processes` processes: one input and one output
-/// slot per process, every face reaching all of them, and no vanilla menu
-/// (upstream's factory GUI is its own, which this port does not draw).
+/// slot per process plus the energy-battery slot after them (slice 32:
+/// upstream's `EnergyInventorySlot`, added last in `getInitialInventory`),
+/// every face reaching all of them, and no vanilla menu (upstream's factory
+/// GUI is its own, which this port does not draw). The energy slot is a
+/// declared input, so an `ITEM_ENERGY` exchange into a tablet there stays
+/// there instead of spilling to a process input (slice 29's rule).
 pub(crate) fn factory_container(processes: usize) -> ModContainer {
-    let all = (0..processes * 2).collect::<Vec<_>>();
+    let all = (0..=processes * 2).collect::<Vec<_>>();
+    let mut inputs: Vec<usize> = (0..processes).map(factory_input_slot).collect();
+    inputs.push(factory_energy_slot(processes));
     ModContainer {
-        slots: processes * 2,
+        slots: processes * 2 + 1,
         faces: std::array::from_fn(|_| all.clone()),
-        inputs: (0..processes).map(factory_input_slot).collect(),
+        inputs,
         outputs: (0..processes)
             .map(|index| factory_output_slot(processes, index))
             .collect(),
@@ -2492,6 +2507,27 @@ impl BlockEntityPart for MetallurgicPart {
     }
 }
 
+/// Whether any process of a gas factory could work this tick on gas a
+/// neighbour holds: that process's item checks pass, its recipe would pull
+/// this tick's gas against the tank as it stands, and a neighbour actually
+/// holds some of that gas. Read-only — the draw that follows moves it.
+fn gas_factory_neighbour_can_work(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    processes: &[FactoryProcess],
+    limits: &[u32],
+    tank: &Tank,
+    recipe_for: &dyn Fn(&str) -> Option<GasRecipe>,
+) -> bool {
+    processes.iter().zip(limits).any(|(process, limit)| {
+        gas_items_can_work(&process.input, &process.output, *limit, recipe_for)
+            && recipe_for(&process.input.item).is_some_and(|recipe| {
+                gas_pull(&recipe, tank).is_some()
+                    && neighbour_chemical_present(host, pos, recipe.chemical)
+            })
+    })
+}
+
 /// Whether the infuser could work this tick on a chemical a neighbour holds:
 /// a row takes some chemical the input item accepts, the item side checks
 /// pass for it, the machine's own tank is empty or already holds that
@@ -2639,7 +2675,7 @@ impl BlockEntityPart for FactoryPart {
     /// where every process is out of energy or out of output room changes
     /// nothing and answers `Unchanged`, as the single machines do.
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
-        let slots = self.processes * 2;
+        let slots = self.processes * 2 + 1;
         let resized = event.entity.items.len() != slots;
         if resized {
             event.entity.items.resize(slots, None);
@@ -2664,6 +2700,22 @@ impl BlockEntityPart for FactoryPart {
         let lookup = |item: &str| match table {
             Some(rows) => smelting::lookup_in(rows, item),
             None => (self.lookup)(item),
+        };
+        // Slice 32: the factory's energy-slot tablet tops the shared buffer
+        // up once, before every process spends, upstream's
+        // `TileEntityFactory` order — gated on any process being able to
+        // spend this tick (`runtime::factory_items_can_work`), so an idle
+        // factory never draws.
+        let drained = if factory_items_can_work(&processes, &limits, &lookup) {
+            drain_energy_slot_at(
+                &*host,
+                &mut event.entity.items,
+                factory_energy_slot(self.processes),
+                &mut energy,
+                capacity,
+            )
+        } else {
+            0
         };
         let outcomes = process_factory_tick(
             &mut energy,
@@ -2697,7 +2749,7 @@ impl BlockEntityPart for FactoryPart {
                 Outcome::Idle(IdleReason::NoEnergy | IdleReason::NoOutputSpace)
             )
         });
-        if idle && !resized {
+        if idle && !resized && drained == 0 {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -2728,7 +2780,7 @@ impl BlockEntityPart for GasFactoryPart {
     /// factory holds none of the gas after a working tick: the tank is a buffer,
     /// as the single machines' 210-unit tanks are.
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
-        let slots = self.processes * 2;
+        let slots = self.processes * 2 + 1;
         let resized = event.entity.items.len() != slots;
         if resized {
             event.entity.items.resize(slots, None);
@@ -2749,6 +2801,32 @@ impl BlockEntityPart for GasFactoryPart {
             .iter()
             .map(|process| stack_limit(&*host, &process.output))
             .collect();
+        // Slice 32: the factory's energy-slot tablet tops the shared buffer
+        // up once, before the gas pull and every process spend, upstream's
+        // `TileEntityFactory` order (fill the energy slot, then the chemical
+        // slot, then process) — gated on any process being able to spend
+        // this tick (`runtime::gas_factory_can_work`, or the same item
+        // checks with gas a neighbour peek holds), so an idle or gas-less
+        // factory never draws.
+        let drained = if gas_factory_can_work(&processes, &limits, &tank, &self.recipe_for)
+            || gas_factory_neighbour_can_work(
+                host,
+                event.pos,
+                &processes,
+                &limits,
+                &tank,
+                &self.recipe_for,
+            ) {
+            drain_energy_slot_at(
+                &*host,
+                &mut event.entity.items,
+                factory_energy_slot(self.processes),
+                &mut energy,
+                capacity,
+            )
+        } else {
+            0
+        };
         let pulled = match factory_gas_want(
             energy,
             operation,
@@ -2807,7 +2885,7 @@ impl BlockEntityPart for GasFactoryPart {
                 )
             )
         });
-        if idle && !resized && pulled == 0 {
+        if idle && !resized && pulled == 0 && drained == 0 {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -4932,7 +5010,20 @@ fn drain_energy_slot(
     machine: &mut Machine,
     capacity: i32,
 ) -> i32 {
-    let Some(stack) = items.get_mut(UNUSED_SLOT).and_then(Option::as_mut) else {
+    drain_energy_slot_at(host, items, UNUSED_SLOT, &mut machine.energy, capacity)
+}
+
+/// [`drain_energy_slot`] at an explicit slot and buffer amount: a factory's
+/// energy slot sits after its process slots (slice 32) and its buffer is a
+/// bare shared `energy` int, not a [`Machine`].
+fn drain_energy_slot_at(
+    host: &dyn Host,
+    items: &mut [Option<ItemStack>],
+    slot: usize,
+    energy: &mut i32,
+    capacity: i32,
+) -> i32 {
+    let Some(stack) = items.get_mut(slot).and_then(Option::as_mut) else {
         return 0;
     };
     if stack.item().id(host) != ENERGY_TABLET || stack.count() != 1 {
@@ -4945,7 +5036,7 @@ fn drain_energy_slot(
         Some(Tag::Int(energy)) => u32::try_from(*energy).unwrap_or(0),
         _ => 0,
     };
-    let moved = energy_slot_move(machine.energy, capacity, held);
+    let moved = energy_slot_move(*energy, capacity, held);
     if moved == 0 {
         return 0;
     }
@@ -4958,13 +5049,31 @@ fn drain_energy_slot(
         return 0;
     }
     let moved = i32::try_from(moved).unwrap_or(i32::MAX);
-    machine.energy = clamp_energy(machine.energy.saturating_add(moved), capacity);
+    *energy = clamp_energy(energy.saturating_add(moved), capacity);
     moved
 }
 
+/// The slot a block's energy tablet sits in: the menu's unused middle slot
+/// on a three-slot machine, a factory's slot after its process slots
+/// (slice 32), resolved from the block at `pos`.
+fn energy_slot_at(host: &dyn Host, pos: [i32; 3]) -> usize {
+    let Some(level) = host.level(host.dimension()) else {
+        return UNUSED_SLOT;
+    };
+    let id = level
+        .block(host, pos)
+        .map_or_else(String::new, |block| block.id(host));
+    if is_factory(&id) {
+        factory_energy_slot(factory_processes_for(&id))
+    } else {
+        UNUSED_SLOT
+    }
+}
+
 /// The energy tablet in a machine's energy slot (the menu's unused middle
-/// slot), reached through [`ITEM_ENERGY`] as any charger reaches it; `None`
-/// when no level answers or the slot holds no tablet.
+/// slot, or a factory's trailing slot), reached through [`ITEM_ENERGY`] as
+/// any charger reaches it; `None` when no level answers or the slot holds
+/// no tablet.
 fn tablet_in_slot(
     host: &mut dyn ServerHost,
     pos: [i32; 3],
@@ -4974,7 +5083,7 @@ fn tablet_in_slot(
         level,
         pos,
         side: None,
-        slot: UNUSED_SLOT,
+        slot: energy_slot_at(host, pos),
     };
     place.capability(host, &ITEM_ENERGY)
 }
@@ -5949,17 +6058,17 @@ mod tests {
 mod factory_support_tests {
     use super::*;
 
-    /// Every basic factory declares one input and one output slot per process,
-    /// and no vanilla menu (upstream draws its own factory GUI, which this port
-    /// does not have).
+    /// Every basic factory declares one input and one output slot per process
+    /// and the energy-battery slot after them (slice 32), and no vanilla menu
+    /// (upstream draws its own factory GUI, which this port does not have).
     #[test]
     fn a_basic_factory_declares_one_input_output_pair_per_process() {
         let container = factory_container(FACTORY_PROCESSES);
-        assert_eq!(container.slots, 6, "three pairs");
+        assert_eq!(container.slots, 7, "three pairs plus the energy slot");
         assert_eq!(
             container.inputs,
-            vec![0, 1, 2],
-            "automation fills the three process inputs"
+            vec![0, 1, 2, 6],
+            "automation fills the three process inputs and the energy slot"
         );
         assert_eq!(
             container.outputs,
@@ -5968,10 +6077,17 @@ mod factory_support_tests {
         );
         assert_eq!(
             container.faces,
-            std::array::from_fn(|_| vec![0, 1, 2, 3, 4, 5]),
-            "every face reaches all six slots: there is no side configuration"
+            std::array::from_fn(|_| vec![0, 1, 2, 3, 4, 5, 6]),
+            "every face reaches all seven slots: there is no side configuration"
         );
-        assert_eq!(container.menu, None, "no vanilla menu fits six slots");
+        assert_eq!(container.menu, None, "no vanilla menu fits seven slots");
+        assert_eq!(factory_energy_slot(FACTORY_PROCESSES), 6);
+        assert_eq!(
+            factory_container(ADVANCED_FACTORY_PROCESSES).slots,
+            11,
+            "five pairs plus the energy slot"
+        );
+        assert_eq!(factory_energy_slot(ADVANCED_FACTORY_PROCESSES), 10);
     }
 
     /// The five basic factories carry the jar's own numbers: half the base
@@ -6060,23 +6176,24 @@ mod factory_support_tests {
     }
 
     /// An advanced factory declares one input and one output slot per process
-    /// at five processes — inputs first, then outputs, every face reaching
-    /// all ten — and the ultimate tier at nine.
+    /// at five processes and the energy slot after them — inputs first, then
+    /// outputs, every face reaching all eleven — and the ultimate tier at
+    /// nine.
     #[test]
     fn an_advanced_factory_declares_five_input_output_pairs() {
         let container = factory_container(5);
-        assert_eq!(container.slots, 10, "five pairs");
-        assert_eq!(container.inputs, vec![0, 1, 2, 3, 4]);
+        assert_eq!(container.slots, 11, "five pairs plus the energy slot");
+        assert_eq!(container.inputs, vec![0, 1, 2, 3, 4, 10]);
         assert_eq!(container.outputs, vec![5, 6, 7, 8, 9]);
         assert_eq!(
             container.faces,
-            std::array::from_fn(|_| (0..10).collect::<Vec<_>>()),
-            "every face reaches all ten slots"
+            std::array::from_fn(|_| (0..11).collect::<Vec<_>>()),
+            "every face reaches all eleven slots"
         );
-        assert_eq!(container.menu, None, "no vanilla menu fits ten slots");
+        assert_eq!(container.menu, None, "no vanilla menu fits eleven slots");
         let ultimate = factory_container(9);
-        assert_eq!(ultimate.slots, 18, "nine pairs");
-        assert_eq!(ultimate.inputs, (0..9).collect::<Vec<_>>());
+        assert_eq!(ultimate.slots, 19, "nine pairs plus the energy slot");
+        assert_eq!(ultimate.inputs, (0..9).chain([18]).collect::<Vec<_>>());
         assert_eq!(ultimate.outputs, (9..18).collect::<Vec<_>>());
     }
 

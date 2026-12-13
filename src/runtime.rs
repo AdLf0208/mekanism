@@ -4276,6 +4276,57 @@ pub fn process_gas_factory_tick(
     outcomes
 }
 
+/// Whether any process of an item factory could spend energy on this tick,
+/// ignoring the energy itself (the energy slot is what supplies it): one
+/// process passes [`machine_can_work`] — recipe, input count and output room.
+/// The factory energy-slot drain is gated on this; upstream fills the buffer
+/// once a tick before every process, whatever their state.
+#[must_use]
+pub fn factory_items_can_work(
+    processes: &[FactoryProcess],
+    limits: &[u32],
+    lookup: &dyn Fn(&str) -> Option<MachineRecipe>,
+) -> bool {
+    processes
+        .iter()
+        .zip(limits)
+        .any(|(process, limit)| machine_can_work(&process.input, &process.output, *limit, lookup))
+}
+
+/// Whether any process of a gas factory could work this tick on its items
+/// alone, ignoring the energy and the gas itself: one process passes
+/// [`gas_items_can_work`]. The neighbour half of the gas factory's drain
+/// gate adds the gas a neighbour peek holds (the support layer reads it).
+#[must_use]
+pub fn gas_factory_items_can_work(
+    processes: &[FactoryProcess],
+    limits: &[u32],
+    lookup: &dyn Fn(&str) -> Option<GasRecipe>,
+) -> bool {
+    processes
+        .iter()
+        .zip(limits)
+        .any(|(process, limit)| gas_items_can_work(&process.input, &process.output, *limit, lookup))
+}
+
+/// Whether any process of a gas factory could spend energy on this tick:
+/// one process passes [`gas_can_work`], its item checks plus this tick's gas
+/// already in the factory's one shared tank. The factory energy-slot drain
+/// runs on this, or on [`gas_factory_items_can_work`] with the gas a
+/// neighbour would pull this tick.
+#[must_use]
+pub fn gas_factory_can_work(
+    processes: &[FactoryProcess],
+    limits: &[u32],
+    tank: &Tank,
+    lookup: &dyn Fn(&str) -> Option<GasRecipe>,
+) -> bool {
+    processes
+        .iter()
+        .zip(limits)
+        .any(|(process, limit)| gas_can_work(&process.input, &process.output, *limit, tank, lookup))
+}
+
 /// How much gas a gas factory's processes need for this tick: the sum of the
 /// per-tick amounts of the processes that can work, less what the shared tank
 /// already holds.
@@ -5864,6 +5915,105 @@ mod energy_slot_tests {
             64,
             &tank,
             &metallurgic_infusing::recipe_for
+        ));
+    }
+
+    /// The factory drain's gate is "any process could spend this tick": one
+    /// working process among empty ones passes, and no working process (empty
+    /// inputs, an item with no recipe, a full output) does not.
+    #[test]
+    fn the_factory_gate_is_any_process_that_could_spend() {
+        let empty = FactoryProcess::default();
+        // `smelting::lookup` ships only the jar's dust rows (the vanilla
+        // rows come from the live registry), so the working process carries
+        // iron dust, which smelts to one iron ingot.
+        let ore = FactoryProcess {
+            progress: 0,
+            input: ItemAmount::new("mekanism:dust_iron", 1),
+            output: ItemAmount::default(),
+        };
+        let limits = [64_u32, 64, 64];
+        assert!(factory_items_can_work(
+            &[empty.clone(), ore.clone(), empty.clone()],
+            &limits,
+            &smelting::lookup
+        ));
+        assert!(!factory_items_can_work(
+            &[empty.clone(), empty.clone(), empty.clone()],
+            &limits,
+            &smelting::lookup
+        ));
+        let diamond = FactoryProcess {
+            progress: 0,
+            input: ItemAmount::new("minecraft:diamond", 1),
+            output: ItemAmount::default(),
+        };
+        assert!(!factory_items_can_work(
+            &[diamond, empty.clone(), empty],
+            &limits,
+            &smelting::lookup
+        ));
+        let full = FactoryProcess {
+            progress: 0,
+            input: ore.input.clone(),
+            output: ItemAmount::new("minecraft:iron_ingot", 64),
+        };
+        assert!(!factory_items_can_work(
+            &[full],
+            &[64_u32],
+            &smelting::lookup
+        ));
+        assert!(factory_items_can_work(
+            &[FactoryProcess {
+                progress: 0,
+                input: ore.input,
+                output: ItemAmount::new("minecraft:iron_ingot", 63),
+            }],
+            &[64_u32],
+            &smelting::lookup
+        ));
+    }
+
+    /// The gas factory's gate adds its shared tank: the item checks pass on
+    /// any working process, the full gate needs the tank to hold a chemical
+    /// a working recipe takes, one tick's worth.
+    #[test]
+    fn the_gas_factory_gate_is_any_process_including_the_shared_tank() {
+        let raw = FactoryProcess {
+            progress: 0,
+            input: ItemAmount::new("minecraft:raw_iron", 3),
+            output: ItemAmount::default(),
+        };
+        let processes = [FactoryProcess::default(), raw, FactoryProcess::default()];
+        let limits = [64_u32, 64, 64];
+        let gas = Tank::new("mekanism:hydrogen_chloride", 1);
+        assert!(gas_factory_items_can_work(
+            &processes,
+            &limits,
+            &injecting::recipe_for
+        ));
+        assert!(gas_factory_can_work(
+            &processes,
+            &limits,
+            &gas,
+            &injecting::recipe_for
+        ));
+        assert!(!gas_factory_can_work(
+            &processes,
+            &limits,
+            &Tank::default(),
+            &injecting::recipe_for
+        ));
+        assert!(!gas_factory_can_work(
+            &processes,
+            &limits,
+            &Tank::new("mekanism:oxygen", 10),
+            &injecting::recipe_for
+        ));
+        assert!(!gas_factory_items_can_work(
+            &[FactoryProcess::default()],
+            &[64_u32],
+            &injecting::recipe_for
         ));
     }
 }
