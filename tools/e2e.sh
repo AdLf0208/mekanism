@@ -295,6 +295,19 @@ fail() {
 # The newest `/mekanism info` line of the machine at a position, by its block
 # id, so a line still in the log for another machine cannot be mistaken for it.
 info_once() { # info_once X Y Z BLOCK_ID
+    # Freshness guard (slice 28): the log grep below matches by block id
+    # alone, with no position in the line, so a reply for a DIFFERENT block
+    # of the same id is indistinguishable from this one's. Slice 28's full
+    # legs failed exactly there: the persistence washer at 4,72,4 is left at
+    # progress 67/200 with dirty_iron x10 in its input, and while V2's own
+    # replies lagged in the log (the slice-21 lag), every poll read that
+    # stale line as the V2 washer's answer, deterministically, attempt
+    # after attempt. Count the id's lines before asking and accept the
+    # log's tail line only when a new one landed; otherwise fall through
+    # to `ctl messages`, whose buffer holds the fresh reply.
+    local before_after
+    before_after=$(grep -acE "\[CHAT\] $4: " "$HORIZON_HOME/logs/latest.log" 2>/dev/null || true)
+    local before=${before_after:-0}
     say "mekanism info $1 $2 $3" >/dev/null
     ctl wait 4 >/dev/null
     sleep 0.5
@@ -306,8 +319,14 @@ info_once() { # info_once X Y Z BLOCK_ID
     # relaunch sequence answer on the first poll in both paths when the
     # machine is not saturated). `ctl messages` is newest-first, so its
     # first match is the newest line, exactly as the log tail is.
-    local line
-    line=$(grep -aE "\[CHAT\] $4: " "$HORIZON_HOME/logs/latest.log" 2>/dev/null | tail -1 | sed 's/.*\[CHAT\] //' || true)
+    local line=""
+    local after
+    after=$(grep -acE "\[CHAT\] $4: " "$HORIZON_HOME/logs/latest.log" 2>/dev/null || true)
+    case "$after" in ''|*[!0-9]*) after=0 ;; esac
+    case "$before" in ''|*[!0-9]*) before=0 ;; esac
+    if [ "$after" -gt "$before" ]; then
+        line=$(grep -aE "\[CHAT\] $4: " "$HORIZON_HOME/logs/latest.log" 2>/dev/null | tail -1 | sed 's/.*\[CHAT\] //' || true)
+    fi
     if [ -z "$line" ]; then
         line=$(ctl messages 2>/dev/null | jq -r --arg p "$4: " '.chat[]? | select(startswith($p))' 2>/dev/null | head -1 || true)
     fi
@@ -1033,7 +1052,7 @@ fi
 # ---------------------------------------------------------------------------
 # B. Recipes: the five shaped recipes in a real table, and the blocks' loot
 # ---------------------------------------------------------------------------
-echo "== B1: the forty carried shaped recipes in a real crafting table =="
+echo "== B1: the forty-three carried shaped recipes in a real crafting table =="
 place 10 64 28 minecraft:crafting_table
 ctl command "execute in minecraft:the_end run tp @s 9.5 64 28.5" >/dev/null
 ctl wait 4
@@ -2101,7 +2120,13 @@ place 2 74 0 "$WASHER"
 washer_water_1000 2 74 0
 say "mekanism energy 40000 2 74 0"
 ctl wait 6
-ctl wait 230
+# 230 ticks was the budget. Slice 28's first full-leg attempts read
+# progress 67/200 here even at 600 ticks: not a budget problem but the
+# stale-line trap in info_once (the persistence washer at 4,72,4 sits at
+# exactly 67/200 and its line was read as this washer's while V2's replies
+# lagged) - fixed there. 600 stays as margin; the read below still accepts
+# only the finished state.
+ctl wait 600
 # One washing operation: 5 mB of water and one unit of the chamber's dirty_iron
 # become one unit of clean_iron for 40,000 FE. The washer found the slurry in the
 # chamber's **second** tank through `mekanism:chemical`, and the chamber lost it.

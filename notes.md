@@ -6320,3 +6320,174 @@ one infused alloy (result counted x8, ingredients consumed), and a wrong-grid co
 (alloy where a cable goes) leaves the result empty; `SELFTEST=cable-tiers` flipping the
 centre slot must fail.
 
+
+## Slice 28 — the universal-cable tier recipes (0.2.28, 2026-12-13)
+
+### The scope authority, quoted
+
+Slice 27's *Next slice* above: the universal-cable tier recipes, slice 21's
+higher-cable row, blocked then on the alloy tiers (now registered), with the
+energy-cube tier rows census-blocked on the unregistered
+`mekanism:energy_tablet`. Plain content, no new capability.
+
+### What the jar says (grids with their files)
+
+Read from the pack jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1
+`b78945c40cfe7640408f3fd1e44da385a8c8b805`; evidence
+`../_shared/evidence/mekanism/slice28-jar-cabletiers.log`). 6 tier rows
+scanned: the 3 `recipe/transmitter/universal_cable/<tier>.json` rows (type
+`minecraft:crafting_shaped`, pattern `PPP/PAP/PPP`, result count 8) and the
+3 sibling `recipe/energy_cube/<tier>.json` rows (type `mekanism:mek_data`,
+pattern `AEA/IPI/AEA`, result count 1).
+
+| tier | cable P (eight) | cable A (centre) | cable result | cube P (centre) | cube E | cube I |
+|---|---|---|---|---|---|---|
+| advanced | `mekanism:basic_universal_cable` | `mekanism:alloys/infused` | `advanced_universal_cable` x8 | `basic_energy_cube` | `energy_tablet` | `c:ingots/osmium` |
+| elite | `mekanism:advanced_universal_cable` | `mekanism:alloys/reinforced` | `elite_universal_cable` x8 | `advanced_energy_cube` | `energy_tablet` | `c:ingots/gold` |
+| ultimate | `mekanism:elite_universal_cable` | `mekanism:alloys/atomic` | `ultimate_universal_cable` x8 | `elite_energy_cube` | `energy_tablet` | `c:gems/diamond` |
+
+The alloy tags resolve through the jar's own chain (`mekanism:alloys/infused`
+to `#c:alloys/advanced` to `mekanism:alloy_infused`, likewise
+reinforced/elite and atomic/ultimate).
+
+### The ingredient-registration census, before any file
+
+`tools/gen_cabletiers.py` resolves every tag through that chain to the one
+member this game has and requires the result and every resolved ingredient
+to be registered (a `data/mekanism/horizon/{block,item}/<id>.json`
+declaration, or a vanilla id). Verdict: **3 carried, 3 blocked**, each
+row printed with its reason (`slice28-cabletiers-census.log`,
+`slice28-cabletiers-gen.log`):
+
+- carried — advanced, elite and ultimate universal cables: the previous-tier
+  cables are registered since slice 21 and the three alloys since slice 24;
+- blocked — advanced, elite and ultimate energy cubes: `E: ingredient
+  mekanism:energy_tablet is not registered in this port`. Verified fresh
+  this session: no `energy_tablet` declaration exists under
+  `data/mekanism/horizon/item/` or `block/`, and the census re-derived from
+  the jar is byte-identical to the recorded one. The cube rows' other
+  ingredients (tier alloy, osmium ingot, previous cube) all resolve, so the
+  tablet is their only blocking reason: `blocked(energy_tablet)` per row.
+
+### Red → green
+
+Adopted from the prior respawn and re-verified this session, not redone:
+`slice28-cabletiers-red.log` is the generator's `--check` on the untouched
+tree (exit 1, the 3 carried files missing); the generator then wrote the 3
+files. This session re-ran `--check` (exit 0, `3 cable-tier recipe files
+match the jar (3 carried of 6 jar rows, 3 blocked)`) and diffed `--rows`
+against the recorded census (identical). No Rust changed: the unit count
+stays **196 passed** (adopted `slice28-unit.log`, forwarded; refreshed into
+`sdk-test.log`).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| 3 universal-cable tier recipes (`PPP/PAP/PPP`, count 8) | **tested** | `advanced universal cable: 8 mekanism:basic_universal_cable + mekanism:alloy_infused -> {"count": 8, "item": "mekanism:advanced_universal_cable"}` with the eight cables and the alloy consumed; elite and ultimate likewise (`e2e-slice28-cabletiers.log`, `e2e-slice28-package.log` B1) |
+| wrong-grid control (alloy where a cable goes) | **tested** | `advanced universal cable with alloy where a basic cable goes -> null` in both legs |
+| the counterfactual can fail | **tested** | `SELFTEST=cable-tiers` (a stick where the infused alloy goes) → `FAIL: advanced universal cable: … expected 8 mekanism:advanced_universal_cable, got None` + `EXIT:1` (`e2e-slice28-cabletiers-selftest.log`) |
+| tiercrafting, circuits, infuser, factories legs on the 0.2.28 bytes | **tested** | bounded legs `e2e-slice28-tiercrafting.log`, `e2e-slice28-circuits.log`, `e2e-slice28-infuser.log`, `e2e-slice28-factories.log`, all PASS + EXIT:0 |
+| smelting-runtime legs on the 0.2.28 bytes (live vanilla table) | **tested** | full leg phases: `rows smelted: 163 of 163`, jar rows `7 of 7`, basic smelting factory in phase K (`e2e-slice28-package.log`) |
+| generic counterfactual | **tested** | `SELFTEST=1` on the full leg → FAIL + EXIT:1 on the flipped dissolution row (`e2e-slice28-package-selftest.log`) |
+| 3 energy-cube tier recipes | **not ported** | `blocked(energy_tablet)` per row — census above, reason printed by the generator |
+| upgrades on the infuser and other process machines; upgrade GUI install | `blocked(process_*_tick upgrade semantics)` / `blocked(vanilla-furnace-menu-slot)` | unchanged |
+
+### The ladder (pin `11cd443`; one lease per step, `CARGO_INCREMENTAL=0`, no `--target-dir`)
+
+| Step | Command | Result |
+|---|---|---|
+| census RED | `tools/gen_cabletiers.py --check` on the untouched tree | **exit 1**, 3 files missing (`slice28-cabletiers-red.log`, adopted) |
+| tests / lints / format | `cargo test --offline`, `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded, `BUILD_LOCAL` unset; adopted from the prior respawn) | **196 passed**, clippy exit 0, fmt clean (`slice28-unit.log`, `slice28-clippy.log`, `slice28-fmt.log`) |
+| recipe tables / census | `tools/slice20-checks.sh` (scoped-local `BUILD_LOCAL=1` with `HORIZON_RES` at the prepared 26.3 root) | green: `3 cable-tier recipe files match the jar (3 carried of 6 jar rows, 3 blocked)`, all other generators/carries green, recipe types ok (`slice28-recipe-tables.log`; attempt 1 was a wrong relative path, rename-preserved as `slice28-recipe-tables-attempt1-wrongpath.log.stale-wrongpath`) |
+| package, twice | `rm -f Cargo.lock && cargo horizon-mod build` (forwarded) | **370,068 B**, 599 entries, `cmp` identical twice (`slice28-build.log`, `slice28-build-second.log`) |
+| registry check / fits | `cargo horizon-mod check` / `fits` (scoped-local `BUILD_LOCAL=1` with `HORIZON_SDK_BASE=…/sdk/11cd443/channel`, per the slice-22–27 precedent) | exit 0 (`slice28-check.log`, `slice28-fits-pin.log` made for, `slice28-fits-other.log` fits at `0b14f8a`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0 (`slice28-verify-package.log`) |
+| launcher build | `launcher-game.sh build mekanism --rebuild` (slot step, `BUILD_LOCAL=1`) | `native-11cd443-888aa09289e7`, mekanism 0.2.28 (`slice28-launcher-build.log`) |
+| bounded cable-tiers leg | `tools/e2e-cabletiers.sh` (slot e2e step, `BUILD_LOCAL=1`, launcher env block) | **PASS + EXIT:0** (`e2e-slice28-cabletiers.log`) — 43 shaped recipes in `craft_check.py` |
+| cable-tiers counterfactual | `SELFTEST=cable-tiers` on the same leg | **FAIL + EXIT:1** on the flipped centre slot (`e2e-slice28-cabletiers-selftest.log`) |
+| full package leg | `tools/e2e.sh` (slot e2e step, `BUILD_LOCAL=1`, launcher env block) | **PASS + EXIT:0** (`e2e-slice28-package.log`) — attempts 1–2 rename-preserved (`e2e-slice28-package-attempt1-washer-timing.log.stale`, `e2e-slice28-package-attempt2-staleline.log.stale`; stale-line harness defect below) |
+| full counterfactual | `SELFTEST=1` on the full leg | **FAIL + EXIT:1** (`e2e-slice28-package-selftest.log`) |
+| tiercrafting / circuits / infuser / factories legs | `tools/e2e-tiercrafting.sh`, `tools/e2e-circuits.sh`, `tools/e2e-infuser.sh`, `tools/e2e-factories.sh` (slot e2e steps, `BUILD_LOCAL=1`) | all **PASS + EXIT:0** on the 0.2.28 bytes |
+
+Scoped-local steps this slice: the recipe tables, `check`/`fits`, the
+launcher build and the e2e legs ran with `BUILD_LOCAL=1` (the slice-22–27
+precedent; the forwarded box lacks the prepared 26.3 root and the launcher
+SDK channel); unit/clippy/fmt/package-build forwarded with `BUILD_LOCAL`
+unset.
+
+### Harness defects fixed (this port's own, not upstream)
+
+- **The stale-line trap in `info_once` (the slice-28 full-leg failures).**
+  Attempts 1–2 failed at V2 deterministically: the washer read
+  `progress 67/200, water 1000/10000 mB, input mekanism:dirty_iron x10` —
+  byte-identical in both attempts despite different wait budgets (230,
+  then 600 ticks). Root cause: the persistence phase leaves its washer at
+  4,72,4 in exactly that state, and `info_once` greps `latest.log` by
+  block id alone (no position in the line), accepting the tail match as
+  the answer. While V2's own replies lagged in the log under load (the
+  slice-21 lag), every poll read the persistence washer's old line. Fixed
+  in `info_once`: count the id's lines before asking and accept the log
+  tail only when a new line landed, else fall through to `ctl messages`.
+  The V2 wait also went 230 to 600 ticks as margin. The assertion is
+  unchanged and still accepts only the finished state.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The jar's grids, tags and counts above are
+its own.
+
+### Deviations this slice records
+
+- **A tag becomes its one registered member.** The jar's cable rows are
+  already `minecraft:crafting_shaped`; the tier alloy tag resolves to the
+  one alloy item this game has, written as a bare id — the port's
+  established shaped-recipe form since slice 26.
+- **The energy-cube tier rows stay blocked.** Their `mekanism:mek_data`
+  shape becomes irrelevant while `mekanism:energy_tablet` is
+  unregistered; the generator prints `blocked(energy_tablet)` per row and
+  ships no cube recipe beyond slice 1's basic stand-in.
+- **The basic cable and cube recipes are untouched.** Their slice-1
+  stand-in ingredients stay as they are; this slice carries only the
+  advanced/elite/ultimate cable tiers named in the brief.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.28) — supersedes 0.2.27
+
+> **0.2.28 — the universal-cable tier recipes.**
+> The three advanced/elite/ultimate universal-cable recipes
+> (`PPP/PAP/PPP` over eight previous-tier cables around the tier alloy,
+> result count 8), carried from the jar by `tools/gen_cabletiers.py` with
+> an ingredient-registration census: 3 of the jar's 6 tier rows carried,
+> the 3 energy-cube tier rows blocked on the unregistered energy tablet
+> with their reason printed. Proven in game: all three cable tiers craft
+> in a real table with their declared result count 8 and their eight
+> previous-tier cables plus the alloy consumed (eight basic universal
+> cables + one infused alloy makes eight advanced universal cables), a
+> wrong-grid control leaves the result empty, and `SELFTEST=cable-tiers`
+> fails as required. The full leg, both counterfactuals and the
+> tiercrafting, circuits, infuser and factories legs pass on these bytes.
+> Package: **599 entries, 370,068 B**, sha256
+> `56c87a7c619800e1a8ed5be9537928b02932758818a0cce8169f370352b06524`; at
+> pin `11cd443`; 196 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the energy tablet, then the energy-cube tier recipes it
+blocks — this slice's census left all three cube rows at
+`blocked(energy_tablet)`, and FINDINGS item 9 names the missing item.
+At pin `11cd443` the SDK publishes `horizon:item_energy`
+(`capability:horizon:item_energy` in the surface), so an
+`energy_tablet` item answering the item-energy capability is the
+smallest honest provider, as the chemical capability was for slice 4.
+With the tablet registered, the jar's three cube rows
+(`AEA/IPI/AEA` over the tier alloy, two tablets, the tier ingot or gem
+and the previous tier's cube, `mekanism:mek_data` becoming the port's
+shaped form) carry as slice 28's cables did. **In-game assertion:**
+charge and discharge a tablet through `horizon:item_energy` in a real
+machine slot (buffer before and after parsed), craft an advanced
+energy cube in a real table from a basic cube, two tablets, infused
+alloy and osmium (ingredients consumed, result counted), a wrong-grid
+control leaves the result empty, and a `SELFTEST=energy-tablet` flip
+must fail.
