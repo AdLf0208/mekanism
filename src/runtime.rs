@@ -3907,6 +3907,35 @@ pub fn process_crystal_tick(
     Outcome::Produced
 }
 
+/// Whether a crystallizer could spend energy on this tick's operation,
+/// ignoring the energy itself (the energy slot is what supplies it): its own
+/// tank holds a slurry with a row at the operation's amount and its output
+/// slot has room for the crystal — the pre-energy checks of
+/// [`process_crystal_tick`]. The slice-34 energy drain is gated on this or
+/// on the same checks with the slurry a neighbour would pull this tick (the
+/// support layer peeks, this layer is pure), so a stalled crystallizer
+/// never draws.
+#[must_use]
+pub fn crystallizing_can_work(
+    tank: &Tank,
+    output: &ItemAmount,
+    max_stack: u32,
+    lookup: &dyn Fn(&str) -> Option<CrystallizeRecipe>,
+) -> bool {
+    let Some((chemical, amount)) = tank.held() else {
+        return false;
+    };
+    let Some(recipe) = lookup(chemical).filter(|recipe| recipe.output_count > 0) else {
+        return false;
+    };
+    amount >= recipe.amount
+        && room_for(
+            output,
+            &ItemAmount::new(recipe.output, recipe.output_count),
+            max_stack,
+        ) >= recipe.output_count
+}
+
 /// The clean slurry the crystallizer pulls from a neighbour for the operation it
 /// is about to run: which slurry and how much, or `None` when its own tank
 /// already holds the operation's worth (or holds a chemical with a row that is
@@ -7766,6 +7795,78 @@ mod crystallizer_tests {
             crystallizer_pull(&recipe, &Tank::new("mekanism:dirty_iron", 1_000)),
             None,
             "another slurry is not drawn from"
+        );
+    }
+
+    /// Slice 34: the energy-slot drain gate. A crystallizer whose own tank
+    /// holds a rowed clean slurry at the operation's 200 units and whose
+    /// output slot has room for its crystal could spend this tick, energy
+    /// aside; every shortfall could not.
+    #[test]
+    fn a_crystallizer_that_could_work_is_the_one_that_drains_its_energy_slot() {
+        let slurry = Tank::new("mekanism:clean_iron", 200);
+        assert!(
+            crystallizing_can_work(
+                &slurry,
+                &ItemAmount::default(),
+                64,
+                &crystallizing::recipe_for
+            ),
+            "200 units of a rowed clean slurry and room: one operation can spend"
+        );
+        assert!(
+            crystallizing_can_work(
+                &slurry,
+                &ItemAmount::new("mekanism:crystal_iron", 63),
+                64,
+                &crystallizing::recipe_for
+            ),
+            "one crystal of room left is room enough"
+        );
+        assert!(
+            !crystallizing_can_work(
+                &Tank::new("mekanism:clean_iron", 199),
+                &ItemAmount::default(),
+                64,
+                &crystallizing::recipe_for
+            ),
+            "less slurry than one operation takes (200 units) spends nothing"
+        );
+        assert!(
+            !crystallizing_can_work(
+                &Tank::default(),
+                &ItemAmount::default(),
+                64,
+                &crystallizing::recipe_for
+            ),
+            "an empty tank spends nothing on its own"
+        );
+        assert!(
+            !crystallizing_can_work(
+                &Tank::new("mekanism:dirty_iron", 1_000),
+                &ItemAmount::default(),
+                64,
+                &crystallizing::recipe_for
+            ),
+            "a dirty slurry has no crystallizing row"
+        );
+        assert!(
+            !crystallizing_can_work(
+                &slurry,
+                &ItemAmount::new("mekanism:crystal_iron", 64),
+                64,
+                &crystallizing::recipe_for
+            ),
+            "a full output slot holds the operation (and its energy)"
+        );
+        assert!(
+            !crystallizing_can_work(
+                &slurry,
+                &ItemAmount::new("mekanism:crystal_gold", 1),
+                64,
+                &crystallizing::recipe_for
+            ),
+            "a slot of another crystal has no room for this one"
         );
     }
 

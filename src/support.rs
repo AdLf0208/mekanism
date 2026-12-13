@@ -46,16 +46,16 @@ use crate::runtime::{
     ULTIMATE_PURIFYING_FACTORY_CAPACITY, ULTIMATE_PURIFYING_FACTORY_TANK,
     ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts, UpgradeKind, WASHER_CAPACITY,
     WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER, WashRecipe, clamp_energy,
-    condensentrating, crushing, crystallizer_pull, crystallizing, dissolve_pull, dissolving,
-    dropper_move, energy_after_extract, energy_after_insert, energy_slot_move, enriching,
-    extract_chemical, factory_gas_want, factory_items_can_work, gas_can_work, gas_factory_can_work,
-    gas_items_can_work, gas_pull, infusing, infusing_can_work, infusing_items_can_work,
-    infusing_pull, injecting, insert_chemical, machine_can_work, metallurgic_infusing,
-    operations_per_tick, oxidizing, process_condensentrate_tick, process_crystal_tick,
-    process_dissolve_tick, process_factory_tick, process_gas_factory_tick, process_gas_tick,
-    process_infuse_tick, process_infusing_tick, process_oxidize_tick, process_separate_tick,
-    process_tick, process_wash_tick, purifying, room_for, room_in_tank, separating, smelting,
-    washer_pull, washing, washing_can_work,
+    condensentrating, crushing, crystallizer_pull, crystallizing, crystallizing_can_work,
+    dissolve_pull, dissolving, dropper_move, energy_after_extract, energy_after_insert,
+    energy_slot_move, enriching, extract_chemical, factory_gas_want, factory_items_can_work,
+    gas_can_work, gas_factory_can_work, gas_items_can_work, gas_pull, infusing, infusing_can_work,
+    infusing_items_can_work, infusing_pull, injecting, insert_chemical, machine_can_work,
+    metallurgic_infusing, operations_per_tick, oxidizing, process_condensentrate_tick,
+    process_crystal_tick, process_dissolve_tick, process_factory_tick, process_gas_factory_tick,
+    process_gas_tick, process_infuse_tick, process_infusing_tick, process_oxidize_tick,
+    process_separate_tick, process_tick, process_wash_tick, purifying, room_for, room_in_tank,
+    separating, smelting, washer_pull, washing, washing_can_work,
 };
 
 /// The five blocks of slices 1-3.
@@ -244,8 +244,13 @@ fn factory_energy_slot(processes: usize) -> usize {
 /// fluid-output and slurry-drain container slots.
 const WASHER_ENERGY_SLOT: usize = 0;
 
-/// The crystallizer's one slot: its output.
+/// The crystallizer's output slot.
 const CRYSTAL_SLOT: usize = 0;
+
+/// The crystallizer's energy slot (slice 34): appended after the port's
+/// drawn output slot, where upstream's `EnergyInventorySlot` sits last,
+/// at index 2 after its chemical-fill and output slots.
+const CRYSTALLIZER_ENERGY_SLOT: usize = 1;
 
 /// The dissolution chamber's one slot: the ore (or raw ore) it dissolves.
 const DISSOLVE_SLOT: usize = 0;
@@ -1231,16 +1236,20 @@ pub(crate) fn washer_container() -> ModContainer {
     }
 }
 
-/// The crystallizer's container: one slot, the output the crystal lands in.
-///
-/// Its input is a chemical (the tank), so there is no input slot at all, and the
-/// chemical-fill and energy slots upstream declares are container conveniences
-/// this port does not draw (the same deviation the washer records for its four).
+/// The crystallizer's container (slice 34): the output the crystal lands in
+/// plus the energy slot upstream adds last (`EnergyInventorySlot` at GUI
+/// point 152,5, after its chemical-fill and output slots at upstream
+/// indices 0..1). Its input is a chemical (the tank), so there is no item
+/// input slot; the chemical-fill slot upstream declares is a container
+/// convenience over the same tank this port does not draw (the same
+/// deviation the washer records), so the energy slot appends at index 1
+/// after the port's drawn output. The energy slot is a declared input so
+/// a tablet exchange there stays in place (slice 29's rule).
 pub(crate) fn crystallizer_container() -> ModContainer {
     ModContainer {
-        slots: 1,
-        faces: std::array::from_fn(|_| vec![CRYSTAL_SLOT]),
-        inputs: Vec::new(),
+        slots: 2,
+        faces: std::array::from_fn(|_| vec![CRYSTAL_SLOT, CRYSTALLIZER_ENERGY_SLOT]),
+        inputs: vec![CRYSTALLIZER_ENERGY_SLOT],
         outputs: vec![CRYSTAL_SLOT],
         menu: None,
     }
@@ -3104,12 +3113,14 @@ fn washer_draw(
 }
 
 /// The Chemical Crystallizer's behaviour: one operation at a time over one
-/// 10,000-unit tank of a clean slurry, its own 160,000 FE buffer and one output
-/// slot. The washer's consumer — the slurry is spent when the operation
-/// finishes, and the crystal is an item, not a chemical.
+/// 10,000-unit tank of a clean slurry, its own 160,000 FE buffer, one output
+/// slot and the energy slot appended after it (slice 34). The washer's
+/// consumer — the slurry is spent when the operation finishes, and the
+/// crystal is an item, not a chemical.
 ///
-/// It has no input slot: the tank is its input, as upstream's is. The crystal
-/// leaves through the container's one slot, which is what a hopper pulls from.
+/// It has no item input slot: the tank is its input, as upstream's is. The
+/// crystal leaves through the container's output slot, which is what a
+/// hopper pulls from.
 pub(crate) struct CrystallizerPart;
 
 #[mod_api::horizon_part]
@@ -3130,9 +3141,9 @@ impl BlockEntityPart for CrystallizerPart {
     /// tank, a chemical with no row, too little slurry) is a change and is
     /// written back.
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
-        let resized = event.entity.items.len() != 1;
+        let resized = event.entity.items.len() != 2;
         if resized {
-            event.entity.items.resize(1, None);
+            event.entity.items.resize(2, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
         let mut machine = read_machine(&saved, CRYSTALLIZER_CAPACITY);
@@ -3140,6 +3151,24 @@ impl BlockEntityPart for CrystallizerPart {
         let mut tank = read_tank(&saved);
         let mut output = slot_stack(&*host, event.entity.items[CRYSTAL_SLOT].as_ref());
         let limit = stack_limit(&*host, &output);
+        // Slice 34: the energy slot's tablet tops the buffer up before the
+        // neighbour pull and the operation spend that tick (upstream's
+        // fill-before-process order in the port's pull shape), gated on the
+        // operation being able to spend with its own tank or a neighbour's
+        // peeked slurry.
+        let can_work = crystallizing_can_work(&tank, &output, limit, &crystallizing::recipe_for)
+            || crystallizer_neighbour_can_work(host, event.pos, &tank, &output, limit);
+        let drained = if can_work {
+            drain_energy_slot_at(
+                host,
+                &mut event.entity.items,
+                CRYSTALLIZER_ENERGY_SLOT,
+                &mut machine.energy,
+                CRYSTALLIZER_CAPACITY,
+            )
+        } else {
+            0
+        };
         let pulled = crystallizer_draw(&machine, &mut tank, &output, limit, host, event.pos);
         let outcome = process_crystal_tick(
             &mut machine,
@@ -3159,9 +3188,35 @@ impl BlockEntityPart for CrystallizerPart {
             outcome,
             Outcome::Idle(IdleReason::NoEnergy | IdleReason::NoOutputSpace)
         );
-        if idle && pulled == 0 && !resized {
+        if idle && pulled == 0 && drained == 0 && !resized {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
+    }
+}
+
+/// Whether the crystallizer could work this tick on a slurry a neighbour
+/// holds: its output slot has room for the crystal and a neighbour actually
+/// holds some of a rowed clean slurry the draw would pull (the tank's own
+/// slurry topped up, or any slurry whose crystal fits an empty tank).
+/// Read-only — the draw that follows moves it. The slice-34 drain gate's
+/// neighbour half, beside [`crystallizing_can_work`]'s own-tank form.
+fn crystallizer_neighbour_can_work(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    tank: &Tank,
+    output: &ItemAmount,
+    limit: u32,
+) -> bool {
+    match tank.held() {
+        Some((held, amount)) => {
+            let Some(recipe) = crystallizing::recipe_for(held) else {
+                return false;
+            };
+            room_for(output, &crystal_of(&recipe), limit) >= recipe.output_count
+                && (amount >= recipe.amount || neighbour_chemical_present(host, pos, &[held]))
+        }
+        None => crystallizing::slurries_that_fit(output, limit)
+            .any(|slurry| neighbour_chemical_present(host, pos, &[slurry])),
     }
 }
 
@@ -5150,6 +5205,8 @@ fn energy_slot_at(host: &dyn Host, pos: [i32; 3]) -> usize {
         .map_or_else(String::new, |block| block.id(host));
     if id == WASHER {
         WASHER_ENERGY_SLOT
+    } else if id == CRYSTALLIZER {
+        CRYSTALLIZER_ENERGY_SLOT
     } else if is_factory(&id) {
         factory_energy_slot(factory_processes_for(&id))
     } else {
@@ -6512,23 +6569,47 @@ mod crystallizer_support_tests {
         );
     }
 
-    /// Its container is one output slot and no input: its input is the tank, so
-    /// automation may pull the crystal and cannot push an item into nothing.
+    /// Its container is the output slot plus the energy slot (slice 34):
+    /// its input is the tank, so there is no item input slot, and automation
+    /// may pull the crystal from the output.
     #[test]
-    fn the_crystallizer_declares_one_output_slot_and_no_input() {
+    fn the_crystallizer_declares_its_output_and_energy_slots() {
         let container = crystallizer_container();
-        assert_eq!(container.slots, 1);
+        assert_eq!(container.slots, 2);
         assert_eq!(container.outputs, vec![CRYSTAL_SLOT]);
-        assert!(
-            container.inputs.is_empty(),
-            "the machine's input is a chemical, so there is no input slot"
+        assert_eq!(
+            container.inputs,
+            vec![CRYSTALLIZER_ENERGY_SLOT],
+            "the only declared input is the energy slot, so a tablet exchange there stays in place"
         );
         assert_eq!(
             container.faces,
-            std::array::from_fn(|_| vec![CRYSTAL_SLOT]),
+            std::array::from_fn(|_| vec![CRYSTAL_SLOT, CRYSTALLIZER_ENERGY_SLOT]),
             "every face reaches the output: a hopper under it takes the crystal"
         );
-        assert_eq!(container.menu, None, "one slot is not a menu");
+        assert_eq!(container.menu, None, "no vanilla menu is drawn");
+    }
+
+    /// Slice 34: the crystallizer's container gains its energy slot after
+    /// the port's drawn output slot (upstream's index 2, after its
+    /// chemical-fill and output slots; the fill slot is a convenience over
+    /// the same tank), declared an input so a tablet exchange there stays
+    /// in place (slice 29's rule).
+    #[test]
+    fn the_crystallizer_declares_its_energy_slot_after_its_output() {
+        let container = crystallizer_container();
+        assert_eq!(container.slots, 2, "output plus the energy slot");
+        assert_eq!(
+            CRYSTALLIZER_ENERGY_SLOT, 1,
+            "appended after the port's drawn output slot"
+        );
+        assert_eq!(container.inputs, vec![CRYSTALLIZER_ENERGY_SLOT]);
+        assert_eq!(container.outputs, vec![CRYSTAL_SLOT]);
+        assert_eq!(
+            container.faces,
+            std::array::from_fn(|_| vec![CRYSTAL_SLOT, CRYSTALLIZER_ENERGY_SLOT]),
+            "every face reaches the output and the energy slot"
+        );
     }
 
     /// The `/mekanism info` line the in-game leg asserts, with the jar's own

@@ -7434,3 +7434,225 @@ operation (200 ticks x 400 FE) the tablet falls by exactly what the
 buffer lacked, one crystal lands in the output slot, an empty tablet
 beside a refilled tank makes nothing, and a
 `SELFTEST=energy-slot-crystal` flip must fail.
+
+## Slice 34 — the Chemical Crystallizer drains its energy slot (0.2.34, 2026-12-13)
+
+### The scope authority, quoted
+
+Slice 33's *Next slice* above: an energy slot (and its drain) for the
+Chemical Crystallizer, the next of the narrowed FINDINGS item 9
+remainder, with its assertion quoted there (a tablet at a parsed
+charge in a Chemical Crystallizer's energy slot, its tank holding a
+parsed 200 units of a clean slurry and no cube or cable beside it:
+over one 80,000 FE operation the tablet falls by exactly what the
+buffer lacked, one crystal lands in the output slot, an empty tablet
+beside a refilled tank makes nothing, and a
+`SELFTEST=energy-slot-crystal` flip must fail).
+
+### Gate first (jar + pin, logged before any code)
+
+Jar (`slice34-gate-*.log`): `TileEntityChemicalCrystallizer` extends
+`TileEntityProgressMachine` and declares its own
+`BASE_TICKS_REQUIRED = 200` and `MAX_CHEMICAL = 10000`.
+`getInitialInventory` order: `ChemicalInventorySlot.fill inputSlot`
+(8,65) index 0, `OutputInventorySlot outputSlot` (129,57) index 1,
+`EnergyInventorySlot.fillOrConvert energySlot` (152,5) index 2.
+`onUpdateServer`: super, then `energySlot.fillContainerOrConvert()`,
+then `inputSlot.fillTank()`, then the recipe cache. The fill is slice
+30's rule: min(buffer needed, tablet 5,000 per call, held), once a
+tick before that tick's spend; a full buffer preserves the tablet, an
+empty one moves 0.
+
+The 80,000 FE figure, re-derived rather than inherited:
+`UsageConfig.chemicalCrystallizer` is **400L** and
+`StorageConfig.chemicalCrystallizer` is **160,000L, 1** (javap on the
+jar's config classes, `slice34-gate-jar-UsageConfig-c.log` /
+`StorageConfig-c.log`). Upstream's operation is the crystallizer's
+own `BASE_TICKS_REQUIRED` 200 x 400 FE/t = **80,000 FE**. The port's
+`CRYSTALLIZER_OPERATION` is the same 200 ticks x 400 FE/t, the shape
+slice 9 shipped and its sweeps prove per row in game. Port-versus-
+upstream honesty: unlike the washer (CachedRecipe-based, no required
+ticks on its class, so its 40,000 FE is the port's recorded shape),
+the crystallizer class itself sets 200, so the port's 80,000 FE
+coincides with upstream's own figure derived from its jar config and
+its own constant. A 0 buffer with a rowed clean slurry at 200 units
+in the tank, output room, and a tablet holding 80,000 falls exactly
+80,000 over one operation.
+
+Pin `11cd443`, crystallizer part: tablet `ITEM_ENERGY` register/read
+**PRESENT** (slice 29); the tick payload's own slot stack component
+read/write **PRESENT** (`CrystallizerPart` already writes its output
+through `event.entity.items`; `ItemStack::components`/
+`set_components` public at the pin — the slice-30/31/32/33 payload
+route); the buffer through the saved `energy` int **PRESENT**
+(`CRYSTALLIZER_CAPACITY` 160,000); its own tank **PRESENT**
+(`read_tank`, predicate `crystallizing::accepts`); a read-only
+neighbour chemical peek **PRESENT** (`neighbour_chemical_present`,
+the `crystallizer_draw` pull route read-only); container declaration
+**PRESENT** today with one slot — appending the energy slot at 1 is
+one change in this port, no new pin symbol, and `/mekanism tablet`
+resolution needs the crystallizer branch in `energy_slot_at`. The
+own-slot capability during its own tick stays ABSENT as a route
+(slice 30) — the payload route landed instead. No
+`blocked(<symbol>)`.
+
+Port-layout note: this port draws the crystallizer's output slot at
+`container.0` (slice 9), so following slices 32–33 (keep the port's
+drawn indices, append the energy slot after them) its energy slot is
+`container.1`. Upstream's index 2 is the deviation: its preceding
+chemical-fill slot is a container convenience over the same tank.
+
+### What the slice ships
+
+- `runtime::crystallizing_can_work` (+1 test; TDD red first,
+  `slice34-unit-red-forwarded.log`: 10 errors, EXIT:101 forwarded):
+  the pre-energy checks of `process_crystal_tick` — own tank holds a
+  rowed clean slurry at the operation's 200 units, output slot has
+  room for its crystal.
+- `support::drain_energy_slot_at` called in
+  `CrystallizerPart::block_entity_tick` before `crystallizer_draw` /
+  `process_crystal_tick`, at `CRYSTALLIZER_ENERGY_SLOT`, gated on
+  `crystallizing_can_work` or `crystallizer_neighbour_can_work` (the
+  same checks with a peeked neighbour slurry the draw would pull); a
+  drained or resized tick is never `Unchanged`. The payload resizes
+  to two slots.
+- `crystallizer_container` declares the energy slot after the output
+  (declared input, slice 29's rule; every face reaches both slots),
+  and `/mekanism tablet read|charge|discharge` resolve a
+  crystallizer's slot from the block at the position.
+- This narrows FINDINGS item 9's fluid remainder to five: the
+  dissolution chamber, oxidizer, chemical infuser, separator and
+  condensentrator remain.
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| tablet in a Chemical Crystallizer energy slot (container.1) at a parsed 80,000 FE, own tank holding a parsed rowed 200 units of clean_iron, no cube/cable: falls exactly 80,000 over one operation, one crystal_iron out | **tested** | `energy_tablet holds 80000/1000000 FE` before (charging cube removed, read back `minecraft:air`), `inserted 200 mekanism:clean_iron into mekanism:chemical_crystallizer (200/10000)`, then `0/160000 FE, progress 0/200, input empty x0, output mekanism:crystal_iron x1`, tablet `0/1000000 FE`, saved `amount` 0 and `energy` 0, own tank `holds nothing 0/10000` (`e2e-slice34-energycrystal.log` S2) |
+| empty tablet beside a second filled crystallizer makes nothing | **tested** | `0/160000 FE, progress 0/200, input mekanism:clean_iron x200, output empty x0`, saved `amount` 200 and `energy` 0, tablet 0, own tank `holds mekanism:clean_iron 200/10000` parsed (same leg, S3) |
+| the counterfactual can fail | **tested** | `SELFTEST=energy-slot-crystal` expects the empty tablet to crystallize -> FAIL + EXIT:1 (`e2e-slice34-energycrystal-selftest.log`) |
+| slice-33 washer unchanged on these bytes | **tested** | `e2e-slice34-energyfluid.log` PASS + EXIT:0 |
+| slice-32 factories unchanged | **tested** | `e2e-slice34-energyfactory.log` PASS + EXIT:0 |
+| slice-31 gas machines + infuser drain unchanged | **tested** | `e2e-slice34-energyslotgas.log` PASS + EXIT:0 |
+| slice-30 smelter energy slot unchanged | **tested** | `e2e-slice34-energyslot.log` PASS + EXIT:0 |
+| tablet charge/discharge commands unchanged, now incl. the crystallizer | **tested** | `e2e-slice34-energytablet.log` PASS + EXIT:0; crystallizer charging exercised in S1 of the energycrystal leg (`tablet charge` into container.1, parsed 5,000 a call to 80,000) |
+| cable-tier, tiercrafting, circuits, infuser, factories legs on the 0.2.34 bytes | **tested** | all PASS + EXIT:0 (`e2e-slice34-cabletiers.log`, `e2e-slice34-tiercrafting.log`, `e2e-slice34-circuits.log`, `e2e-slice34-infuser.log`, `e2e-slice34-factories.log`) |
+| energy-slot drain on the dissolution chamber, oxidizer, chemical infuser, separator and condensentrator | **not ported** | gated PRESENT at the pin in slice 33 (payload route, per-part surfaces there) but deferred by this brief's crystallizer minimum; recorded deviation below and FINDINGS item 9 narrowed to exactly these five |
+
+### The ladder (pin `11cd443`; forwarded first, scoped-local only after a logged forwarded failure)
+
+| Step | Command | Result |
+|---|---|---|
+| runtime tests (RED) | `cargo test --offline` on the untouched functions | **10 errors**, EXIT:101 forwarded (`slice34-unit-red-forwarded.log`) |
+| tests / lints / format | `cargo test --offline`, `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded, `BUILD_LOCAL` unset) | **209 passed** (was 207), clippy exit 0, fmt clean after re-wrapping my two support spots (`slice34-unit-forwarded.log`, `slice34-clippy-forwarded.log`, `slice34-fmt-forwarded.log`) |
+| recipe tables / census | `tools/slice20-checks.sh` forwarded (step `probe`) | green: all generators/carries, block tags, recipe types ok (`slice34-recipe-tables-forwarded.log`) |
+| package, twice | `rm -f Cargo.lock && cargo horizon-mod build` (forwarded) | **383,528 B**, 606 entries, `cmp` identical twice (`slice34-build.log`, `slice34-build-second.log`) |
+| registry check | forwarded (step `check`) | exit 0 (`slice34-check.log`: `0.2.34`, format pin `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`) |
+| fits, the pin | forwarded fits-at-pin failed (remote: no SDK release for a build starting 11cd443, FITS_EXIT:2, `slice34-fits.log` attempt overwritten by the scoped-local run), then scoped-local `BUILD_LOCAL=1` with `HORIZON_SDK_BASE` at the channel | `11cd443 made for`, FITS_EXIT:0 (`slice34-fits.log`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0 (`slice34-verify-package.log`) |
+| launcher build | forwarded attempt failed (remote cwd has no `launcher-game.sh`, EXIT:127, `slice34-launcher-build-forwarded.log`), then scoped-local | `native-11cd443-d6c765e83cd9`, mekanism 0.2.34 (`slice34-launcher-build.log`) |
+| energy-crystal leg | `tools/e2e-energycrystal.sh` (slot e2e step; forwarded attempt failed logged — EXIT:127 remote path, `slice34-e2e-energycrystal-forwarded.log`, then scoped-local `BUILD_LOCAL=1`) | **PASS + EXIT:0** (`e2e-slice34-energycrystal.log`) |
+| energy-crystal counterfactual | `SELFTEST=energy-slot-crystal` on the same leg (scoped-local, same forwarded e2e failure) | **FAIL + EXIT:1** (`e2e-slice34-energycrystal-selftest.log`) |
+| energyfluid / energyfactory / energyslotgas / smelter / tablet-command / cable-tier / bounded legs | `tools/e2e-energyfluid.sh`, `tools/e2e-energyfactory.sh`, `tools/e2e-energyslotgas.sh`, `tools/e2e-energyslot.sh`, `tools/e2e-energytablet.sh`, `tools/e2e-cabletiers.sh`, `tools/e2e-tiercrafting.sh`, `tools/e2e-circuits.sh`, `tools/e2e-infuser.sh`, `tools/e2e-factories.sh` (scoped-local slot e2e steps, per the slices 30–33 e2e precedent) | all **PASS + EXIT:0** on the 0.2.34 bytes (`e2e-slice34-*.log`) |
+
+Scoped-local steps this slice: `fits` at the pin, the launcher build
+and the e2e legs (after the logged forwarded failures above); unit,
+clippy, fmt, recipe tables, package builds and the registry check
+forwarded with `BUILD_LOCAL` unset. No screenshot was taken (legs are
+`--offscreen` with parsed `ctl` replies), so no visual claim is made.
+
+### Harness defects fixed (this port's own, not upstream)
+
+- **The recipe-tables step name** (first attempt, log overwritten by
+  the corrected forwarded run): step `run` is not forwarded and ran
+  from the campaign root (`bash: tools/slice20-checks.sh: No such
+  file or directory`, EXIT:127). The corrected run uses the forwarded
+  step `probe` with the port-relative path and is green. No port
+  behaviour was involved.
+- **The fits-at-pin forwarded failure** is a remote SDK-index gap
+  (no SDK release for a build starting 11cd443 remotely), logged
+  above; the scoped-local fits at the pin is the proof, as in slices
+  30–33 for their forwarded failures.
+- **The stale Nov-21 log again:** `e2e-attempt-idle-timeout.log` (no
+  EXIT line, sha256 `f60a195c...cc40b`, the same bytes slices 30–33
+  rename-preserved) had reappeared in the evidence dir, failing the
+  strict log gate. It is rename-preserved again as
+  `.log.stale-noexit11`, bytes untouched.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The jar's slot semantics (needed-capped
+top-up a tick before processing, 5,000 a call, crystallizer energy
+slot last at index 2 after its chemical-fill and output slots) and
+its own 200-tick operation at 400 FE/t are upstream's own.
+
+### Deviations this slice records
+
+- **Gated drain, slurry and output room included.** Upstream tops
+  the buffer up every tick whether or not the machine can work; this
+  port drains only when the operation could spend this tick — a
+  rowed clean slurry at the operation's 200 units (own tank, or a
+  peeked neighbour the pull would draw from) and room for the
+  crystal. The slice-30/31/32/33 precedent, extended to the
+  crystallizer's own checks.
+- **Port slot order.** Upstream's crystallizer energy slot is index
+  2 after its chemical-fill and output slots; this port never drew
+  the chemical-fill slot (its tank is the interface), so its energy
+  slot appends at `container.1` after the drawn output slot (slices
+  32–33 precedent).
+- **Payload edit, single tablet.** As slices 30–33: only a count-1
+  tablet drains.
+- **The other five fluid machines unchanged.** The dissolution
+  chamber, oxidizer, chemical infuser, separator and
+  condensentrator draw no energy slot in this port yet; their pin
+  surfaces were gated PRESENT in slice 33 (payload route) and their
+  drain is the next slices' work. FINDINGS item 9 is narrowed to
+  exactly those five.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+### Changelog (0.2.34) — supersedes 0.2.33
+
+> **0.2.34 — the Chemical Crystallizer drains its energy slot on tick.**
+> The crystallizer gains the energy-battery slot appended after its
+> output slot in its container, and its tick tops the buffer up from
+> a tablet there before the neighbour pull and the operation spend —
+> upstream's `TileEntityChemicalCrystallizer` order, at most the
+> buffer room and the tablet charge rate (5,000 FE) a tick, nothing
+> from a full buffer or an empty tablet, and nothing unless a rowed
+> clean slurry at 200 units and output room could spend that tick.
+> The `/mekanism tablet` commands resolve a crystallizer's slot from
+> the block at the position. Proven in game: a parsed 80,000 FE
+> tablet in a crystallizer with no cube or cable falls exactly
+> 80,000 FE over one operation (200 ticks x 400 FE, the jar's own
+> BASE_TICKS_REQUIRED and usage) for one crystal_iron (200 units of
+> clean_iron spent at the finish), an empty tablet beside a second
+> filled crystallizer makes nothing, and
+> SELFTEST=energy-slot-crystal fails as required. Package: **606
+> entries, 383,528 B**, sha256
+> `fe32e5f37952541292feb17cd69bdaa81579ba3d8bd211c4fb57c79be8b63a5a`;
+> at pin `11cd443`; 209 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** an energy slot (and its drain) for the Chemical
+Dissolution Chamber — the next of the narrowed FINDINGS item 9
+remainder (five machines). Upstream its container is
+`[ChemicalInventorySlot.fillOrConvert gasInputSlot,
+InputInventorySlot inputSlot, ChemicalInventorySlot.drain
+outputSlot, EnergyInventorySlot energySlot]` (index 3, slice-33
+gate); this port draws the ore input slot at 0, so the energy slot
+appends at 1 behind `DissolutionPart`'s own can-work check (a rowed
+ore, its sulfuric-acid tank holding what one operation spends,
+output tank room), with the operation FE re-derived from the jar at
+the gate. **Why it fits the tier:** a machines-shaped slot on a Part
+that already exists, extending the washer and crystallizer slices to
+the slurry chain's other head; the oxidizer, chemical infuser,
+separator and condensentrator follow in the same gate.
+**In-game assertion:** a tablet at a parsed charge in a Chemical
+Dissolution Chamber's energy slot, an ore in its input slot and its
+acid tank filled parsed, no cube or cable beside it: over one
+operation the tablet falls by exactly what the buffer lacked, the
+dirty slurry lands in its output tank parsed, an empty tablet beside
+a refilled chamber makes nothing, and a
+`SELFTEST=energy-slot-dissolution` flip must fail.
