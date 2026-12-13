@@ -8,9 +8,10 @@
 use mod_api::{
     BlockEntityPart, BlockEntityTickEvent, BlockEntityTickReply, BlockEntityTicksEvent, BlockPart,
     BlockSide, Capability, CommandSource, Compound, Direction, ENERGY, EnergyHandler, FLUIDS,
-    FluidKey, FluidResource, FluidStack, Hand, Host, HostTransaction, Identifier,
-    ItemComponentHandler, ItemPlace, ItemResource, ItemStack, ModContainer, ModEnergyBuffer,
-    ModFluidTanks, Registrar, RegistrationContext, ResourceHandler, ServerHost, Tag, Transaction,
+    FluidKey, FluidResource, FluidStack, Hand, Host, HostTransaction, ITEM_ENERGY, Identifier,
+    ItemComponentEnergy, ItemComponentHandler, ItemPlace, ItemResource, ItemStack, ModContainer,
+    ModEnergyBuffer, ModFluidTanks, Registrar, RegistrationContext, ResourceHandler, ServerHost,
+    Tag, Transaction,
 };
 
 use std::sync::Mutex;
@@ -39,19 +40,20 @@ use crate::runtime::{
     PURIFY_TANK, PURIFY_TICKS, PURIFYING_FACTORY_CAPACITY, PURIFYING_FACTORY_TANK,
     SEPARATOR_CAPACITY, SEPARATOR_FLUID, SEPARATOR_GAS, SEPARATOR_OPERATION, SEPARATOR_TICKS,
     SLURRIES, SMELTER_CAPACITY, SMELTER_OPERATION, SMELTER_TICKS, SMELTING_FACTORY_CAPACITY,
-    TANK_CAPACITY, Tank, ULTIMATE_CRUSHING_FACTORY_CAPACITY, ULTIMATE_ENRICHING_FACTORY_CAPACITY,
-    ULTIMATE_FACTORY_PROCESSES, ULTIMATE_INJECTING_FACTORY_CAPACITY,
-    ULTIMATE_INJECTING_FACTORY_TANK, ULTIMATE_PURIFYING_FACTORY_CAPACITY,
-    ULTIMATE_PURIFYING_FACTORY_TANK, ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts,
-    UpgradeKind, WASHER_CAPACITY, WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER,
-    WATER, clamp_energy, condensentrating, crushing, crystallizer_pull, crystallizing,
-    dissolve_pull, dissolving, dropper_move, energy_after_extract, energy_after_insert, enriching,
-    extract_chemical, factory_gas_want, gas_pull, infusing, infusing_pull, injecting,
-    insert_chemical, metallurgic_infusing, operations_per_tick, oxidizing,
-    process_condensentrate_tick, process_crystal_tick, process_dissolve_tick, process_factory_tick,
-    process_gas_factory_tick, process_gas_tick, process_infuse_tick, process_infusing_tick,
-    process_oxidize_tick, process_separate_tick, process_tick, process_wash_tick, purifying,
-    room_for, room_in_tank, separating, smelting, washer_pull, washing,
+    TABLET_CAPACITY, TABLET_CHARGE_RATE, TANK_CAPACITY, Tank, ULTIMATE_CRUSHING_FACTORY_CAPACITY,
+    ULTIMATE_ENRICHING_FACTORY_CAPACITY, ULTIMATE_FACTORY_PROCESSES,
+    ULTIMATE_INJECTING_FACTORY_CAPACITY, ULTIMATE_INJECTING_FACTORY_TANK,
+    ULTIMATE_PURIFYING_FACTORY_CAPACITY, ULTIMATE_PURIFYING_FACTORY_TANK,
+    ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts, UpgradeKind, WASHER_CAPACITY,
+    WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER, clamp_energy,
+    condensentrating, crushing, crystallizer_pull, crystallizing, dissolve_pull, dissolving,
+    dropper_move, energy_after_extract, energy_after_insert, enriching, extract_chemical,
+    factory_gas_want, gas_pull, infusing, infusing_pull, injecting, insert_chemical,
+    metallurgic_infusing, operations_per_tick, oxidizing, process_condensentrate_tick,
+    process_crystal_tick, process_dissolve_tick, process_factory_tick, process_gas_factory_tick,
+    process_gas_tick, process_infuse_tick, process_infusing_tick, process_oxidize_tick,
+    process_separate_tick, process_tick, process_wash_tick, purifying, room_for, room_in_tank,
+    separating, smelting, washer_pull, washing,
 };
 
 /// The five blocks of slices 1-3.
@@ -77,6 +79,21 @@ pub(crate) const CRUSHER: &str = "mekanism:crusher";
 /// answers [`CHEMICAL`], and the Gauge Dropper, the mod's own chemical container.
 pub(crate) const CHEMICAL_TANK: &str = "mekanism:basic_chemical_tank";
 pub(crate) const GAUGE_DROPPER: &str = "mekanism:gauge_dropper";
+
+/// Slice 29's item: the Energy Tablet, upstream's `ItemEnergized` battery —
+/// a plain item whose charge answers the game's own [`ITEM_ENERGY`] capability
+/// (1,000,000 FE, 5,000 a call either way: `GearConfig`).
+pub(crate) const ENERGY_TABLET: &str = "mekanism:energy_tablet";
+
+/// The component the tablet's charge lives in: one int, the shape the stock
+/// `ItemComponentEnergy` handler reads and rewrites.
+const TABLET_COMPONENT: &str = "mekanism:energy";
+
+/// The tablet charge's component id.
+fn tablet_component() -> mod_api::ComponentId {
+    mod_api::ComponentId::new(TABLET_COMPONENT)
+        .expect("`mekanism:energy` is a namespaced component id")
+}
 
 /// Slice 5's machine: the consumer of the chemical capability.
 pub(crate) const INJECTION: &str = "mekanism:chemical_injection_chamber";
@@ -543,6 +560,20 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
     });
     registrar.item_capability(&ITEM_CHEMICAL, GAUGE_DROPPER, |_, place| {
         Some(Box::new(ItemChemicalTank(place.clone())) as Box<dyn ResourceHandler<Chemical>>)
+    });
+    // Slice 29: the Energy Tablet answers the game's `horizon:item_energy`
+    // with the stock component handler — capacity and per-call rate from the
+    // jar's GearConfig, both ways (upstream's container predicates are
+    // `alwaysTrue`). A charger reaches it from any item place: a machine's
+    // energy slot here, a hand or another mod's slot the same way.
+    registrar.item_capability(&ITEM_ENERGY, ENERGY_TABLET, |_, place| {
+        Some(Box::new(ItemComponentEnergy::new(
+            place.clone(),
+            tablet_component(),
+            TABLET_CAPACITY,
+            TABLET_CHARGE_RATE,
+            TABLET_CHARGE_RATE,
+        )) as Box<dyn EnergyHandler>)
     });
     // Slice 5: the Chemical Injection Chamber. The same machine shape as the
     // three above — a container, an insert-only buffer, a 200-tick operation —
@@ -1135,7 +1166,10 @@ pub(crate) fn container() -> ModContainer {
     ModContainer {
         slots: MENU_SLOTS,
         faces: std::array::from_fn(|_| all.clone()),
-        inputs: vec![INPUT_SLOT],
+        // The middle slot is the machine's energy slot (upstream's battery
+        // slot): it takes items, so an `ITEM_ENERGY` exchange into a tablet
+        // there stays there instead of spilling to the input slot.
+        inputs: vec![INPUT_SLOT, UNUSED_SLOT],
         outputs: vec![OUTPUT_SLOT],
         menu: Some("minecraft:furnace".to_owned()),
     }
@@ -4770,6 +4804,140 @@ fn water_resource() -> Option<FluidResource> {
         .map(|key| FluidResource::of(&FluidStack::new(*key, 1)))
 }
 
+/// The energy tablet in a machine's energy slot (the menu's unused middle
+/// slot), reached through [`ITEM_ENERGY`] as any charger reaches it; `None`
+/// when no level answers or the slot holds no tablet.
+fn tablet_in_slot(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+) -> Option<Capability<dyn EnergyHandler>> {
+    let level = host.level(host.dimension())?;
+    let place = ItemPlace::BlockEntity {
+        level,
+        pos,
+        side: None,
+        slot: UNUSED_SLOT,
+    };
+    place.capability(host, &ITEM_ENERGY)
+}
+
+/// `/mekanism tablet read <pos>`: what the tablet in the machine's energy
+/// slot holds, read through [`ITEM_ENERGY`].
+pub(crate) fn tablet_readout(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
+    let Some(tablet) = tablet_in_slot(host, pos) else {
+        return format!(
+            "tablet: no energy tablet in the energy slot at {} {} {}",
+            pos[0], pos[1], pos[2]
+        );
+    };
+    format!(
+        "tablet: energy_tablet holds {}/{} FE",
+        tablet.amount(host),
+        tablet.capacity(host)
+    )
+}
+
+/// `/mekanism tablet charge <amount> <pos>` (op): charge the energy slot's
+/// tablet from the first neighbouring block that answers [`ENERGY`] with
+/// energy to give, through both capabilities in one transaction — the amount
+/// a call moves is the smaller of the source's extract and the tablet's
+/// charge rate, and what the tablet refuses goes back to the source.
+pub(crate) fn tablet_charge(host: &mut dyn ServerHost, pos: [i32; 3], amount: u32) -> String {
+    let Some(level) = host.level(host.dimension()) else {
+        return format!("tablet: no level for {pos:?}");
+    };
+    let Some(tablet) = tablet_in_slot(host, pos) else {
+        return format!(
+            "tablet: no energy tablet in the energy slot at {} {} {}",
+            pos[0], pos[1], pos[2]
+        );
+    };
+    let mut source: Option<(Capability<dyn EnergyHandler>, [i32; 3])> = None;
+    for face in Direction::ALL {
+        let [dx, dy, dz] = face.normal();
+        let at = [pos[0] + dx, pos[1] + dy, pos[2] + dz];
+        if let Some(handler) = level.capability(host, &ENERGY, at, Some(face.opposite()))
+            && handler.amount(host) > 0
+        {
+            source = Some((handler, at));
+            break;
+        }
+    }
+    let Some((source_handler, source_pos)) = source else {
+        return format!(
+            "tablet: no energy source beside {} {} {}",
+            pos[0], pos[1], pos[2]
+        );
+    };
+    let source_block = level
+        .block(&*host, source_pos)
+        .map_or_else(|| "nothing".to_owned(), |id| id.id(&*host));
+    let went = host.transaction(|host, tx| {
+        let came = source_handler.extract(host, tx, amount);
+        if came == 0 {
+            return Ok::<u32, ()>(0);
+        }
+        let went = tablet.insert(host, tx, came);
+        if went < came {
+            let _ = source_handler.insert(host, tx, came - went);
+        }
+        Ok(went)
+    });
+    let went = went.unwrap_or(0);
+    format!(
+        "tablet: charged {went} FE into the energy_tablet \
+         (tablet {}/{}, {source_block} {}/{})",
+        tablet.amount(host),
+        tablet.capacity(host),
+        source_handler.amount(host),
+        source_handler.capacity(host),
+    )
+}
+
+/// `/mekanism tablet discharge <amount> <pos>` (op): discharge the energy
+/// slot's tablet into the machine's own buffer at `pos`, through
+/// [`ITEM_ENERGY`] out and [`ENERGY`] in, in one transaction.
+pub(crate) fn tablet_discharge(host: &mut dyn ServerHost, pos: [i32; 3], amount: u32) -> String {
+    let Some(level) = host.level(host.dimension()) else {
+        return format!("tablet: no level for {pos:?}");
+    };
+    let Some(tablet) = tablet_in_slot(host, pos) else {
+        return format!(
+            "tablet: no energy tablet in the energy slot at {} {} {}",
+            pos[0], pos[1], pos[2]
+        );
+    };
+    let block = level
+        .block(&*host, pos)
+        .map_or_else(|| "nothing".to_owned(), |id| id.id(&*host));
+    let Some(machine) = level.capability(host, &ENERGY, pos, None) else {
+        return format!(
+            "tablet: no energy handler at {} {} {}",
+            pos[0], pos[1], pos[2]
+        );
+    };
+    let went = host.transaction(|host, tx| {
+        let came = tablet.extract(host, tx, amount);
+        if came == 0 {
+            return Ok::<u32, ()>(0);
+        }
+        let went = machine.insert(host, tx, came);
+        if went < came {
+            let _ = tablet.insert(host, tx, came - went);
+        }
+        Ok(went)
+    });
+    let went = went.unwrap_or(0);
+    format!(
+        "tablet: discharged {went} FE into {block} \
+         (tablet {}/{}, {block} {}/{})",
+        tablet.amount(host),
+        tablet.capacity(host),
+        machine.amount(host),
+        machine.capacity(host),
+    )
+}
+
 /// A fluid's registry name for a readout (`minecraft:water`).
 fn fluid_name(host: &dyn Host, resource: &FluidResource) -> String {
     match resource.fluid().key() {
@@ -5420,8 +5588,8 @@ mod tests {
         );
         assert_eq!(
             container.inputs,
-            vec![INPUT_SLOT],
-            "automation fills the input"
+            vec![INPUT_SLOT, UNUSED_SLOT],
+            "automation fills the input and the energy slot"
         );
         assert_eq!(container.outputs, vec![OUTPUT_SLOT], "and takes the output");
         assert_eq!(
@@ -6433,7 +6601,7 @@ mod metallurgic_glue_tests {
         );
         let container = container();
         assert_eq!(container.slots, 3);
-        assert_eq!(container.inputs, vec![INPUT_SLOT]);
+        assert_eq!(container.inputs, vec![INPUT_SLOT, UNUSED_SLOT]);
         assert_eq!(container.outputs, vec![OUTPUT_SLOT]);
         assert_eq!(container.menu.as_deref(), Some("minecraft:furnace"));
     }

@@ -2247,6 +2247,32 @@ pub fn dropper_move(amount: u32) -> u32 {
     amount.min(DROPPER_TRANSFER)
 }
 
+/// What the Energy Tablet holds (`GearConfig.tabletMaxEnergy`).
+pub const TABLET_CAPACITY: u32 = 1_000_000;
+
+/// How much one Energy Tablet call moves, in or out (`GearConfig.tabletChargeRate`):
+/// upstream's energy container takes `alwaysTrue` predicates both ways and this
+/// rate as the per-call limit.
+pub const TABLET_CHARGE_RATE: u32 = 5_000;
+
+/// One charge call on a tablet holding `held`: how much of `asked` goes in (at
+/// most the charge rate and the room left) and what it then holds.
+#[must_use]
+pub fn tablet_insert(held: u32, asked: u32) -> (u32, u32) {
+    let moved = asked
+        .min(TABLET_CHARGE_RATE)
+        .min(TABLET_CAPACITY.saturating_sub(held));
+    (held + moved, moved)
+}
+
+/// One discharge call on a tablet holding `held`: how much of `asked` comes
+/// out (at most the charge rate and what is held) and what it then holds.
+#[must_use]
+pub fn tablet_extract(held: u32, asked: u32) -> (u32, u32) {
+    let moved = asked.min(TABLET_CHARGE_RATE).min(held);
+    (held - moved, moved)
+}
+
 /// Puts up to `amount` of `chemical` into `tank`, up to `capacity`: how much
 /// went in.
 ///
@@ -5528,6 +5554,40 @@ mod chemical_tests {
             Ok(DROPPER_CAPACITY - 1_000),
             "and its capacity is 16,000"
         );
+    }
+}
+
+#[cfg(test)]
+mod tablet_tests {
+    use super::*;
+
+    /// The jar's energy tablet: `GearConfig.tabletMaxEnergy` (1,000,000) and
+    /// `tabletChargeRate` (5,000 a call, both ways).
+    #[test]
+    fn the_tablet_numbers_are_the_jars() {
+        assert_eq!(TABLET_CAPACITY, 1_000_000);
+        assert_eq!(TABLET_CHARGE_RATE, 5_000);
+    }
+
+    /// One charge call puts in at most the charge rate, and never past capacity.
+    #[test]
+    fn a_charge_moves_at_most_the_rate_and_the_room() {
+        assert_eq!(tablet_insert(0, 10_000), (5_000, 5_000));
+        assert_eq!(tablet_insert(3_000, 4_000), (7_000, 4_000));
+        assert_eq!(
+            tablet_insert(TABLET_CAPACITY - 100, 5_000),
+            (TABLET_CAPACITY, 100)
+        );
+        assert_eq!(tablet_insert(TABLET_CAPACITY, 5_000), (TABLET_CAPACITY, 0));
+        assert_eq!(tablet_insert(0, 0), (0, 0));
+    }
+
+    /// One discharge call takes out at most the charge rate, and never more than held.
+    #[test]
+    fn a_discharge_moves_at_most_the_rate_and_what_is_held() {
+        assert_eq!(tablet_extract(9_000, 10_000), (4_000, 5_000));
+        assert_eq!(tablet_extract(3_000, 4_000), (0, 3_000));
+        assert_eq!(tablet_extract(0, 5_000), (0, 0));
     }
 }
 

@@ -6491,3 +6491,180 @@ energy cube in a real table from a basic cube, two tablets, infused
 alloy and osmium (ingredients consumed, result counted), a wrong-grid
 control leaves the result empty, and a `SELFTEST=energy-tablet` flip
 must fail.
+
+## Slice 29 — the Energy Tablet and the energy-cube tiers (0.2.29, 2026-12-13)
+
+### The scope authority, quoted
+
+Slice 28's *Next slice* above: the energy tablet, then the three
+energy-cube tier recipes it blocks (`blocked(energy_tablet)` per row),
+with the assertion quoted there. `FINDINGS.md` *Next slices* item 9
+names the missing item ("the energy tablet and the machine energy slot
+need `native_item_energy_buffer` (API 307) plus a battery item").
+
+### Gate first (jar + pin, logged before any code)
+
+Jar (`slice29-gate-*.log`): `MekanismItems.ENERGY_TABLET` is an
+`ItemEnergized` (rarity UNCOMMON) with a `ContainerType.ENERGY`
+container built as `addBasic(alwaysTrue, alwaysTrue,
+tabletChargeRate, tabletMaxEnergy)`; `GearConfig` defaults are
+**tabletMaxEnergy 1,000,000** and **tabletChargeRate 5,000**. Its recipe
+is `RIR/AIA/RIR` and the three cube rows are slice 28's.
+
+Pin 11cd443, per part: **register** — `mod_api::ITEM_ENERGY`
+(`horizon:item_energy`, in the surface as
+`capability:horizon:item_energy`) plus `Registrar::item_capability`;
+**read/write** — the stock `ItemComponentEnergy` handler over an int
+component (the universalgrid/powah precedent); **charge/discharge** —
+`EnergyHandler::{insert,extract}` in a transaction through
+`ItemPlace::capability`. All four parts present, so the slice landed
+rather than stopping at `blocked(<symbol>)`.
+
+### What the slice ships
+
+- `mekanism:energy_tablet`: a plain item (gunpowder template, UNCOMMON,
+  the jar's model, texture and lang), answering `horizon:item_energy`
+  with `ItemComponentEnergy` over the `mekanism:energy` int component —
+  capacity 1,000,000 FE, 5,000 FE a call in and out
+  (`TABLET_CAPACITY`/`TABLET_CHARGE_RATE`, `tablet_insert`/
+  `tablet_extract` in `runtime.rs`, TDD red first in
+  `slice29-unit-red.log`).
+- The machine's middle slot is now a declared container **input** (it is
+  upstream's energy/battery slot). Root cause, measured in-game on the
+  first attempt (`e2e-slice29-energytablet-probe.log.stale-exchange`):
+  with slot 1 not an input, a BlockEntity-place exchange extracted the
+  tablet and the changed copy spilled to the input slot, so the energy
+  slot read empty after charging. Declaring it an input (the
+  charginggadgets charge-slot precedent) keeps the exchange in place.
+- `/mekanism tablet read|charge|discharge <pos>` (charge/discharge op
+  2), the gauge-dropper precedent: read the slot tablet through
+  `ITEM_ENERGY`; charge it from the first neighbouring `horizon:energy`
+  source; discharge it into the machine's own buffer — each one
+  transaction, refusals returned to the source.
+- Recipes: the tablet's own row (`tools/gen_tablet.py`, 1 carried) and
+  the three energy-cube tier rows, unblocked in `gen_cabletiers.py`
+  (6 carried of 6 jar rows, 0 blocked). The consumed-ingredient counts
+  in `craft_check.py` needed the pattern's true multiplicities (gold
+  appears three times in `RIR/AIA/RIR`, the tier ingot twice in
+  `AEA/IPI/AEA`) — attempt 1 is rename-preserved
+  (`e2e-slice29-energytablet-attempt1-craftgivens.log.stale`).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| the Energy Tablet item (give/place in a machine energy slot, UNCOMMON declaration) | **tested** | `tablet read`: `energy_tablet holds 0/1000000 FE`; give-able in the crafting givens (`mekanism:energy_tablet` placed in grids) |
+| charge through `horizon:item_energy` at the jar's 5,000/call cap, source buffer parsed before/after | **tested** | `charged 5000 FE ... (tablet 5000/1000000, mekanism:advanced_energy_cube 15000/16000000)` for a 10,000 ask; cube saved `energy` 20000 -> 15000 |
+| discharge through `horizon:item_energy` at the cap, machine buffer parsed before/after | **tested** | `discharged 5000 FE into mekanism:energized_smelter (tablet 0/1000000, ... 5000/20000)`; saved `energy` 0 -> 5000; a second discharge moves 0 |
+| a stone in the energy slot (counterfactual) | **tested** | `no energy tablet in the energy slot at 4 64 0` for read and charge |
+| the tablet recipe (`RIR/AIA/RIR`, count 1) | **tested** | `energy tablet: 2 mekanism:alloy_infused + 3 minecraft:gold_ingot + 4 minecraft:redstone -> {"count": 1, "item": "mekanism:energy_tablet"}` |
+| 3 energy-cube tier recipes (supersedes slice 28's `blocked(energy_tablet)` rows) | **tested** | advanced/elite/ultimate each craft count 1 with the previous cube as the consumed distinctive ingredient; wrong-grid stick control `-> null` |
+| the counterfactual can fail | **tested** | `SELFTEST=energy-tablet` (stick for a tablet in the advanced cube) -> `FAIL: advanced energy cube ... expected 1 mekanism:advanced_energy_cube, got None` + `EXIT:1` (`e2e-slice29-energytablet-selftest.log`) |
+| cable-tier + bounded legs on the 0.2.29 bytes | **tested** | `e2e-slice29-cabletiers.log`, `e2e-slice29-tiercrafting.log`, `e2e-slice29-circuits.log`, `e2e-slice29-infuser.log`, `e2e-slice29-factories.log`, all PASS + EXIT:0 (47 shaped recipes in `craft_check.py`) |
+| a tablet in the energy slot draining into the machine on its tick (upstream's slot behaviour) | **not ported** | recorded deviation below; the harness commands move the energy instead |
+
+### The ladder (pin `11cd443`; forwarded first, scoped-local only after a logged forwarded failure)
+
+| Step | Command | Result |
+|---|---|---|
+| runtime tests (RED) | `cargo test --offline tablet_tests` on the untouched constants | **14 errors**, tablet API missing (`slice29-unit-red.log`) |
+| tests / lints / format | `cargo test --offline`, `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded, `BUILD_LOCAL` unset) | **199 passed** (was 196), clippy exit 0, fmt clean (`slice29-unit.log`, `slice29-clippy.log`, `slice29-fmt.log`) |
+| recipe tables / census | `tools/slice20-checks.sh` forwarded | green: `6 cable-tier recipe files match the jar (6 carried of 6 jar rows, 0 blocked)`, `1 tablet recipe file(s) match the jar (1 carried of 1, 0 blocked)`, all other generators/carries green (`slice29-recipe-tables-forwarded.log`) |
+| package, twice | `rm -f Cargo.lock && cargo horizon-mod build` (forwarded) | **374,757 B**, 606 entries, `cmp` identical twice (`slice29-build.log`, `slice29-build-second.log`) |
+| registry check / fits | forwarded attempt failed (remote has no synced target, `slice29-check-forwarded.log`), then scoped-local `BUILD_LOCAL=1` with `HORIZON_SDK_BASE=…/sdk/11cd443/channel` | exit 0 (`slice29-check.log`, `slice29-fits-pin.log` made for) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0 (`slice29-verify-package.log`) |
+| launcher build | forwarded attempt failed (remote cwd has no `launcher-game.sh`, `slice29-launcher-build-forwarded.log`), then scoped-local | `native-11cd443-aefe0c896f1c`, mekanism 0.2.29 (`slice29-launcher-build.log`) |
+| energy-tablet leg | `tools/e2e-energytablet.sh` (slot e2e step, `BUILD_LOCAL=1`; the forwarded attempt failed logged — no launcher GAME on the remote) | **PASS + EXIT:0** (`e2e-slice29-energytablet.log`) |
+| energy-tablet counterfactual | `SELFTEST=energy-tablet` on the same leg | **FAIL + EXIT:1** (`e2e-slice29-energytablet-selftest.log`) |
+| cable-tiers / tiercrafting / circuits / infuser / factories legs | `tools/e2e-cabletiers.sh`, `tools/e2e-tiercrafting.sh`, `tools/e2e-circuits.sh`, `tools/e2e-infuser.sh`, `tools/e2e-factories.sh` (scoped-local slot e2e steps) | all **PASS + EXIT:0** on the 0.2.29 bytes |
+
+Scoped-local steps this slice: `check`/`fits`, the launcher build and
+the e2e legs (after the logged forwarded failures above); unit, clippy,
+fmt, recipe tables and package builds forwarded with `BUILD_LOCAL`
+unset. No screenshot was taken (legs are `--offscreen`/headless with
+parsed `ctl` replies), so no visual claim is made.
+
+### Harness defects fixed (this port's own, not upstream)
+
+- **The spilling exchange (the slice-29 probe).** First in-game attempt:
+  a 10,000 charge moved exactly 5,000 and the cube fell to 15,000, but
+  the tablet read back `0/1000000` in the same line and "no energy
+  tablet" in the next read. Root cause in the SDK place semantics
+  (`ItemPlace::moved_at`): an insert into a BlockEntity slot first tries
+  that slot, then spills to the handler's other slots — and the energy
+  slot was not a declared input, so the charged tablet landed in the
+  input slot. Fixed by declaring the energy slot an input (above);
+  proved by the rerun's exact reads.
+- **The under-given grids (attempt 1).** The tablet and cube crafts
+  returned null with visibly incomplete grids: `craft_check.py` gave
+  gold 2 where `RIR/AIA/RIR` places it three times, and the tier ingot
+  1 where `AEA/IPI/AEA` places it twice. Fixed the givens; the grids in
+  the failed log are the evidence.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The jar's numbers (1,000,000 FE, 5,000 a
+call both ways, always-true predicates) are upstream's own, carried as
+they are.
+
+### Deviations this slice records
+
+- **One int component, not a container list.** Upstream's tablet carries
+  an `energy_containers` attachment (a list with one basic container);
+  the port stores one int, `mekanism:energy`, through the SDK's stock
+  handler — same capacity and per-call caps, one container.
+- **No tick drain from the energy slot.** Upstream machines pull from a
+  battery in their energy slot; this port's machines do not tick-read
+  slot 1, so charge/discharge is the harness commands' work (the
+  gauge-dropper precedent). The slot is a declared input now, so
+  automation can also place a tablet there.
+- **The basic cube recipe keeps its slice-1 stand-ins.** Only the
+  advanced/elite/ultimate cube tiers carry the jar's grids; the tablet
+  itself crafts from its jar pattern over registered members.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+### Changelog (0.2.29) — supersedes 0.2.28
+
+> **0.2.29 — the Energy Tablet and the energy-cube tier recipes.**
+> The tablet is a plain item answering the game's `horizon:item_energy`
+> capability: 1,000,000 FE at 5,000 FE a call both ways (the jar's
+> `GearConfig` numbers), its charge one int component
+> (`mekanism:energy`) through the SDK's stock handler. The machines'
+> middle slot is now a declared input — it is upstream's energy slot —
+> so a capability exchange into a tablet there stays in that slot.
+> `/mekanism tablet read|charge|discharge` are the harness readouts.
+> The tablet's own `RIR/AIA/RIR` recipe carries, and with it the three
+> advanced/elite/ultimate energy-cube rows (`AEA/IPI/AEA` over the tier
+> alloy, two tablets, the tier ingot or gem and the previous tier's
+> cube) that slice 28 left `blocked(energy_tablet)` — `gen_cabletiers.py`
+> now reports 6 carried of 6. Proven in game: a 10,000 charge ask moves
+> exactly 5,000 (advanced cube saved energy 20000 -> 15000, tablet
+> 0 -> 5000 parsed through the capability), a 10,000 discharge moves
+> exactly 5,000 into the smelter (buffer 0 -> 5000 from saved data) and
+> a second moves 0, a stone in the slot moves nothing, all four recipes
+> craft in a real table with ingredients consumed, the wrong-grid
+> control is empty and `SELFTEST=energy-tablet` fails as required; the
+> cable-tier, tiercrafting, circuits, infuser and factories legs pass
+> on these bytes. Package: **606 entries, 374,757 B**, sha256
+> `a84821ab5e84fd7b5730cab50b4d589d2bac19ffc91fc92639e7a7243fa944d8`; at
+> pin `11cd443`; 199 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the machine energy slot drains a tablet on tick — the
+deviation this slice records above (`FINDINGS.md` slice-29 deviations:
+"upstream drains a tablet in the slot into the machine on its tick,
+this port moves energy only through the harness commands"), and the
+second half of *Next slices* item 9. **Why it fits the tier:** a
+machines-shaped tick rule on the shared core (read slot 1 through
+`ITEM_ENERGY`, move at most the tablet's 5,000 a tick into the buffer
+before the operation spends), no new capability. **In-game assertion:**
+a tablet charged to a parsed amount in an Energized Smelter's energy
+slot, an ore in its input and no cube or cable beside it: over the
+operation the tablet's buffer falls by exactly the FE the buffer
+gains/spends (read before and after through `tablet read` and saved
+`energy`), the smelter finishes its 10,000 FE operation from the
+tablet alone, an empty tablet beside a second ore smelts nothing, and
+a `SELFTEST=energy-slot` flip (expecting the empty tablet to smelt)
+must fail.

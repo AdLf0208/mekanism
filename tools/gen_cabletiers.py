@@ -18,8 +18,8 @@ declaration, or a vanilla `minecraft:` id). A tag resolves through
 unregistered is left out and printed as blocked with its reason, the
 slice-24/25/26 ledger precedent. The three cable tiers have every ingredient
 registered (the previous-tier cables since slice 21, the alloys since slice
-24); the three cube tiers block on `mekanism:energy_tablet`, which this port
-does not register (FINDINGS item 9).
+24). The three cube tiers blocked on `mekanism:energy_tablet` until slice 29
+registered it; all six rows carry now.
 
 The basic rows of both families are not scanned: this port ships its own
 stand-in recipes for them (slice 1), and neither names a tier upgrade.

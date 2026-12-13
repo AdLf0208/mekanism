@@ -125,6 +125,20 @@ impl Hooks for Mod {
         event
             .commands
             .push(Command::new("mekanism chemical dropper"));
+        // Slice 29: the energy tablet in a machine's energy slot, read and
+        // moved through `horizon:item_energy` (charge from a neighbour,
+        // discharge into the machine).
+        event
+            .commands
+            .push(Command::new("mekanism tablet read <pos:block_pos>"));
+        event.commands.push(Command::op(
+            "mekanism tablet charge <amount:integer> <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism tablet discharge <amount:integer> <pos:block_pos>",
+            2,
+        ));
         // Slice 8's fluid side: the game's own `horizon:fluids`, read and filled.
         event
             .commands
@@ -264,6 +278,23 @@ impl Hooks for Mod {
                             usize::try_from(*tank).unwrap_or(usize::MAX),
                             u32::try_from(*amount).unwrap_or(0),
                         )
+                    }
+                    ["mekanism", "tablet", "read"] => support::tablet_readout(host, *pos),
+                    ["mekanism", "tablet", "charge"] => {
+                        let Some(CommandArgumentValue::Integer(amount)) =
+                            event.command.argument("amount")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::tablet_charge(host, *pos, u32::try_from(*amount).unwrap_or(0))
+                    }
+                    ["mekanism", "tablet", "discharge"] => {
+                        let Some(CommandArgumentValue::Integer(amount)) =
+                            event.command.argument("amount")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::tablet_discharge(host, *pos, u32::try_from(*amount).unwrap_or(0))
                     }
                     ["mekanism", "fluid", "read"] => support::fluid_read(host, *pos),
                     ["mekanism", "fluid", "insert"] => {

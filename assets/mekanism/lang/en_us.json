@@ -220,5 +220,7 @@
   "block.mekanism.ultimate_universal_cable": "Ultimate Universal Cable",
   "container.mekanism.advanced_energy_cube": "Advanced Energy Cube",
   "container.mekanism.elite_energy_cube": "Elite Energy Cube",
-  "container.mekanism.ultimate_energy_cube": "Ultimate Energy Cube"
+  "container.mekanism.ultimate_energy_cube": "Ultimate Energy Cube",
+  "item.mekanism.energy_tablet": "Energy Tablet",
+  "description.mekanism.energy_tablet": "A hand-held battery that holds up to 1,000,000 FE and moves 5,000 FE a call through horizon:item_energy."
 }
