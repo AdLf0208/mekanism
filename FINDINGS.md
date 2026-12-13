@@ -198,7 +198,11 @@ entity's NBT and the cable still balances it on its own tick.
 8. **Deep tier**: jetpack/armour (`Mekanism Tools`), teleporters, the Digital Miner's renderer, the
    fusion reactor (Mekanism Generators), multiblocks; all out of scope here.
 9. **Item energy**: the energy tablet and the machine energy slot need `native_item_energy_buffer`
-   (API 307) plus a battery item.
+   (API 307) plus a battery item. Done in slices 29–30: the tablet answers
+   `horizon:item_energy` (1,000,000 FE, 5,000 a call) and the three item
+   machines drain a tablet in slot 1 on tick. Remainder: the same drain on
+   the gas machines and the Metallurgic Infuser, whose Parts share the
+   three-slot container but keep their own tick gates.
 
 Done since this list was written: the Purification Chamber (slice 6), the five basic factories
 (slice 7), the Chemical Washer (slice 8), the Chemical Crystallizer (slice 9), the four missing
@@ -737,3 +741,47 @@ Where the rewrite differs (recorded deviations):
 - the basic cube recipe keeps its slice-1 stand-in ingredients; the tablet
   is carried at count 1 on the `gunpowder` template with the jar's own
   model and texture.
+
+## Slice 30 — the machine energy slot drains its tablet (0.2.30, 2026-12-13)
+
+Read from the installed jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1
+`b78945c40cfe7640408f3fd1e44da385a8c8b805`; evidence
+`../_shared/evidence/mekanism/slice30-gate-*.log`), analysis only, with
+`javap` on the machine and slot classes:
+
+- `TileEntityElectricMachine.onUpdateServer`: super first, then
+  `energySlot.fillContainerOrConvert()` every server tick, then the recipe
+  cache processes. The slot is `EnergyInventorySlot.fillOrConvert(...)`.
+- `EnergyInventorySlot.fillContainerOrConvert`: empty slot or a buffer with
+  `getNeeded() <= 0` returns at once (a full buffer preserves the tablet).
+  `fillContainerFromItem` simulates `extractEnergy(needed)` on the item's
+  strict handler, simulate-inserts into the machine container, then executes
+  the accepted amount both ways. A zero extract falls through to
+  `ENERGY_CONVERSION` recipes (not the tablet path). So the per-tick draw is
+  min(buffer needed, the tablet container's per-call extract rate 5,000,
+  held), before that tick's operation spend; the operation then spends
+  50 FE/tick from the topped-up buffer. Cable/external insertion is
+  independent and can only shrink `needed`; there is no ordering priority
+  beyond that cap. An empty tablet moves 0 and the operation holds its
+  progress with the ore untouched.
+- Numbers carried: the same 5,000/tick cap and needed cap, as
+  `energy_slot_move` in `src/runtime.rs`. With a 0 buffer and a 10,000 FE
+  tablet the moves are 5,000 + 5,000 over the first two ticks and the
+  tablet falls exactly one operation's 10,000 FE.
+
+Where the rewrite differs (recorded deviations):
+
+- the drain is gated on the operation being able to spend this tick
+  (`machine_can_work`: recipe present, enough input, output room), where
+  upstream tops the buffer up even when idle — the neighbour-pull precedent
+  the gas and washer machines already record, and the reason slice 29's
+  command leg (a smelter holding no ore) is unchanged;
+- the drain reads and rewrites the tablet on the tick payload (its own
+  block entity answers through the placeholder while it ticks, so no
+  capability place reaches it), for a single tablet only — a stack's
+  component edited whole would charge every tablet in it;
+- only the three item machines (smelter, chamber, crusher) drain this
+  slice; the gas machines, the Metallurgic Infuser, the factories and the
+  fluid machines keep slice 29's command-only movement. This closes
+  *Next slices* item 9's machine half; the gas/infuser remainder is the
+  next slice.

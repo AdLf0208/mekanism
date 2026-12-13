@@ -2273,6 +2273,42 @@ pub fn tablet_extract(held: u32, asked: u32) -> (u32, u32) {
     (held - moved, moved)
 }
 
+/// How much one tick draws from a tablet in the machine's energy slot into
+/// its buffer (upstream `EnergyInventorySlot.fillContainerOrConvert`, called
+/// every server tick before the operation): at most the tablet's per-call
+/// rate, at most the buffer's room (`getNeeded`), and at most what the tablet
+/// holds. A full buffer or an empty tablet moves nothing.
+#[must_use]
+pub fn energy_slot_move(buffer: i32, capacity: i32, tablet_held: u32) -> u32 {
+    let needed = u32::try_from(capacity.max(0) - clamp_energy(buffer, capacity)).unwrap_or(0);
+    needed.min(TABLET_CHARGE_RATE).min(tablet_held)
+}
+
+/// Whether a machine could spend energy on this tick's operation, ignoring
+/// the energy itself (the energy slot is what supplies it): the input is
+/// present, has a recipe and enough items, and the output has room — exactly
+/// the pre-energy checks of [`process_tick`]. The slot drain is gated on this
+/// (the neighbour-pull precedent: a stalled machine never draws), where
+/// upstream tops the buffer up whether or not the machine can work.
+#[must_use]
+pub fn machine_can_work(
+    input: &ItemAmount,
+    output: &ItemAmount,
+    max_stack: u32,
+    lookup: &dyn Fn(&str) -> Option<MachineRecipe>,
+) -> bool {
+    if input.is_empty() {
+        return false;
+    }
+    let Some(recipe) = lookup(&input.item).filter(|recipe| !recipe.output.is_empty()) else {
+        return false;
+    };
+    if input.count < recipe.input.max(1) {
+        return false;
+    }
+    room_for(output, &recipe.output, max_stack) >= recipe.output.count
+}
+
 /// Puts up to `amount` of `chemical` into `tank`, up to `capacity`: how much
 /// went in.
 ///
@@ -5588,6 +5624,86 @@ mod tablet_tests {
         assert_eq!(tablet_extract(9_000, 10_000), (4_000, 5_000));
         assert_eq!(tablet_extract(3_000, 4_000), (0, 3_000));
         assert_eq!(tablet_extract(0, 5_000), (0, 0));
+    }
+}
+
+#[cfg(test)]
+mod energy_slot_tests {
+    use super::*;
+
+    /// One tick of the energy-slot top-up (`EnergyInventorySlot.fillContainerOrConvert`):
+    /// at most the tablet's 5,000 a call, at most the buffer's room, at most what the
+    /// tablet holds.
+    #[test]
+    fn one_tick_moves_at_most_the_rate_the_room_and_what_is_held() {
+        assert_eq!(energy_slot_move(0, 20_000, 10_000), 5_000);
+        assert_eq!(energy_slot_move(0, 20_000, 3_000), 3_000);
+        assert_eq!(energy_slot_move(19_000, 20_000, 10_000), 1_000);
+        assert_eq!(energy_slot_move(20_000, 20_000, 10_000), 0);
+        assert_eq!(energy_slot_move(0, 20_000, 0), 0);
+        assert_eq!(energy_slot_move(25_000, 20_000, 10_000), 0);
+        assert_eq!(energy_slot_move(-500, 20_000, 10_000), 5_000);
+    }
+
+    fn lookup(item: &str) -> Option<MachineRecipe> {
+        match item {
+            "minecraft:iron_ore" => Some(MachineRecipe {
+                input: 1,
+                output: ItemAmount::new("minecraft:iron_ingot", 1),
+            }),
+            "minecraft:raw_iron" => Some(MachineRecipe {
+                input: 3,
+                output: ItemAmount::new("mekanism:dust_iron", 4),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The drain's gate mirrors `process_tick`'s pre-energy checks: an empty or
+    /// recipeless input, too few items, or a full output holds the tablet; energy
+    /// itself is not the gate (the tablet is what supplies it).
+    #[test]
+    fn the_gate_is_the_operations_pre_energy_checks() {
+        let ore = ItemAmount::new("minecraft:iron_ore", 1);
+        let empty = ItemAmount::default();
+        assert!(machine_can_work(&ore, &empty, 64, &lookup));
+        assert!(!machine_can_work(&empty, &empty, 64, &lookup));
+        assert!(!machine_can_work(
+            &ItemAmount::new("minecraft:diamond", 1),
+            &empty,
+            64,
+            &lookup
+        ));
+        assert!(!machine_can_work(
+            &ItemAmount::new("minecraft:raw_iron", 1),
+            &empty,
+            64,
+            &lookup
+        ));
+        assert!(machine_can_work(
+            &ItemAmount::new("minecraft:raw_iron", 3),
+            &empty,
+            64,
+            &lookup
+        ));
+        assert!(!machine_can_work(
+            &ore,
+            &ItemAmount::new("minecraft:iron_ingot", 64),
+            64,
+            &lookup
+        ));
+        assert!(machine_can_work(
+            &ore,
+            &ItemAmount::new("minecraft:iron_ingot", 63),
+            64,
+            &lookup
+        ));
+        assert!(!machine_can_work(
+            &ore,
+            &ItemAmount::new("minecraft:stone", 1),
+            64,
+            &lookup
+        ));
     }
 }
 

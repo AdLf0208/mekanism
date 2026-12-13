@@ -47,13 +47,13 @@ use crate::runtime::{
     ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts, UpgradeKind, WASHER_CAPACITY,
     WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER, clamp_energy,
     condensentrating, crushing, crystallizer_pull, crystallizing, dissolve_pull, dissolving,
-    dropper_move, energy_after_extract, energy_after_insert, enriching, extract_chemical,
-    factory_gas_want, gas_pull, infusing, infusing_pull, injecting, insert_chemical,
-    metallurgic_infusing, operations_per_tick, oxidizing, process_condensentrate_tick,
-    process_crystal_tick, process_dissolve_tick, process_factory_tick, process_gas_factory_tick,
-    process_gas_tick, process_infuse_tick, process_infusing_tick, process_oxidize_tick,
-    process_separate_tick, process_tick, process_wash_tick, purifying, room_for, room_in_tank,
-    separating, smelting, washer_pull, washing,
+    dropper_move, energy_after_extract, energy_after_insert, energy_slot_move, enriching,
+    extract_chemical, factory_gas_want, gas_pull, infusing, infusing_pull, injecting,
+    insert_chemical, machine_can_work, metallurgic_infusing, operations_per_tick, oxidizing,
+    process_condensentrate_tick, process_crystal_tick, process_dissolve_tick, process_factory_tick,
+    process_gas_factory_tick, process_gas_tick, process_infuse_tick, process_infusing_tick,
+    process_oxidize_tick, process_separate_tick, process_tick, process_wash_tick, purifying,
+    room_for, room_in_tank, separating, smelting, washer_pull, washing,
 };
 
 /// The five blocks of slices 1-3.
@@ -2158,6 +2158,15 @@ impl BlockEntityPart for MachinePart {
             Some(rows) => smelting::lookup_in(rows, item),
             None => (self.lookup)(item),
         };
+        // Slice 30: the energy slot's tablet tops the buffer up before the
+        // operation spends, upstream's `fillContainerOrConvert` — gated on
+        // the operation being able to spend this tick (see
+        // `runtime::machine_can_work`), so an idle machine never draws.
+        let drained = if machine_can_work(&input, &output, limit, &lookup) {
+            drain_energy_slot(&*host, &mut event.entity.items, &mut machine, capacity)
+        } else {
+            0
+        };
         let outcome = process_tick(
             &mut machine,
             operation,
@@ -2183,7 +2192,7 @@ impl BlockEntityPart for MachinePart {
             outcome,
             Outcome::Idle(IdleReason::NoEnergy | IdleReason::NoOutputSpace)
         );
-        if idle && !resized {
+        if idle && !resized && drained == 0 {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -4802,6 +4811,49 @@ fn water_resource() -> Option<FluidResource> {
     WATER_KEY
         .get()
         .map(|key| FluidResource::of(&FluidStack::new(*key, 1)))
+}
+
+/// Drain one tick's worth from the tablet in the machine's energy slot
+/// (slot 1) into its buffer, on the tick payload itself: a ticking block
+/// entity's own capability answers through the placeholder standing in for
+/// it, so the slot stack in `items` is read and rewritten here (its
+/// `mekanism:energy` component), and the buffer is the saved `energy` int
+/// `machine` carries. Only a single tablet drains (the payload stack is
+/// edited whole; upstream's tablet stacks to one). Returns the FE moved.
+fn drain_energy_slot(
+    host: &dyn Host,
+    items: &mut [Option<ItemStack>],
+    machine: &mut Machine,
+    capacity: i32,
+) -> i32 {
+    let Some(stack) = items.get_mut(UNUSED_SLOT).and_then(Option::as_mut) else {
+        return 0;
+    };
+    if stack.item().id(host) != ENERGY_TABLET || stack.count() != 1 {
+        return 0;
+    }
+    let held = match stack
+        .components()
+        .and_then(|patch| patch.as_nbt().get(&TABLET_COMPONENT.into()))
+    {
+        Some(Tag::Int(energy)) => u32::try_from(*energy).unwrap_or(0),
+        _ => 0,
+    };
+    let moved = energy_slot_move(machine.energy, capacity, held);
+    if moved == 0 {
+        return 0;
+    }
+    let mut patch = stack
+        .components()
+        .map_or_else(Compound::new, |patch| patch.as_nbt().clone());
+    let left = i32::try_from(held - moved).unwrap_or(i32::MAX);
+    patch.insert(TABLET_COMPONENT.into(), Tag::Int(left));
+    if stack.set_components(patch).is_err() {
+        return 0;
+    }
+    let moved = i32::try_from(moved).unwrap_or(i32::MAX);
+    machine.energy = clamp_energy(machine.energy.saturating_add(moved), capacity);
+    moved
 }
 
 /// The energy tablet in a machine's energy slot (the menu's unused middle
