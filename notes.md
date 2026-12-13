@@ -6829,3 +6829,185 @@ cube or cable: over one 80,000 FE operation the tablet falls by
 exactly what the buffer lacked (parsed before/after through
 `tablet read`), an empty tablet beside a second ore makes nothing,
 and a `SELFTEST=energy-slot-gas` flip must fail.
+
+## Slice 31 — the gas machines and the Metallurgic Infuser drain their energy slot (0.2.31, 2026-12-13)
+
+### The scope authority, quoted
+
+Slice 30's *Next slice* above: the energy-slot drain on the gas
+machines and the Metallurgic Infuser, the remainder of FINDINGS item 9,
+with its assertion quoted there (a tablet at a parsed charge in a
+Chemical Injection Chamber's energy slot, raw ore in its input, its gas
+tank topped and no cube or cable: over one 80,000 FE operation the
+tablet falls by exactly what the buffer lacked; an empty tablet makes
+nothing; a `SELFTEST=energy-slot-gas` flip must fail).
+
+### Gate first (jar + pin, logged before any code)
+
+Jar (`slice31-gate-*.log`): `TileEntityAdvancedElectricMachine`
+onUpdateServer — super, `energySlot.fillContainerOrConvert()`, the gas
+slot's `fillTankOrConvert()`, then the recipe cache processes; neither
+the Injection nor the Purification Chamber overrides it.
+`TileEntityMetallurgicInfuser` runs the same order with its infusion
+slot. The fill is slice 30's rule: per tick, before that tick's
+process, min(buffer needed, the tablet's 5,000 per-call rate, held);
+a full buffer preserves the tablet, an empty one moves 0. The process
+then spends per operating tick (injection 400 FE/t x 200 = 80,000 FE,
+purification 200 FE/t, infuser 50 FE/t) plus one tick's gas (gas
+machines) or the operation's chemical at the finish (infuser); a
+gas-less operation holds and spends nothing.
+
+Pin 11cd443, per part: tablet `ITEM_ENERGY` register/read **PRESENT**
+(slice 29); slot 1 declared container input **PRESENT** (the shared
+three-slot `container()` serves GasPart and MetallurgicPart);
+the tick payload's own slot stack component read/write **PRESENT**
+(both Parts already write slots 0 and 2 through the payload;
+`ItemStack::components`/`set_components` are public at the pin);
+the buffer through the saved `energy` int **PRESENT** (GasPart's is
+the upgraded capacity); the own tank **PRESENT** (`read_tank`) and a
+read-only neighbour chemical peek **PRESENT** (`level.capability`
+`mekanism:chemical` + `ResourceHandler::resource`/`amount`, the
+pull route read-only). The own-slot capability during its own tick
+stays ABSENT as a route (slice 30's verdict) — the payload route
+landed instead. No `blocked(<symbol>)` was needed on either Part.
+
+### What the slice ships
+
+- `runtime::gas_items_can_work` / `gas_can_work` and
+  `infusing_items_can_work` / `infusing_can_work` (+2 tests; TDD red
+  first, `slice31-unit-red-forwarded.log`: 15 errors, EXIT:101): the
+  pre-energy checks of `process_gas_tick` / `process_infusing_tick`,
+  the gas/chemical requirement included in the full forms.
+- `support::drain_energy_slot` (slice 30's helper) called in
+  `GasPart::block_entity_tick` and `MetallurgicPart::block_entity_tick`
+  before their neighbour pulls, so a 0 buffer draws 5,000 and can pull
+  and spend that same tick (upstream's fill-before-process order in
+  the port's pull shape). The gate is the full can-work check, or the
+  item checks plus a peeked neighbour holding the recipe chemical the
+  pull would take (`support::neighbour_chemical_present`,
+  `infusing_neighbour_can_work`); a drained tick is never `Unchanged`.
+- This closes FINDINGS item 9's gas/infuser remainder. The factories
+  and the fluid machines draw no energy slot in this port yet.
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| tablet in an Injection Chamber energy slot at a parsed 80,000 FE, raw ore + its hydrogen chloride in its own tank, no cube/cable: falls exactly 80,000, 8 shards out | **tested** | `energy_tablet holds 80000/1000000 FE` before (all four charging cubes removed, each read back `minecraft:air`), then `output mekanism:shard_iron x8`, `holds 0/1000000 FE`, tank `holds nothing 0/210`, saved `energy` 0 (`e2e-slice31-energyslotgas.log` S3) |
+| the same GasPart purifies: parsed 40,000 FE tablet, ore + oxygen, falls exactly 40,000, 3 clumps out | **tested** | `output mekanism:clump_iron x3`, tablet 40000 -> 0, oxygen `holds nothing 0/210`, saved 0 (same leg, S4) |
+| tablet in a Metallurgic Infuser energy slot at a parsed 10,000 FE, copper ingot + 10 redstone in its tank: falls exactly 10,000, one infused alloy out | **tested** | `output mekanism:alloy_infused x1`, tablet 10000 -> 0, tank `holds nothing 0/1000`, saved 0 (same leg, S5) |
+| empty tablet beside ore + gas makes nothing (injection and infuser) | **tested** | injection: `0/160000 FE, progress 0/200, input minecraft:raw_iron x3, output empty x0`, gas still `200/210` parsed, saved 0 (S6); infuser: ingot untouched parsed, redstone still `10/1000` parsed, saved 0 (S7) |
+| charged tablet with ore but no gas anywhere drains nothing | **tested** | still `10000/1000000` after 60 ticks, ore untouched parsed, saved 0 (S8) |
+| the counterfactual can fail | **tested** | `SELFTEST=energy-slot-gas` expects the empty tablet to inject -> FAIL + EXIT:1 (`e2e-slice31-energyslotgas-selftest.log`) |
+| slice-30 smelter energy slot unchanged on these bytes | **tested** | `e2e-slice31-energyslot.log` PASS + EXIT:0 |
+| tablet charge/discharge commands unchanged (slice 29 leg) | **tested** | `e2e-slice31-energytablet.log` PASS + EXIT:0 on the 0.2.31 bytes |
+| cable-tier + bounded legs on the 0.2.31 bytes | **tested** | `e2e-slice31-cabletiers.log`, `e2e-slice31-tiercrafting.log`, `e2e-slice31-circuits.log`, `e2e-slice31-infuser.log`, `e2e-slice31-factories.log`, all PASS + EXIT:0 |
+| energy-slot drain on the factories and the fluid machines | **not ported** | recorded deviation below; their Parts draw no energy slot in this port and keep command-only movement |
+
+### The ladder (pin `11cd443`; forwarded first, scoped-local only after a logged forwarded failure)
+
+| Step | Command | Result |
+|---|---|---|
+| runtime tests (RED) | `cargo test --offline energy_slot_tests` | **15 errors**, EXIT:101 forwarded (`slice31-unit-red-forwarded.log`) |
+| tests / lints / format | `cargo test --offline`, `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded, `BUILD_LOCAL` unset) | **203 passed** (was 201), clippy exit 0 after combining the gas gate's identical branches, fmt clean after the two diffs in my own spots (`slice31-unit.log`, `slice31-clippy-forwarded.log`, `slice31-fmt.log`) |
+| recipe tables / census | `tools/slice20-checks.sh` forwarded | green: cable tiers 6/6, tablet 1/1, all other generators/carries green, recipe types ok (`slice31-recipe-tables-forwarded.log`) |
+| package, twice | `rm -f Cargo.lock && cargo horizon-mod build` (forwarded) | **378,519 B**, 606 entries, `cmp` identical twice (`slice31-build.log`, `slice31-build-second.log`) |
+| registry check / fits | forwarded attempt failed (remote has no synced target, `slice31-check-forwarded.log`), then scoped-local `BUILD_LOCAL=1` with `HORIZON_SDK_BASE` at the delivered port-root package | exit 0 (`slice31-check.log`: `0.2.31`; `slice31-fits.log`: `11cd443 made for`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0 (`slice31-verify-package.log`) |
+| launcher build | forwarded attempt failed (remote cwd has no `launcher-game.sh`, `slice31-launcher-build-forwarded.log`), then scoped-local | `native-11cd443-f12c111ec1e9`, mekanism 0.2.31 (`slice31-launcher-build.log`) |
+| energy-slot-gas leg | `tools/e2e-energyslotgas.sh` (slot e2e step, `BUILD_LOCAL=1`; the forwarded attempt failed logged — no exported game remotely, `slice31-e2e-energyslotgas-forwarded.log`) | **PASS + EXIT:0** (`e2e-slice31-energyslotgas.log`) |
+| energy-slot-gas counterfactual | `SELFTEST=energy-slot-gas` on the same leg | **FAIL + EXIT:1** (`e2e-slice31-energyslotgas-selftest.log`) |
+| smelter energy-slot / tablet command / cable-tiers / bounded legs | `tools/e2e-energyslot.sh`, `tools/e2e-energytablet.sh`, `tools/e2e-cabletiers.sh`, `tools/e2e-tiercrafting.sh`, `tools/e2e-circuits.sh`, `tools/e2e-infuser.sh`, `tools/e2e-factories.sh` (scoped-local slot e2e steps) | all **PASS + EXIT:0** on the 0.2.31 bytes |
+
+Scoped-local steps this slice: `check`/`fits`, the launcher build and
+the e2e legs (after the logged forwarded failures above); unit,
+clippy, fmt, recipe tables and package builds forwarded with
+`BUILD_LOCAL` unset. No screenshot was taken (legs are `--offscreen`
+with parsed `ctl` replies), so no visual claim is made.
+
+### Harness defects fixed (this port's own, not upstream)
+
+- **The infuser assertion string** (leg attempt 1, preserved as
+  `e2e-slice31-energyslotgas-attempt1.log.stale`): the Metallurgic
+  Infuser's info line carries an `infuse <chemical> <amount>/1000`
+  segment between input and output, so the S5/S7 expectations missed
+  the product line that was parsed present (`output
+  mekanism:alloy_infused x1` in the failing line itself). The port's
+  behaviour was correct; the leg's strings were fixed and the leg
+  re-run green. One clippy `if_same_then_else` in the new gas gate was
+  combined into one `||` condition (attempt 1 of the lint step).
+- **The stale Nov-21 log again:** `e2e-attempt-idle-timeout.log` (no
+  EXIT line, sha256 `f60a195c...cc40b`, the same bytes slice 30
+  rename-preserved) had reappeared in the evidence dir, failing the
+  strict log gate. It is rename-preserved again as
+  `.log.stale-noexit8`, bytes untouched.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The jar's slot semantics (needed-capped
+top-up every tick before processing, 5,000 a call, gas slot fill
+between the energy fill and the process) are upstream's own.
+
+### Deviations this slice records
+
+- **Gated drain, chemical included.** Upstream tops the buffer up
+  every tick whether or not the machine can work; this port drains
+  only when the operation could spend this tick, gas/infuse chemical
+  present included (own tank, or a neighbour peeked holding the
+  recipe chemical). The neighbour-pull precedent (gas, washer,
+  crystallizer draw only when they could work), and the reason a
+  charged tablet beside a gas-less chamber keeps its charge here
+  (S8) where upstream would fill the buffer.
+- **Drain before pull.** The port's gas/infuse supply is a neighbour
+  pull that itself requires energy, so the drain precedes it: a
+  0-buffer machine draws 5,000, pulls that tick's chemical, and
+  spends — upstream's ordering with the port's transport, and the
+  exact-80,000 fall in S3 depends on it.
+- **Payload edit, single tablet.** As slice 30: only a count-1 tablet
+  drains.
+- **Factories and fluid machines unchanged.** `FactoryPart` /
+  `GasFactoryPart` declare process slot pairs and no energy slot;
+  the washer, crystallizer and kin draw no energy slot in this port.
+  Their energy slot is the next slice's gate.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review
+
+### Changelog (0.2.31) — supersedes 0.2.30
+
+> **0.2.31 — the gas machines and the Metallurgic Infuser drain their energy slot on tick.**
+> The Chemical Injection Chamber, Purification Chamber and Metallurgic
+> Infuser top their buffer up from a tablet in slot 1 before the chemical
+> pull and the operation spend that tick, upstream's
+> fillContainerOrConvert order: at most the buffer room and the tablet
+> charge rate (5,000 FE) a tick, nothing from a full buffer or an empty
+> tablet, and nothing unless the operation could spend that tick with
+> its gas or infuse chemical present. Proven in game: parsed tablets
+> fall exactly their operations (injection 80,000 -> 0 for 8 shards and
+> 200 hydrogen chloride, purification 40,000 -> 0 for 3 clumps and 200
+> oxygen, infuser 10,000 -> 0 for one infused alloy and its 10 redstone)
+> with no cube or cable beside any machine; empty tablets make nothing
+> (ore/ingot and gas/chemical untouched parsed, buffers 0); a charged
+> tablet with no gas drains nothing; SELFTEST=energy-slot-gas fails as
+> required. The smelter energy-slot, tablet-command, cable-tier and
+> bounded legs pass on these bytes. Package: **606 entries, 378,519 B**,
+> sha256 `d98baa6096c66550d09f2f6e14e3c8637d0673e0ba1f929827ab91fb6173eccb`;
+> at pin `11cd443`; 203 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** an energy slot (and its drain) for the factories — the
+remainder of FINDINGS item 9 this slice records. `FactoryPart` and
+`GasFactoryPart` declare only process input/output pairs today, so the
+gate is jar-first: the factory container layout and its energy slot's
+index in upstream's GUI, then the same payload drain behind each
+Part's own can-work checks (any process able to spend this tick).
+**Why it fits the tier:** a machines-shaped slot on Parts that already
+exist, extending the shared-core slices; the fluid machines (washer,
+crystallizer, dissolution) draw no energy slot either and follow in
+the same gate if their containers admit one. **In-game assertion:** a
+tablet at a parsed charge in a Basic Smelting Factory's energy slot,
+three iron ore in its three process inputs and no cube or cable: over
+one parallel operation (3 x 10,000 FE) the tablet falls by exactly
+what the buffer lacked, three ingots land in the three outputs, and an
+empty tablet beside a second set of three ore makes nothing; a
+`SELFTEST=energy-slot-factory` flip must fail.

@@ -198,11 +198,13 @@ entity's NBT and the cable still balances it on its own tick.
 8. **Deep tier**: jetpack/armour (`Mekanism Tools`), teleporters, the Digital Miner's renderer, the
    fusion reactor (Mekanism Generators), multiblocks; all out of scope here.
 9. **Item energy**: the energy tablet and the machine energy slot need `native_item_energy_buffer`
-   (API 307) plus a battery item. Done in slices 29–30: the tablet answers
-   `horizon:item_energy` (1,000,000 FE, 5,000 a call) and the three item
-   machines drain a tablet in slot 1 on tick. Remainder: the same drain on
-   the gas machines and the Metallurgic Infuser, whose Parts share the
-   three-slot container but keep their own tick gates.
+   (API 307) plus a battery item. Done in slices 29–31: the tablet answers
+   `horizon:item_energy` (1,000,000 FE, 5,000 a call), the three item
+   machines drain a tablet in slot 1 on tick (slice 30), and the gas
+   machines and the Metallurgic Infuser drain theirs the same way, gated
+   on the operation's gas or infuse chemical being present that tick
+   (slice 31). Remainder: the factories and the fluid machines, which
+   draw no energy slot in this port yet.
 
 Done since this list was written: the Purification Chamber (slice 6), the five basic factories
 (slice 7), the Chemical Washer (slice 8), the Chemical Crystallizer (slice 9), the four missing
@@ -785,3 +787,50 @@ Where the rewrite differs (recorded deviations):
   fluid machines keep slice 29's command-only movement. This closes
   *Next slices* item 9's machine half; the gas/infuser remainder is the
   next slice.
+
+## Slice 31 — the gas machines and the Metallurgic Infuser drain their energy slot (0.2.31, 2026-12-13)
+
+Read from the installed jar `Mekanism-1.21.1-10.7.19.85.jar` (SHA-1
+`b78945c40cfe7640408f3fd1e44da385a8c8b805`; evidence
+`../_shared/evidence/mekanism/slice31-gate-*.log`), analysis only, with
+`javap` on the machine classes:
+
+- `TileEntityAdvancedElectricMachine` (the Chemical Injection Chamber's and
+  Purification Chamber's superclass; neither subclass overrides
+  `onUpdateServer`): super, then `energySlot.fillContainerOrConvert()`,
+  then the gas slot's `fillTankOrConvert()`, then the recipe cache
+  processes. Its chemical tank is 210 units.
+- `TileEntityMetallurgicInfuser` (extends `TileEntityProgressMachine`
+  directly, with its own `energySlot`): super, then
+  `energySlot.fillContainerOrConvert()`, then the infusion slot's
+  `fillTankOrConvert()`, then the recipe cache processes.
+- The fill itself is slice 30's: per tick, before that tick's process, the
+  draw is min(buffer needed, the tablet container's 5,000 per-call rate,
+  held); a full buffer or an empty tablet moves 0. The process then spends
+  per operating tick (injection 400 FE/t for 200 ticks, purification
+  200 FE/t, infuser 50 FE/t) and, for the gas machines, one tick's gas;
+  the infuser spends its chemical at the finish. A gas-less or
+  chemical-less operation holds (gas) or resets (infuser) and spends no
+  energy, with the ore and the tank untouched.
+
+Where the rewrite differs (recorded deviations, slice 30's shape extended):
+
+- the drain is gated on the operation being able to spend this tick,
+  prerequisites included (`gas_can_work` / `infusing_can_work`: recipe,
+  enough input, output room, and this tick's gas in the tank — or, where
+  the port pulls from a neighbour instead of upstream's container slot,
+  the same checks with the chemical a neighbour actually holds, peeked
+  read-only through `mekanism:chemical`). Upstream tops the buffer up
+  even when idle or gas-less; this port's neighbour-pull precedent (gas,
+  washer, crystallizer draw only when they could work) keeps a stalled
+  machine from siphoning a tablet it cannot spend;
+- the drain runs before the port's neighbour pull (`top_up_tank` /
+  `metallurgic_draw`), preserving upstream's fill-before-process order in
+  the port's pull shape: a 0 buffer draws its first 5,000 and can then
+  pull and spend that same tick;
+- the drain reads and rewrites the tablet on the tick payload, single
+  tablets only (slice 30's deviation, unchanged);
+- the factories and the fluid machines keep command-only movement: they
+  draw no energy slot in this port. This closes *Next slices* item 9's
+  gas/infuser remainder; the factory/fluid energy slot is the next
+  slice's gate.

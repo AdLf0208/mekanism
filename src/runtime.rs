@@ -3333,6 +3333,53 @@ pub fn gas_pull(recipe: &GasRecipe, tank: &Tank) -> Option<(&'static str, u32)> 
     (want > 0).then_some((chemical, want))
 }
 
+/// Whether a gas machine's light (item) side could work this tick, ignoring
+/// the energy and the gas itself: the input is present, has a recipe and
+/// enough items, and the output has room — the item checks of
+/// [`process_gas_tick`], which the energy-slot drain shares with the
+/// neighbour check its pull adds.
+#[must_use]
+pub fn gas_items_can_work(
+    input: &ItemAmount,
+    output: &ItemAmount,
+    max_stack: u32,
+    lookup: &dyn Fn(&str) -> Option<GasRecipe>,
+) -> bool {
+    if input.is_empty() {
+        return false;
+    }
+    let Some(recipe) = lookup(&input.item).filter(|recipe| !recipe.output.is_empty()) else {
+        return false;
+    };
+    input.count >= recipe.input.max(1)
+        && room_for(output, &recipe.output, max_stack) >= recipe.output.count
+}
+
+/// Whether a gas machine could spend energy on this tick's operation,
+/// ignoring the energy itself (the energy slot is what supplies it): the item
+/// checks of [`gas_items_can_work`] plus this tick's gas already in its tank —
+/// a chemical the recipe takes, at least one tick's worth. The slice-31 energy
+/// drain is gated on this or on the same checks with the gas a neighbour would
+/// pull this tick (the support layer peeks, this layer is pure), so a stalled
+/// machine never draws.
+#[must_use]
+pub fn gas_can_work(
+    input: &ItemAmount,
+    output: &ItemAmount,
+    max_stack: u32,
+    tank: &Tank,
+    lookup: &dyn Fn(&str) -> Option<GasRecipe>,
+) -> bool {
+    if !gas_items_can_work(input, output, max_stack, lookup) {
+        return false;
+    }
+    let Some(recipe) = lookup(&input.item) else {
+        return false;
+    };
+    tank.held()
+        .is_some_and(|(held, stored)| recipe.accepts(held) && stored >= recipe.per_tick)
+}
+
 /// One tick of a gas machine — the Chemical Injection Chamber or the
 /// Purification Chamber (`TileEntityAdvancedElectricMachine` through
 /// `ItemStackConstantChemicalToObjectCachedRecipe`); the two differ only in
@@ -5703,6 +5750,120 @@ mod energy_slot_tests {
             &ItemAmount::new("minecraft:stone", 1),
             64,
             &lookup
+        ));
+    }
+
+    /// The gas drain's gate mirrors `process_gas_tick`'s pre-energy checks plus
+    /// this tick's gas: the items alone pass `gas_items_can_work`; the full gate
+    /// also needs the tank to hold a chemical the recipe takes, at least one
+    /// tick's worth.
+    #[test]
+    fn the_gas_gate_is_the_operations_pre_energy_checks_including_its_gas() {
+        let raw = ItemAmount::new("minecraft:raw_iron", 3);
+        let empty = ItemAmount::default();
+        let gas = Tank::new("mekanism:hydrogen_chloride", 1);
+        assert!(gas_items_can_work(&raw, &empty, 64, &injecting::recipe_for));
+        assert!(gas_can_work(&raw, &empty, 64, &gas, &injecting::recipe_for));
+        assert!(!gas_can_work(
+            &raw,
+            &empty,
+            64,
+            &Tank::default(),
+            &injecting::recipe_for
+        ));
+        assert!(!gas_can_work(
+            &raw,
+            &empty,
+            64,
+            &Tank::new("mekanism:oxygen", 10),
+            &injecting::recipe_for
+        ));
+        assert!(!gas_items_can_work(
+            &ItemAmount::new("minecraft:raw_iron", 2),
+            &empty,
+            64,
+            &injecting::recipe_for
+        ));
+        assert!(!gas_items_can_work(
+            &empty,
+            &empty,
+            64,
+            &injecting::recipe_for
+        ));
+        assert!(!gas_can_work(
+            &raw,
+            &ItemAmount::new("mekanism:shard_iron", 63),
+            64,
+            &gas,
+            &injecting::recipe_for
+        ));
+    }
+
+    /// The infuser drain's gate mirrors `process_infusing_tick`'s pre-energy
+    /// checks plus the operation's chemical: the pair row for this chemical,
+    /// enough input, output room, and the tank holding that chemical at the
+    /// operation's amount (it is spent at the finish, so the gate asks for all
+    /// of it up front, as the operation does).
+    #[test]
+    fn the_infusing_gate_is_the_operations_pre_energy_checks_including_its_chemical() {
+        let copper = ItemAmount::new("minecraft:copper_ingot", 1);
+        let empty = ItemAmount::default();
+        let tank = Tank::new("mekanism:redstone", 10);
+        assert!(infusing_items_can_work(
+            &copper,
+            &empty,
+            64,
+            "mekanism:redstone",
+            &metallurgic_infusing::recipe_for
+        ));
+        assert!(infusing_can_work(
+            &copper,
+            &empty,
+            64,
+            &tank,
+            &metallurgic_infusing::recipe_for
+        ));
+        assert!(!infusing_can_work(
+            &copper,
+            &empty,
+            64,
+            &Tank::new("mekanism:redstone", 9),
+            &metallurgic_infusing::recipe_for
+        ));
+        assert!(!infusing_can_work(
+            &copper,
+            &empty,
+            64,
+            &Tank::default(),
+            &metallurgic_infusing::recipe_for
+        ));
+        assert!(!infusing_items_can_work(
+            &copper,
+            &empty,
+            64,
+            "mekanism:diamond",
+            &metallurgic_infusing::recipe_for
+        ));
+        assert!(!infusing_can_work(
+            &copper,
+            &empty,
+            64,
+            &Tank::new("mekanism:diamond", 20),
+            &metallurgic_infusing::recipe_for
+        ));
+        assert!(!infusing_items_can_work(
+            &empty,
+            &empty,
+            64,
+            "mekanism:redstone",
+            &metallurgic_infusing::recipe_for
+        ));
+        assert!(!infusing_can_work(
+            &copper,
+            &ItemAmount::new("mekanism:alloy_infused", 64),
+            64,
+            &tank,
+            &metallurgic_infusing::recipe_for
         ));
     }
 }
@@ -9216,6 +9377,59 @@ pub mod metallurgic_infusing {
         ),
     ];
     // END GENERATED METALLURGIC INFUSING TABLE
+}
+
+/// Whether the infuser's item side could work with `chemical` this tick,
+/// ignoring the energy and the tank's amount: the input is present, a row
+/// takes this (item, chemical) pair, the stack is enough and the output has
+/// room — the item checks of [`process_infusing_tick`].
+#[must_use]
+pub fn infusing_items_can_work(
+    input: &ItemAmount,
+    output: &ItemAmount,
+    max_stack: u32,
+    chemical: &str,
+    lookup: &dyn Fn(&str, &str) -> Option<InfusingRecipe>,
+) -> bool {
+    if input.is_empty() {
+        return false;
+    }
+    let Some(recipe) = lookup(&input.item, chemical).filter(|recipe| recipe.output_count > 0)
+    else {
+        return false;
+    };
+    if input.count < recipe.input_count.max(1) {
+        return false;
+    }
+    let result = ItemAmount::new(recipe.output, recipe.output_count);
+    room_for(output, &result, max_stack) >= recipe.output_count
+}
+
+/// Whether the infuser could spend energy on this tick's operation, ignoring
+/// the energy itself (the energy slot is what supplies it): the item checks
+/// of [`infusing_items_can_work`] for the chemical its tank holds, plus the
+/// tank holding that chemical at the operation's amount — the amount spent
+/// when the operation finishes, so the gate asks for all of it up front, as
+/// the operation does. The slice-31 energy drain is gated on this or on the
+/// same checks with the chemical a neighbour would pull this tick.
+#[must_use]
+pub fn infusing_can_work(
+    input: &ItemAmount,
+    output: &ItemAmount,
+    max_stack: u32,
+    tank: &Tank,
+    lookup: &dyn Fn(&str, &str) -> Option<InfusingRecipe>,
+) -> bool {
+    let Some((held, stored)) = tank.held() else {
+        return false;
+    };
+    if !infusing_items_can_work(input, output, max_stack, held, lookup) {
+        return false;
+    }
+    let Some(recipe) = lookup(&input.item, held) else {
+        return false;
+    };
+    stored >= recipe.chemical_amount
 }
 
 /// One tick of the Metallurgic Infuser (`TileEntityMetallurgicInfuser` through

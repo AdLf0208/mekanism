@@ -48,8 +48,9 @@ use crate::runtime::{
     WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER, clamp_energy,
     condensentrating, crushing, crystallizer_pull, crystallizing, dissolve_pull, dissolving,
     dropper_move, energy_after_extract, energy_after_insert, energy_slot_move, enriching,
-    extract_chemical, factory_gas_want, gas_pull, infusing, infusing_pull, injecting,
-    insert_chemical, machine_can_work, metallurgic_infusing, operations_per_tick, oxidizing,
+    extract_chemical, factory_gas_want, gas_can_work, gas_items_can_work, gas_pull, infusing,
+    infusing_can_work, infusing_items_can_work, infusing_pull, injecting, insert_chemical,
+    machine_can_work, metallurgic_infusing, operations_per_tick, oxidizing,
     process_condensentrate_tick, process_crystal_tick, process_dissolve_tick, process_factory_tick,
     process_gas_factory_tick, process_gas_tick, process_infuse_tick, process_infusing_tick,
     process_oxidize_tick, process_separate_tick, process_tick, process_wash_tick, purifying,
@@ -2331,6 +2332,23 @@ impl BlockEntityPart for GasPart {
         let mut input = slot_stack(&*host, event.entity.items[INPUT_SLOT].as_ref());
         let mut output = slot_stack(&*host, event.entity.items[OUTPUT_SLOT].as_ref());
         let limit = stack_limit(&*host, &output);
+        // Slice 31: the energy slot's tablet tops the buffer up before the
+        // gas pull and the operation spend that tick, upstream's
+        // `TileEntityAdvancedElectricMachine` order (fill the energy slot,
+        // fill the gas slot, then process) — gated on the operation being
+        // able to spend this tick (`runtime::gas_can_work`, or the same item
+        // checks with the gas a neighbour would pull this tick), so an idle
+        // or gas-less machine never draws.
+        let drained = if gas_can_work(&input, &output, limit, &tank, &self.recipe_for)
+            || (gas_items_can_work(&input, &output, limit, &self.recipe_for)
+                && (self.recipe_for)(&input.item).is_some_and(|recipe| {
+                    gas_pull(&recipe, &tank).is_some()
+                        && neighbour_chemical_present(host, event.pos, recipe.chemical)
+                })) {
+            drain_energy_slot(&*host, &mut event.entity.items, &mut machine, capacity)
+        } else {
+            0
+        };
         let pulled = {
             let mut tick = GasTick {
                 machine,
@@ -2370,7 +2388,7 @@ impl BlockEntityPart for GasPart {
                 IdleReason::NoEnergy | IdleReason::NoOutputSpace | IdleReason::NoChemical
             )
         );
-        if idle && !resized && pulled == 0 {
+        if idle && !resized && pulled == 0 && drained == 0 {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -2415,6 +2433,31 @@ impl BlockEntityPart for MetallurgicPart {
         let mut input = slot_stack(&*host, event.entity.items[INPUT_SLOT].as_ref());
         let mut output = slot_stack(&*host, event.entity.items[OUTPUT_SLOT].as_ref());
         let limit = stack_limit(&*host, &output);
+        // Slice 31: the energy slot's tablet tops the buffer up before the
+        // chemical pull and the operation spend that tick, upstream's
+        // `TileEntityMetallurgicInfuser` order (fill the energy slot, fill
+        // the infusion slot, then process) — gated on the operation being
+        // able to spend this tick (`runtime::infusing_can_work`, or the same
+        // checks with the chemical a neighbour would pull this tick), so an
+        // idle or chemical-less infuser never draws.
+        let drained = if infusing_can_work(
+            &input,
+            &output,
+            limit,
+            &tank,
+            &metallurgic_infusing::recipe_for,
+        ) || infusing_neighbour_can_work(
+            host, event.pos, &input, &output, limit, &tank,
+        ) {
+            drain_energy_slot(
+                &*host,
+                &mut event.entity.items,
+                &mut machine,
+                METALLURGIC_CAPACITY,
+            )
+        } else {
+            0
+        };
         let pulled = metallurgic_draw(&machine, &mut tank, &input, &output, limit, host, event.pos);
         let outcome = process_infusing_tick(
             &mut machine,
@@ -2443,10 +2486,73 @@ impl BlockEntityPart for MetallurgicPart {
             outcome,
             Outcome::Idle(IdleReason::NoEnergy | IdleReason::NoOutputSpace)
         );
-        if idle && !resized && pulled == 0 {
+        if idle && !resized && pulled == 0 && drained == 0 {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
+}
+
+/// Whether the infuser could work this tick on a chemical a neighbour holds:
+/// a row takes some chemical the input item accepts, the item side checks
+/// pass for it, the machine's own tank is empty or already holds that
+/// chemical (the pull never mixes), and a neighbour actually holds some of
+/// it. Read-only — the draw that follows moves it.
+fn infusing_neighbour_can_work(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    input: &ItemAmount,
+    output: &ItemAmount,
+    limit: u32,
+    tank: &Tank,
+) -> bool {
+    metallurgic_infusing::chemicals_for(&input.item).any(|chemical| {
+        infusing_items_can_work(
+            input,
+            output,
+            limit,
+            chemical,
+            &metallurgic_infusing::recipe_for,
+        ) && tank.held().is_none_or(|(held, _)| held == chemical)
+            && neighbour_chemical_present(host, pos, &[chemical])
+    })
+}
+
+/// Whether any chemical handler beside `pos` holds some of one of
+/// `chemicals`, read through [`CHEMICAL`] without moving anything: the peek
+/// behind the slice-31 drain gates, so a tablet drains only when the gas or
+/// infuse chemical this tick needs is actually there to pull.
+fn neighbour_chemical_present(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    chemicals: &[&str],
+) -> bool {
+    let wanted: Vec<Chemical> = chemicals
+        .iter()
+        .filter_map(|chemical| Chemical::new(chemical))
+        .collect();
+    if wanted.is_empty() {
+        return false;
+    }
+    let Some(level) = host.level(host.dimension()) else {
+        return false;
+    };
+    for face in Direction::ALL {
+        let [dx, dy, dz] = face.normal();
+        let at = [pos[0] + dx, pos[1] + dy, pos[2] + dz];
+        let Some(handler) = level.capability(host, &CHEMICAL, at, Some(face.opposite())) else {
+            continue;
+        };
+        for index in 0..handler.size(host) {
+            if handler.amount(host, index) > 0
+                && handler
+                    .resource(host, index)
+                    .is_some_and(|resource| wanted.contains(&resource))
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Draw the operation's infuse chemical from an adjacent chemical handler
