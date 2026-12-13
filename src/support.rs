@@ -45,7 +45,7 @@ use crate::runtime::{
     ULTIMATE_INJECTING_FACTORY_CAPACITY, ULTIMATE_INJECTING_FACTORY_TANK,
     ULTIMATE_PURIFYING_FACTORY_CAPACITY, ULTIMATE_PURIFYING_FACTORY_TANK,
     ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts, UpgradeKind, WASHER_CAPACITY,
-    WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER, clamp_energy,
+    WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER, WashRecipe, clamp_energy,
     condensentrating, crushing, crystallizer_pull, crystallizing, dissolve_pull, dissolving,
     dropper_move, energy_after_extract, energy_after_insert, energy_slot_move, enriching,
     extract_chemical, factory_gas_want, factory_items_can_work, gas_can_work, gas_factory_can_work,
@@ -55,7 +55,7 @@ use crate::runtime::{
     process_dissolve_tick, process_factory_tick, process_gas_factory_tick, process_gas_tick,
     process_infuse_tick, process_infusing_tick, process_oxidize_tick, process_separate_tick,
     process_tick, process_wash_tick, purifying, room_for, room_in_tank, separating, smelting,
-    washer_pull, washing,
+    washer_pull, washing, washing_can_work,
 };
 
 /// The five blocks of slices 1-3.
@@ -237,6 +237,12 @@ fn factory_output_slot(processes: usize, index: usize) -> usize {
 fn factory_energy_slot(processes: usize) -> usize {
     processes * 2
 }
+
+/// The washer's one drawn slot (slice 33): its energy slot, appended after
+/// the port's drawn slots (it drew none) where upstream's
+/// `EnergyInventorySlot` sits last, at index 3 after its fluid-fill,
+/// fluid-output and slurry-drain container slots.
+const WASHER_ENERGY_SLOT: usize = 0;
 
 /// The crystallizer's one slot: its output.
 const CRYSTAL_SLOT: usize = 0;
@@ -905,14 +911,15 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
         }
     }
     // Slice 8: the Chemical Washer — the same machine shape with a **fluid**
-    // input beside its chemicals. It has no container: its inputs are tanks
-    // (upstream's four slots are container conveniences, recorded as a
-    // deviation), an 80,000 FE buffer, one 10,000 mB water tank declared through
-    // `block_fluids` (the game's own `horizon:fluids`, whose contents live in
-    // the entity's saved `fluids` list), and two 10,000-unit slurry tanks
-    // answered through `mekanism:chemical`: the dirty one it takes and the clean
-    // one it makes.
+    // input beside its chemicals. Its inputs are tanks (upstream's fluid,
+    // slurry and energy slots are container conveniences over them, recorded
+    // as a deviation; slice 33 draws the energy one), an 80,000 FE buffer, one
+    // 10,000 mB water tank declared through `block_fluids` (the game's own
+    // `horizon:fluids`, whose contents live in the entity's saved `fluids`
+    // list), and two 10,000-unit slurry tanks answered through
+    // `mekanism:chemical`: the dirty one it takes and the clean one it makes.
     let key = registrar.block_key(WASHER);
+    registrar.block_container(&key, washer_container());
     registrar.block_energy(&key, machine_battery(WASHER_CAPACITY));
     registrar.block_fluids(&key, washer_fluids());
     let kind = registrar
@@ -1203,6 +1210,23 @@ pub(crate) fn factory_container(processes: usize) -> ModContainer {
         outputs: (0..processes)
             .map(|index| factory_output_slot(processes, index))
             .collect(),
+        menu: None,
+    }
+}
+
+/// The washer's container (slice 33): one slot, the energy slot upstream's
+/// `TileEntityChemicalWasher` adds last (`EnergyInventorySlot` at GUI point
+/// 152,14, after its fluid-fill, fluid-output and slurry-drain slots at
+/// upstream indices 0..2). This port reached those three through the tanks
+/// themselves (slice 8), so they stay undrawn and the energy slot is the
+/// one slot drawn, declared an input so a tablet exchange there stays in
+/// place (slice 29's rule).
+pub(crate) fn washer_container() -> ModContainer {
+    ModContainer {
+        slots: 1,
+        faces: std::array::from_fn(|_| vec![WASHER_ENERGY_SLOT]),
+        inputs: vec![WASHER_ENERGY_SLOT],
+        outputs: Vec::new(),
         menu: None,
     }
 }
@@ -2895,9 +2919,10 @@ impl BlockEntityPart for GasFactoryPart {
 /// tanks — a fluid input (water), a chemical input (dirty slurry) and a chemical
 /// output (clean slurry) — and its own 80,000 FE buffer.
 ///
-/// It has no container and no menu: upstream's four slots are container
-/// conveniences (a bucket in, a dropper out), recorded as a deviation, so the
-/// tanks are the interface and `/mekanism info` reports them.
+/// Its one drawn container slot is the energy slot (slice 33); upstream's
+/// other three slots are container conveniences (a bucket in, a dropper out),
+/// recorded as a deviation, so the tanks are the other interface and
+/// `/mekanism info` reports them.
 pub(crate) struct WasherPart;
 
 #[mod_api::horizon_part]
@@ -2917,11 +2942,34 @@ impl BlockEntityPart for WasherPart {
     /// changes nothing and answers `Unchanged`; a reset (no water, no recipe) is a
     /// change, so it is written back.
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let resized = event.entity.items.len() != 1;
+        if resized {
+            event.entity.items.resize(1, None);
+        }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
         let mut machine = read_machine(&saved, WASHER_CAPACITY);
         machine.progress = machine.progress.clamp(0, (WASHER_TICKS - 1).max(0));
         let mut water = read_washer_fluid(&saved);
         let (mut input, mut output) = read_washer_tanks(&saved);
+        // Slice 33: the energy slot's tablet tops the buffer up before the
+        // neighbour pull and the operation spend that tick (upstream's
+        // fill-before-process order in the port's pull shape), gated on the
+        // operation being able to spend with its own dirty tank or a
+        // neighbour's peeked slurry.
+        let can_work =
+            washing_can_work(&water, &input, &output, WASHER_SLURRY, &washing::recipe_for)
+                || washer_neighbour_can_work(host, event.pos, &water, &input, &output);
+        let drained = if can_work {
+            drain_energy_slot_at(
+                host,
+                &mut event.entity.items,
+                WASHER_ENERGY_SLOT,
+                &mut machine.energy,
+                WASHER_CAPACITY,
+            )
+        } else {
+            0
+        };
         let pulled = washer_draw(&machine, &water, &mut input, &output, host, event.pos);
         let outcome = process_wash_tick(
             &mut machine,
@@ -2942,9 +2990,46 @@ impl BlockEntityPart for WasherPart {
             outcome,
             Outcome::Idle(IdleReason::NoEnergy | IdleReason::NoOutputSpace)
         );
-        if idle && pulled == 0 {
+        if idle && pulled == 0 && drained == 0 && !resized {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
+    }
+}
+
+/// Whether the washer could work this tick on a dirty slurry a neighbour
+/// holds: the water tank holds the recipe's fluid at its amount, the output
+/// tank has room for its clean slurry, and a neighbour actually holds some
+/// of that dirty slurry (or the washer's own tank holds too little of it
+/// to run and the neighbour tops it up). Read-only — the draw that follows
+/// moves it. The slice-33 drain gate's neighbour half, beside
+/// [`washing_can_work`]'s own-tank form.
+fn washer_neighbour_can_work(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    water: &FluidTank,
+    input: &Tank,
+    output: &Tank,
+) -> bool {
+    let ready = |recipe: &WashRecipe| {
+        water
+            .held()
+            .is_some_and(|(fluid, amount)| fluid == recipe.fluid && amount >= recipe.fluid_amount)
+            && room_in_tank(output, recipe.output, recipe.output_amount, WASHER_SLURRY)
+                >= recipe.output_amount
+    };
+    match input.held() {
+        Some((dirty, amount)) => {
+            let Some(recipe) = washing::recipe_for(dirty) else {
+                return false;
+            };
+            ready(&recipe)
+                && (amount >= recipe.chemical_amount
+                    || neighbour_chemical_present(host, pos, &[dirty]))
+        }
+        None => SLURRIES.iter().any(|dirty| {
+            washing::recipe_for(dirty).is_some_and(|recipe| ready(&recipe))
+                && neighbour_chemical_present(host, pos, &[dirty])
+        }),
     }
 }
 
@@ -5063,7 +5148,9 @@ fn energy_slot_at(host: &dyn Host, pos: [i32; 3]) -> usize {
     let id = level
         .block(host, pos)
         .map_or_else(String::new, |block| block.id(host));
-    if is_factory(&id) {
+    if id == WASHER {
+        WASHER_ENERGY_SLOT
+    } else if is_factory(&id) {
         factory_energy_slot(factory_processes_for(&id))
     } else {
         UNUSED_SLOT
@@ -6253,9 +6340,10 @@ mod factory_support_tests {
         );
     }
 
-    /// The washer is the shared machine shape with the jar's own numbers, and it
-    /// has **no container**: its inputs are tanks, not slots (`MAX_FLUID` and two
-    /// `MAX_SLURRY` tanks), so `/mekanism info` reports the tanks.
+    /// The washer is the shared machine shape with the jar's own numbers. Its
+    /// inputs are tanks, not slots (`MAX_FLUID` and two `MAX_SLURRY` tanks),
+    /// so `/mekanism info` reports the tanks; its one drawn container slot is
+    /// the energy slot (slice 33, `the_washer_declares_its_energy_slot`).
     #[test]
     fn the_washer_is_the_jar_s_80_000_fe_buffer_and_three_tanks() {
         assert_eq!(WASHER, "mekanism:chemical_washer");
@@ -6290,6 +6378,27 @@ mod factory_support_tests {
         );
         // The tank a chemical block declares is none at all.
         assert!(machine_capacity(CHEMICAL_TANK).is_none());
+    }
+
+    /// Slice 33: the washer's container is the one energy slot this port
+    /// draws for it (upstream's fourth slot; the three before it are
+    /// container conveniences over the same tanks), declared an input so
+    /// a tablet exchange there stays in place (slice 29's rule).
+    #[test]
+    fn the_washer_declares_its_energy_slot() {
+        let container = washer_container();
+        assert_eq!(container.slots, 1, "the one drawn slot");
+        assert_eq!(
+            WASHER_ENERGY_SLOT, 0,
+            "appended after the port's drawn slots"
+        );
+        assert_eq!(container.inputs, vec![WASHER_ENERGY_SLOT]);
+        assert_eq!(container.outputs, Vec::<usize>::new());
+        assert_eq!(
+            container.faces,
+            std::array::from_fn(|_| vec![WASHER_ENERGY_SLOT]),
+            "every face reaches the energy slot"
+        );
     }
 
     /// The washer's three tanks are saved beside each other: the water in the

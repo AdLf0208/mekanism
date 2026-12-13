@@ -7216,3 +7216,221 @@ the tablet falls by exactly what the buffer lacked, one unit of clean
 slurry lands in the output tank, an empty tablet beside a refilled set
 makes nothing, and a `SELFTEST=energy-slot-fluid` flip must fail.
 (From `notes.md` slice-32 `## Next slice`.)
+
+## Slice 33 — the Chemical Washer drains its energy slot (0.2.33, 2026-12-13)
+
+### The scope authority, quoted
+
+Slice 32's *Next slice* above: an energy slot (and its drain) for the
+fluid machines, the remainder of FINDINGS item 9, washer first, with
+its assertion quoted there (a tablet at a parsed charge in a Chemical
+Washer's energy slot, its water and dirty-slurry tanks filled parsed
+and no cube or cable beside it: over one 40,000 FE operation the tablet
+falls by exactly what the buffer lacked, one unit of clean slurry lands
+in the output tank, an empty tablet beside a refilled set makes
+nothing, and a `SELFTEST=energy-slot-fluid` flip must fail). The brief
+names the washer the minimum subset; the other fluid machines are
+gated below and narrowed, not landed.
+
+### Gate first (jar + pin, logged before any code)
+
+Jar (`slice33-gate-*.log`): every fluid machine owns an
+`EnergyInventorySlot energySlot`, added **last** in
+`getInitialInventory`, and every `onUpdateServer` runs super, then
+`energySlot.fillContainerOrConvert()`, then its fluid/chemical slot
+fills, then the recipe cache. Upstream indices: washer 3 (after
+`FluidInventorySlot.fill` (180,71), `OutputInventorySlot`
+fluidOutputSlot (180,102), `ChemicalInventorySlot.drain`
+slurryOutputSlot (152,56); energy at (152,14)), crystallizer 2,
+dissolution 3, oxidizer 2, chemical infuser 3, separator 3,
+condensentrator 4. The fill is slice 30's rule: min(buffer needed,
+tablet 5,000 per call, held), once a tick before that tick's spend; a
+full buffer preserves the tablet, an empty one moves 0.
+
+The 40,000 FE figure, re-derived rather than inherited:
+`UsageConfig.chemicalWasher` is **200L** and
+`StorageConfig.chemicalWasher` **80,000L, 1** (javap on the jar's
+config classes, `slice33-gate-jar-UsageConfig-c.log` /
+`StorageConfig-c.log`). The port's washer operation is
+`WASHER_OPERATION` = 200 ticks x 200 FE/t = **40,000 FE**, the shape
+slice 8 shipped and its wash sweep proves per row in game. So a 0
+buffer with water and dirty slurry present and a tablet holding
+40,000 falls exactly 40,000 over one operation. (The jar's washer
+class is `TileEntityRecipeMachine`/CachedRecipe-based and sets no
+required ticks; the port's 200-tick operation is its established
+recorded shape, and this slice proves the port's own figure against
+it — the gate log says so plainly.)
+
+Pin `11cd443`, per part: tablet `ITEM_ENERGY` register/read **PRESENT**
+(slice 29); the tick payload's own slot stack component read/write
+**PRESENT** (`ItemStack::components`/`set_components` public at the
+pin — the slice-30/31/32 payload route); the buffer through the saved
+`energy` int **PRESENT** on every fluid Part. Per part beyond that:
+washer water (`read_washer_fluid`) and slurry tanks
+(`read_washer_tanks`) **PRESENT**, neighbour chemical peek **PRESENT**
+(`neighbour_chemical_present`), container declaration absent (one
+change in this port, no new pin symbol); crystallizer tank/container
+**PRESENT**; dissolution acid/output tanks and container **PRESENT**;
+oxidizer tank/container **PRESENT**; chemical infuser's three tanks
+**PRESENT**, container absent; separator water/tanks **PRESENT**,
+container absent; condensentrator water/gas tanks **PRESENT**,
+container absent. The own-slot capability during its own tick stays
+ABSENT as a route (slice 30) — the payload route landed instead. No
+`blocked(<symbol>)` on any part; the six parts beyond the washer are
+deferred by the brief's minimum scope, recorded below.
+
+Port-layout note: this port drew **no** container for the washer (its
+tanks are the interface, slice 8), so following slice 32's precedent
+(keep the port's drawn indices, append the energy slot after them) the
+washer's energy slot is `container.0` — the only slot drawn. Upstream's
+index 3 is the deviation: its three preceding slots are container
+conveniences over the same tanks.
+
+### What the slice ships
+
+- `runtime::washing_can_work` (+1 test; TDD red first,
+  `slice33-unit-red-forwarded.log`: 11 errors, EXIT:101 forwarded): the
+  pre-energy checks of `process_wash_tick` — own dirty tank holds a
+  rowed slurry at the operation's amount, water tank holds the
+  recipe's fluid at its amount, output tank has room.
+- `support::drain_energy_slot_at` called in
+  `WasherPart::block_entity_tick` before `washer_draw` /
+  `process_wash_tick`, at `WASHER_ENERGY_SLOT`, gated on
+  `washing_can_work` or `washer_neighbour_can_work` (the same checks
+  with the dirty slurry a neighbour peek holds); a drained or resized
+  tick is never `Unchanged`.
+- `washer_container` declares the one energy slot as a declared input
+  (slice 29's tablet-exchange rule), and `/mekanism tablet
+  read|charge|discharge` resolve a washer's slot from the block at the
+  position (`energy_slot_at`).
+- This narrows FINDINGS item 9's fluid remainder: the washer is done;
+  the crystallizer, dissolution chamber, oxidizer, chemical infuser,
+  separator and condensentrator remain.
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| tablet in a Chemical Washer energy slot (container.0) at a parsed 40,000 FE, water tank filled parsed (10,000 mB through `horizon:fluids`), neighbour dirty tank 1,000 parsed, no cube/cable: falls exactly 40,000 over one operation, one clean slurry out | **tested** | `energy_tablet holds 40000/1000000 FE` before (charging cube removed, read back `minecraft:air`), then `output mekanism:clean_iron x1`, tablet `0/1000000 FE`, saved `fluids[0].Amount` 9995, `output_chemical`/`output_amount` 1/1, saved `energy` 0, neighbour `999/64000`, own input tank `holds nothing 0/10000` (`e2e-slice33-energyfluid.log` S2) |
+| empty tablet beside a second filled washer makes nothing | **tested** | `0/80000 FE, progress 0/200, water 1000/10000 mB, input empty x0, output empty x0`, water saved 1000, neighbour still `1000/64000` parsed, saved `energy` 0, tablet 0 (same leg, S3) |
+| the counterfactual can fail | **tested** | `SELFTEST=energy-slot-fluid` expects the empty tablet to wash -> FAIL + EXIT:1 (`e2e-slice33-energyfluid-selftest.log`) |
+| slice-32 factories unchanged on these bytes | **tested** | `e2e-slice33-energyfactory.log` PASS + EXIT:0 |
+| slice-31 gas machines + infuser drain unchanged | **tested** | `e2e-slice33-energyslotgas.log` PASS + EXIT:0 |
+| slice-30 smelter energy slot unchanged | **tested** | `e2e-slice33-energyslot.log` PASS + EXIT:0 |
+| tablet charge/discharge commands unchanged, now incl. the washer | **tested** | `e2e-slice33-energytablet.log` PASS + EXIT:0; washer charging exercised in S1 of the energyfluid leg (`tablet charge` into container.0, parsed 5,000 a call to 40,000) |
+| cable-tier, tiercrafting, circuits, infuser, factories legs on the 0.2.33 bytes | **tested** | all PASS + EXIT:0 (`e2e-slice33-cabletiers.log`, `e2e-slice33-tiercrafting.log`, `e2e-slice33-circuits.log`, `e2e-slice33-infuser.log`, `e2e-slice33-factories.log`) |
+| energy-slot drain on the crystallizer, dissolution chamber, oxidizer, chemical infuser, separator and condensentrator | **not ported** | gated PRESENT at the pin (payload route, per-part surfaces above) but deferred by the brief's washer minimum; recorded deviation below and FINDINGS item 9 narrowed to exactly these six |
+
+### The ladder (pin `11cd443`; forwarded first, scoped-local only after a logged forwarded failure)
+
+| Step | Command | Result |
+|---|---|---|
+| runtime tests (RED) | `cargo test --offline` on the untouched functions | **11 errors**, EXIT:101 forwarded (`slice33-unit-red-forwarded.log`) |
+| tests / lints / format | `cargo test --offline`, `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded, `BUILD_LOCAL` unset) | **207 passed** (was 205), clippy exit 0, fmt clean after re-wrapping my three support spots (`slice33-unit-forwarded.log`, `slice33-clippy-forwarded.log`, `slice33-fmt-forwarded.log`) |
+| recipe tables / census | `tools/slice20-checks.sh` forwarded | green: all generators/carries, block tags, recipe types ok (`slice33-recipe-tables-forwarded.log`) |
+| package, twice | `rm -f Cargo.lock && cargo horizon-mod build` (forwarded) | **382,436 B**, 606 entries, `cmp` identical twice (`slice33-build.log`, `slice33-build-second.log`) |
+| registry check / fits | forwarded attempt failed (remote has no synced target, `slice33-check-forwarded.log`), then scoped-local `BUILD_LOCAL=1` with `HORIZON_SDK_BASE` at the delivered port-root package | exit 0 (`slice33-check.log`: `0.2.33`; `11cd443 made for`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0 (`slice33-verify-package.log`) |
+| launcher build | forwarded attempt failed (remote cwd has no `launcher-game.sh`, `slice33-launcher-build-forwarded.log`), then scoped-local | `native-11cd443-44be9e5dcf81`, mekanism 0.2.33 (`slice33-launcher-build.log`) |
+| energy-fluid leg | `tools/e2e-energyfluid.sh` (slot e2e step, `BUILD_LOCAL=1`; the forwarded attempt failed logged — remote path/no exported game, EXIT:127, `slice33-e2e-energyfluid-forwarded.log`) | **PASS + EXIT:0** (`e2e-slice33-energyfluid.log`) |
+| energy-fluid counterfactual | `SELFTEST=energy-slot-fluid` on the same leg | **FAIL + EXIT:1** (`e2e-slice33-energyfluid-selftest.log`) |
+| energyfactory / energyslotgas / smelter / tablet-command / cable-tier / bounded legs | `tools/e2e-energyfactory.sh`, `tools/e2e-energyslotgas.sh`, `tools/e2e-energyslot.sh`, `tools/e2e-energytablet.sh`, `tools/e2e-cabletiers.sh`, `tools/e2e-tiercrafting.sh`, `tools/e2e-circuits.sh`, `tools/e2e-infuser.sh`, `tools/e2e-factories.sh` (scoped-local slot e2e steps, per the slice-31/32 e2e-no-game precedent) | all **PASS + EXIT:0** on the 0.2.33 bytes |
+
+Scoped-local steps this slice: `check`/`fits`, the launcher build and
+the e2e legs (after the logged forwarded failures above); unit,
+clippy, fmt, recipe tables and package builds forwarded with
+`BUILD_LOCAL` unset. No screenshot was taken (legs are `--offscreen`
+with parsed `ctl` replies), so no visual claim is made.
+
+### Harness defects fixed (this port's own, not upstream)
+
+- **The scoped-local check path** (attempt 1, `slice33-check.log`
+  overwritten by the corrected run): `cargo horizon-mod check
+  mekanism.hmod` from the campaign root found nothing (CHECK_EXIT:1);
+  the corrected run names the delivered port-root package
+  (`ports/mekanism/mekanism.hmod`), the slice-30/32 form. No port
+  behaviour was involved.
+- **Two mistyped leg invocations** (preserved as
+  `e2e-slice33-energytablet-attempt1.log.stale` and
+  `e2e-slice33-circuits-attempt1.log.stale`): `luncher-game.sh` for
+  `launcher-game.sh` in my own shell line, so `GAME` never exported and
+  the guard exited 1 before the game started. The corrected runs pass;
+  the port's behaviour was never in doubt.
+- **The stale Nov-21 log again:** `e2e-attempt-idle-timeout.log` (no
+  EXIT line, sha256 `f60a195c...cc40b`, the same bytes slices 30-32
+  rename-preserved) had reappeared in the evidence dir, failing the
+  strict log gate. It is rename-preserved again as
+  `.log.stale-noexit10`, bytes untouched.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The jar's slot semantics (needed-capped
+top-up a tick before processing, 5,000 a call, washer energy slot last
+at index 3) are upstream's own.
+
+### Deviations this slice records
+
+- **Gated drain, water and slurry included.** Upstream tops the buffer
+  up every tick whether or not the machine can work; this port drains
+  only when the operation could spend this tick — water at the
+  recipe's amount, a rowed dirty slurry at the operation's amount
+  (own tank, or a peeked neighbour the pull would draw from) and room
+  for the clean slurry. The slice-30/31/32 precedent, extended to the
+  fluid machine's own checks.
+- **Port slot order.** Upstream's washer energy slot is index 3 after
+  its fluid-fill, fluid-output and slurry-drain slots; this port drew
+  none of those (the tanks are the interface), so its energy slot is
+  `container.0`, appended after the port's drawn slots (slice 32's
+  factory precedent).
+- **Payload edit, single tablet.** As slices 30-32: only a count-1
+  tablet drains.
+- **The other six fluid machines unchanged.** The crystallizer,
+  dissolution chamber, oxidizer, chemical infuser, separator and
+  condensentrator draw no energy slot in this port yet; their pin
+  surfaces are all PRESENT (gate above) and their drain is the next
+  slices' work. FINDINGS item 9 is narrowed to exactly those six.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+### Changelog (0.2.33) — supersedes 0.2.32
+
+> **0.2.33 — the Chemical Washer drains its energy slot on tick.**
+> The washer gains the energy-battery slot (the one slot this port
+> draws for it, after the undrawn fluid/slurry container slots) in its
+> container, and its tick tops the buffer up from a tablet there before
+> the neighbour pull and the operation spend — upstream's
+> `TileEntityChemicalWasher` order, at most the buffer room and the
+> tablet charge rate (5,000 FE) a tick, nothing from a full buffer or
+> an empty tablet, and nothing unless water and a rowed dirty slurry
+> could spend that tick. The `/mekanism tablet` commands resolve a
+> washer's slot from the block at the position. Proven in game: a
+> parsed 40,000 FE tablet in a washer with no cube or cable falls
+> exactly 40,000 FE over one operation (200 ticks x 200 FE) for one
+> unit of clean_iron (5 mB of water, one unit of dirty_iron from the
+> neighbour tank), an empty tablet beside a second filled washer makes
+> nothing, and SELFTEST=energy-slot-fluid fails as required. The
+> factory, gas-machine, smelter, tablet-command, cable-tier and
+> bounded legs pass on these bytes. Package: **606 entries, 382,436 B**,
+> sha256 `9329bf54eba8fec8e8f9bd28e1d51968ea1c6106738c92800c2ab0b181e9e98d`;
+> at pin `11cd443`; 207 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** an energy slot (and its drain) for the Chemical
+Crystallizer — the next of the narrowed FINDINGS item 9 remainder.
+Its upstream container is `[ChemicalInventorySlot.fill inputSlot,
+OutputInventorySlot outputSlot, EnergyInventorySlot energySlot]`
+(index 2); this port draws the output slot at 0, so the energy slot
+appends at 1 behind `CrystallizerPart`'s own can-work check (clean
+slurry with a row in its tank at the operation's 200 units, output
+slot room). **Why it fits the tier:** a machines-shaped slot on a Part
+that already exists, extending the washer slice's pattern to the
+washer's own consumer; the dissolution chamber, oxidizer, chemical
+infuser, separator and condensentrator follow in the same gate.
+**In-game assertion:** a tablet at a parsed charge in a Chemical
+Crystallizer's energy slot, its tank holding a parsed 200 units of a
+clean slurry and no cube or cable beside it: over one 80,000 FE
+operation (200 ticks x 400 FE) the tablet falls by exactly what the
+buffer lacked, one crystal lands in the output slot, an empty tablet
+beside a refilled tank makes nothing, and a
+`SELFTEST=energy-slot-crystal` flip must fail.

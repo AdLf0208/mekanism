@@ -3694,6 +3694,40 @@ pub fn washer_pull(recipe: &WashRecipe, tank: &Tank) -> Option<(&'static str, u3
     }
 }
 
+/// Whether a washer could spend energy on this tick's operation, ignoring
+/// the energy itself (the energy slot is what supplies it): its own dirty
+/// tank holds a slurry with a row at the operation's amount, its water
+/// tank holds the recipe's fluid at the operation's amount, and its output
+/// tank has room — the pre-energy checks of [`process_wash_tick`]. The
+/// slice-33 energy drain is gated on this or on the same checks with the
+/// dirty slurry a neighbour would pull this tick (the support layer peeks,
+/// this layer is pure), so a stalled washer never draws.
+#[must_use]
+pub fn washing_can_work(
+    water: &FluidTank,
+    input: &Tank,
+    output: &Tank,
+    capacity: u32,
+    lookup: &dyn Fn(&str) -> Option<WashRecipe>,
+) -> bool {
+    let Some((dirty, dirty_amount)) = input.held() else {
+        return false;
+    };
+    let Some(recipe) = lookup(dirty).filter(|recipe| recipe.output_amount > 0) else {
+        return false;
+    };
+    if dirty_amount < recipe.chemical_amount {
+        return false;
+    }
+    if !water
+        .held()
+        .is_some_and(|(fluid, amount)| fluid == recipe.fluid && amount >= recipe.fluid_amount)
+    {
+        return false;
+    }
+    room_in_tank(output, recipe.output, recipe.output_amount, capacity) >= recipe.output_amount
+}
+
 // ---------------------------------------------------------------------------
 // Slice 9: the Chemical Crystallizer — a clean slurry into a crystal
 // ---------------------------------------------------------------------------
@@ -7321,6 +7355,81 @@ mod washer_tests {
         assert_eq!(water.held(), Some((WATER, 500)));
         assert_eq!(dirty.held(), Some(("mekanism:dirty_iron", 10)));
         assert_eq!(clean.held(), Some(("mekanism:clean_gold", 20)));
+    }
+
+    /// Slice 33: the energy-slot drain gate. A washer whose own dirty tank
+    /// holds a rowed slurry at the operation's amount, whose water tank
+    /// holds the recipe's fluid at its amount, and whose output tank has
+    /// room could spend this tick, energy aside; every shortfall could not.
+    #[test]
+    fn a_washer_that_could_work_is_the_one_that_drains_its_energy_slot() {
+        let water = FluidTank::new(WATER, WASHER_WATER);
+        let dirty = Tank::new("mekanism:dirty_iron", 1);
+        let clean = Tank::default();
+        assert!(
+            washing_can_work(&water, &dirty, &clean, WASHER_SLURRY, &washing::recipe_for),
+            "water, one unit of dirty slurry and room: one operation can spend"
+        );
+        assert!(
+            !washing_can_work(
+                &FluidTank::default(),
+                &dirty,
+                &clean,
+                WASHER_SLURRY,
+                &washing::recipe_for
+            ),
+            "no water: the mismatched recipe spends nothing"
+        );
+        assert!(
+            !washing_can_work(
+                &FluidTank::new(WATER, 4),
+                &dirty,
+                &clean,
+                WASHER_SLURRY,
+                &washing::recipe_for
+            ),
+            "less water than one operation takes (5 mB) spends nothing"
+        );
+        assert!(
+            !washing_can_work(
+                &water,
+                &Tank::new("mekanism:clean_iron", 1_000),
+                &clean,
+                WASHER_SLURRY,
+                &washing::recipe_for
+            ),
+            "a clean slurry in the input tank has no washing row"
+        );
+        assert!(
+            !washing_can_work(
+                &water,
+                &Tank::new("mekanism:dirty_iron", 0),
+                &clean,
+                WASHER_SLURRY,
+                &washing::recipe_for
+            ),
+            "an empty input tank spends nothing on its own"
+        );
+        assert!(
+            !washing_can_work(
+                &water,
+                &dirty,
+                &Tank::new("mekanism:clean_iron", WASHER_SLURRY),
+                WASHER_SLURRY,
+                &washing::recipe_for
+            ),
+            "a full output tank holds the operation (and its energy)"
+        );
+        assert!(
+            !washing_can_work(
+                &water,
+                &dirty,
+                &Tank::new("mekanism:clean_gold", 1),
+                WASHER_SLURRY,
+                &washing::recipe_for
+            ),
+            "an output tank of another clean slurry has no room for this one"
+        );
     }
 }
 
