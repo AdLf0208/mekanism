@@ -52,11 +52,11 @@ use crate::runtime::{
     factory_gas_want, factory_items_can_work, gas_can_work, gas_factory_can_work,
     gas_items_can_work, gas_pull, infusing, infusing_can_work, infusing_items_can_work,
     infusing_pull, injecting, insert_chemical, machine_can_work, metallurgic_infusing,
-    operations_per_tick, oxidizing, process_condensentrate_tick, process_crystal_tick,
-    process_dissolve_tick, process_factory_tick, process_gas_factory_tick, process_gas_tick,
-    process_infuse_tick, process_infusing_tick, process_oxidize_tick, process_separate_tick,
-    process_tick, process_wash_tick, purifying, room_for, room_in_tank, separating, smelting,
-    washer_pull, washing, washing_can_work,
+    operations_per_tick, oxidizing, oxidizing_can_work, process_condensentrate_tick,
+    process_crystal_tick, process_dissolve_tick, process_factory_tick, process_gas_factory_tick,
+    process_gas_tick, process_infuse_tick, process_infusing_tick, process_oxidize_tick,
+    process_separate_tick, process_tick, process_wash_tick, purifying, room_for, room_in_tank,
+    separating, smelting, washer_pull, washing, washing_can_work,
 };
 
 /// The five blocks of slices 1-3.
@@ -263,6 +263,11 @@ const DISSOLUTION_ENERGY_SLOT: usize = 1;
 
 /// The oxidizer's one slot: the sulfur dust it burns.
 const OXIDIZE_SLOT: usize = 0;
+
+/// The oxidizer's energy slot (slice 36): appended after the port's drawn
+/// sulfur slot, where upstream's `EnergyInventorySlot` sits last, at index
+/// 2 after its input and drain slots.
+const OXIDIZER_ENERGY_SLOT: usize = 1;
 
 /// The vanilla furnace menu's four data slots: flame (stored / capacity) then
 /// arrow (progress / required ticks).
@@ -1279,14 +1284,20 @@ pub(crate) fn dissolution_container() -> ModContainer {
     }
 }
 
-/// The oxidizer's container: one slot, the sulfur dust it burns. Its output is
-/// the gas tank, so there is no output item slot; the drain and energy slots
-/// upstream declares are the recorded container-convenience deviation.
+/// The oxidizer's container: the sulfur slot it burns, plus the energy slot
+/// upstream adds last (`EnergyInventorySlot` at GUI point 152,14, after its
+/// input and drain slots at upstream indices 0..1). Its drain slot is a
+/// container convenience over the same gas tank this port does not draw —
+/// the same deviation the washer, crystallizer and dissolution chamber
+/// record — so the energy slot appends at index 1 after the port's drawn
+/// sulfur slot. Both slots are declared inputs, the energy slot so a tablet
+/// exchange there stays in place (slice 29's rule). Its output is the gas
+/// tank, so there is no output item slot.
 pub(crate) fn oxidizer_container() -> ModContainer {
     ModContainer {
-        slots: 1,
-        faces: std::array::from_fn(|_| vec![OXIDIZE_SLOT]),
-        inputs: vec![OXIDIZE_SLOT],
+        slots: 2,
+        faces: std::array::from_fn(|_| vec![OXIDIZE_SLOT, OXIDIZER_ENERGY_SLOT]),
+        inputs: vec![OXIDIZE_SLOT, OXIDIZER_ENERGY_SLOT],
         outputs: Vec::new(),
         menu: None,
     }
@@ -3464,15 +3475,33 @@ impl BlockEntityPart for OxidizerPart {
     }
 
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
-        let single = event.entity.items.len() != 1;
-        if single {
-            event.entity.items.resize(1, None);
+        let resized = event.entity.items.len() != 2;
+        if resized {
+            event.entity.items.resize(2, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
         let mut machine = read_machine(&saved, OXIDIZER_CAPACITY);
         machine.progress = machine.progress.clamp(0, (OXIDIZER_TICKS - 1).max(0));
         let mut gas = read_tank(&saved);
         let mut input = slot_stack(&*host, event.entity.items[OXIDIZE_SLOT].as_ref());
+        // Slice 36: the energy slot's tablet tops the buffer up before the
+        // operation spend that tick (upstream's fill-before-process order in
+        // the port's shape), gated on the operation being able to spend: a
+        // rowed sulfur dust and room for the whole SO2 batch in its tank.
+        // The oxidizer pulls no input chemical, so there is no neighbour
+        // half to this gate (unlike dissolution's peeked acid).
+        let can_work = oxidizing_can_work(&input, &gas, &oxidizing::recipe_for);
+        let drained = if can_work {
+            drain_energy_slot_at(
+                host,
+                &mut event.entity.items,
+                OXIDIZER_ENERGY_SLOT,
+                &mut machine.energy,
+                OXIDIZER_CAPACITY,
+            )
+        } else {
+            0
+        };
         let outcome = process_oxidize_tick(
             &mut machine,
             OXIDIZER_OPERATION,
@@ -3491,7 +3520,7 @@ impl BlockEntityPart for OxidizerPart {
             outcome,
             Outcome::Idle(IdleReason::NoEnergy | IdleReason::NoOutputSpace | IdleReason::NoInput)
         );
-        if idle && pushed == 0 && !single {
+        if idle && pushed == 0 && drained == 0 && !resized {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -5271,6 +5300,8 @@ fn energy_slot_at(host: &dyn Host, pos: [i32; 3]) -> usize {
         CRYSTALLIZER_ENERGY_SLOT
     } else if id == DISSOLUTION {
         DISSOLUTION_ENERGY_SLOT
+    } else if id == OXIDIZER {
+        OXIDIZER_ENERGY_SLOT
     } else if is_factory(&id) {
         factory_energy_slot(factory_processes_for(&id))
     } else {
@@ -6835,6 +6866,33 @@ mod crystallizer_support_tests {
             Some(&Tag::Int(1_000)),
             "the saved amount is the int `/data get block` reads"
         );
+    }
+
+    /// Slice 36: the oxidizer declares the sulfur slot plus the appended
+    /// energy slot, both declared inputs on every face, and no output slot
+    /// (its output is the gas tank).
+    #[test]
+    fn the_oxidizer_container_is_the_sulfur_slot_plus_the_energy_slot() {
+        let container = oxidizer_container();
+        assert_eq!(container.slots, 2, "the sulfur slot plus the energy slot");
+        assert_eq!(
+            OXIDIZER_ENERGY_SLOT, 1,
+            "appended after the port's drawn sulfur slot (upstream's index 2)"
+        );
+        assert_eq!(
+            container.inputs,
+            vec![OXIDIZE_SLOT, OXIDIZER_ENERGY_SLOT],
+            "the sulfur slot and the energy slot, so a tablet exchange there stays in place"
+        );
+        assert_eq!(
+            container.faces,
+            std::array::from_fn(|_| vec![OXIDIZE_SLOT, OXIDIZER_ENERGY_SLOT])
+        );
+        assert!(
+            container.outputs.is_empty(),
+            "its output is a gas, so there is no output slot"
+        );
+        assert_eq!(container.menu, None, "no vanilla menu is drawn");
     }
 }
 

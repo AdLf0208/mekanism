@@ -7879,3 +7879,239 @@ operation the tablet falls by exactly what the buffer lacked, the SO2
 lands in its output tank parsed, an empty tablet beside a refilled
 oxidizer makes nothing, and a `SELFTEST=energy-slot-oxidizer` flip
 must fail.
+
+## Slice 36 — the Chemical Oxidizer drains its energy slot (0.2.36, 2026-12-14)
+
+### The scope authority, quoted
+
+Slice 35's *Next slice* above: an energy slot (and its drain) for the
+Chemical Oxidizer, the next of the narrowed FINDINGS item 9 remainder
+(four machines), with its assertion quoted there (a tablet at a parsed
+charge in a Chemical Oxidizer's energy slot, sulfur dust in its input
+slot and no cube or cable beside it: over one operation the tablet
+falls by exactly what the buffer lacked, the SO2 lands in its output
+tank parsed, an empty tablet beside a refilled oxidizer makes nothing,
+and a `SELFTEST=energy-slot-oxidizer` flip must fail).
+
+Adoption note (finish-only respawn after a provider-outage death): the
+gate, TDD red/green, package builds and most bounded legs below are the
+predecessor's work, adopted after re-verifying them from the logs and
+tree on disk; only the tablet bounded leg (EXIT:126 in the
+predecessor's last log), this notes section, the FINDINGS narrowing
+and the fresh gates were redone here. The delivered package bytes are
+unchanged by this section (notes.md and FINDINGS.md are not packed).
+
+### Gate first (jar + pin, logged before any code)
+
+Jar (`slice36-gate-*.log`, verdict `slice36-gate-verdict.log`):
+`TileEntityChemicalOxidizer` extends
+`TileEntityProgressMachine<ItemStackToChemicalRecipe>`; its constructor
+passes `BASE_TICKS_REQUIRED` 100. `MAX_GAS` is 10,000 and its initial
+chemical tank is output-only (`BasicChemicalTank.output(10000)`), the
+port's own SO2 tank. `getInitialInventory` order:
+`InputInventorySlot.at` (26,36) input slot index 0,
+`ChemicalInventorySlot.drain(gasTank)` (152,55) output slot index 1,
+`EnergyInventorySlot.fillOrConvert` (152,14) energy slot index 2.
+`onUpdateServer`: super, then `energySlot.fillContainerOrConvert()`,
+then `outputSlot.drainTank()`, then the recipe cache monitor. The fill
+is slice 30's rule: min(buffer needed, tablet 5,000 per call, held),
+once a tick before that tick's spend.
+
+The 20,000 FE figure, re-derived rather than inherited:
+`UsageConfig.chemicalOxidizer` is **200L** and
+`StorageConfig.chemicalOxidizer` is **80,000L, 1** (javap on the jar's
+config classes, `slice36-gate-jar-UsageConfig-c.log` /
+`StorageConfig-c.log`). Upstream's operation is the oxidizer's own
+`BASE_TICKS_REQUIRED` 100 x 200 FE/t = **20,000 FE**. The port's
+`OXIDIZER_OPERATION` is the same 100 ticks x 200 FE/t, buffer 80,000.
+Gas-shape honesty (the gate's deciding question): unlike dissolution's
+per-tick acid, oxidizing is **not** per-tick usage. The jar's
+`oxidizing/sulfur_dioxide.json` row (1 sulfur dust -> 100
+`mekanism:sulfur_dioxide`) carries no `per_tick_usage`, its cache is the
+plain `OneInputCachedRecipe.itemToChemical`, and its finish consumes
+the item and makes the gas only at completion. The can-work check is
+therefore constant across the operation: a rowed sulfur dust at the
+recipe's count and room for the whole 100-unit batch in the output
+tank, at any progress — the washer/crystallizer finish shape, with no
+remaining-ticks lockstep to track.
+
+Pin `11cd443`, oxidizer part: tablet `ITEM_ENERGY` register/read
+**PRESENT** (slice 29); the tick payload's own slot stack component
+read/write **PRESENT** (`OxidizerPart` reads its sulfur slot through
+`event.entity.items`; `drain_energy_slot_at` is the slices 30–35
+helper); the buffer through the saved `energy` int **PRESENT**
+(`OXIDIZER_CAPACITY` 80,000); its own output gas tank **PRESENT**
+(`read_tank`/`write_tank`, `OXIDIZER_TANK` 10,000); neighbour chemical
+push **PRESENT** (`push_chemical` after the finish) with no neighbour
+peek needed, because the oxidizer pulls no input chemical; container
+declaration **PRESENT** today with one slot — appending the energy
+slot at 1 is one change in this port, no new pin symbol, and
+`/mekanism tablet` resolution needs the oxidizer branch in
+`energy_slot_at`. The own-slot capability during its own tick stays
+ABSENT as a route (slice 30) — the payload route landed instead. No
+`blocked(<symbol>)`. GATE GREEN.
+
+Port-layout note: this port draws the sulfur slot at `container.0`, so
+following slices 32–35 (keep the port's drawn indices, append the
+energy slot after them) its energy slot is `container.1`. Upstream's
+index 2 is the deviation: its preceding drain slot is a container
+convenience over the same output tank.
+
+### What the slice ships
+
+- `runtime::oxidizing_can_work` (+1 test; TDD red first,
+  `slice36-unit-red-forwarded.log`: 1 error,
+  `cannot find function oxidizing_can_work`, EXIT:101 forwarded): a
+  rowed sulfur dust at the recipe's count and room for the whole
+  100-unit SO2 batch in the gas tank — the pre-energy checks of
+  `process_oxidize_tick` at any progress.
+- `support::drain_energy_slot_at` called in
+  `OxidizerPart::block_entity_tick` before `process_oxidize_tick`, at
+  `OXIDIZER_ENERGY_SLOT`, gated on `oxidizing_can_work`; a drained or
+  resized tick is never `Unchanged`. The payload resizes to two slots.
+  There is no neighbour half to the gate: the oxidizer pulls no input
+  chemical, unlike dissolution's peeked acid.
+- `oxidizer_container` declares the energy slot after the sulfur slot
+  (declared input, slice 29's rule; every face reaches both slots), and
+  `/mekanism tablet read|charge|discharge` resolve an oxidizer's slot
+  from the block at the position.
+- This narrows FINDINGS item 9's fluid remainder to three: the chemical
+  infuser, separator and condensentrator remain.
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| tablet in a Chemical Oxidizer energy slot (container.1) at a parsed 20,000 FE, sulfur in container.0, no cube/cable: falls exactly 20,000 over one operation, SO2 out parsed in the gas tank | **tested** | `energy_tablet holds 20000/1000000 FE` before (charging cube removed, read back `minecraft:air`), mid-operation `19200/80000 FE, progress 4/100, input mekanism:dust_sulfur x1, output empty 0/10000`, then `0/80000 FE, progress 0/100, input empty x0, output mekanism:sulfur_dioxide 100/10000`, tablet `0/1000000 FE`, saved `amount` 100 and `energy` 0, chemical `holds mekanism:sulfur_dioxide 100/10000` parsed (`e2e-slice36-energioxidizer.log` S1–S2) |
+| empty tablet beside a second oxidizer makes nothing | **tested** | `0/80000 FE, progress 0/100, input mekanism:dust_sulfur x1, output empty 0/10000`, saved `amount`/`energy` read 0, tablet 0, chemical `holds nothing 0/10000` parsed, sulfur untouched in its slot (same leg, S3) |
+| the counterfactual can fail | **tested** | `SELFTEST=energy-slot-oxidizer` expects the empty tablet to oxidize -> FAIL + EXIT:1 (`e2e-slice36-energioxidizer-selftest.log`: expected `output mekanism:sulfur_dioxide 100/10000`, got `output empty 0/10000`) |
+| slice-35 dissolution unchanged on these bytes | **tested** | `e2e-slice36-energydissolution.log` PASS + EXIT:0 (40,000 -> 0, dirty_iron 1000/10000, acid 1000 -> 900) |
+| slice-34 crystallizer unchanged | **tested** | `e2e-slice36-energycrystal.log` PASS + EXIT:0 (80,000 -> 0, one crystal_iron) |
+| slice-33 washer unchanged | **tested** | `e2e-slice36-energyfluid.log` PASS + EXIT:0 (40,000 -> 0, one clean_iron) |
+| slice-32 factories unchanged | **tested** | `e2e-slice36-energyfactory.log` PASS + EXIT:0 (30,000 -> 0 for three ingots) |
+| slice-31 gas machines + infuser drain unchanged | **tested** | `e2e-slice36-energyslotgas.log` PASS + EXIT:0 (injection 80,000 -> 0, purification 40,000 -> 0, infuser 10,000 -> 0) |
+| slice-30 smelter energy slot unchanged | **tested** | `e2e-slice36-energyslot.log` PASS + EXIT:0 (10,000 -> 0 parsed) |
+| tablet charge/discharge commands unchanged, now incl. the oxidizer | **tested** | `e2e-slice36-energytablet.log` PASS + EXIT:0 (redone by the finish respawn, see Harness defects); oxidizer charging exercised in S1 of the energioxidizer leg (`tablet charge` into container.1, parsed 5,000 a call to 20,000) |
+| energy-slot drain on the chemical infuser, separator and condensentrator | **not ported** | gated PRESENT at the pin in slice 33 (payload route, per-part surfaces there) but deferred by this brief's oxidizer minimum; recorded deviation below and FINDINGS item 9 narrowed to exactly these three |
+
+### The ladder (pin `11cd443`; forwarded first, scoped-local only after a logged forwarded failure)
+
+| Step | Command | Result |
+|---|---|---|
+| runtime tests (RED) | `cargo test --offline` on the test before the function existed | **1 error** (`cannot find function oxidizing_can_work`), EXIT:101 forwarded (`slice36-unit-red-forwarded.log`) |
+| tests / lints / format | `cargo test --offline`, `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded, `BUILD_LOCAL` unset) | **212 passed** (was 210), clippy exit 0, fmt clean after hand-applying the four wraps its first diff named (`slice36-unit-forwarded.log`, `slice36-clippy-forwarded.log`, `slice36-fmt-forwarded.log` exit 1, `slice36-fmt-forwarded2.log` exit 0) |
+| recipe tables / census | `tools/slice20-checks.sh` forwarded (step `probe`) | green: all generators/carries, block tags, recipe types ok (`slice36-recipe-tables-forwarded.log`) |
+| package, twice (and a third) | `rm -f Cargo.lock && cargo horizon-mod build` (forwarded) | **385,859 B**, 606 entries, byte-identical (`slice36-build.log`, `slice36-build-second.log`, `slice36-build-third.log`, `slice36-reproducible.txt`: CMP_IDENTICAL); the forwarded artifact is the delivered port-root `mekanism.hmod` |
+| registry check | forwarded (step `check`) | exit 0 (`slice36-check-forwarded.log`: `0.2.36`, format pin `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`) |
+| fits, the pin | forwarded (step `check`, at-pin with `HORIZON_SDK_BASE`) | `11cd443 made for`, FITS_EXIT:0 (`slice36-fits-forwarded.log`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0, runtime byte-identical (`slice36-verify-package.log`) |
+| launcher build | forwarded attempt failed (remote cwd has no `launcher-game.sh`, EXIT:127, `slice36-launcher-build-forwarded.log`), then scoped-local | `native-11cd443-10dfd0f409ac`, mekanism 0.2.36 (`slice36-launcher-build.log`) |
+| energy-oxidizer leg | `tools/e2e-energioxidizer.sh` (slot e2e step; forwarded attempt failed logged — EXIT:127 remote path, `slice36-e2e-energioxidizer-forwarded.log`, then scoped-local `BUILD_LOCAL=1`) | **PASS + EXIT:0** (`e2e-slice36-energioxidizer.log`) |
+| energy-oxidizer counterfactual | `SELFTEST=energy-slot-oxidizer` on the same leg (forwarded attempt EXIT:127, `slice36-e2e-energioxidizer-selftest-forwarded.log`, then scoped-local) | **FAIL + EXIT:1** (`e2e-slice36-energioxidizer-selftest.log`) |
+| dissolution / crystallizer / washer / factory / gas / smelter bounded legs | `tools/e2e-energydissolution.sh`, `tools/e2e-energycrystal.sh`, `tools/e2e-energyfluid.sh`, `tools/e2e-energyfactory.sh`, `tools/e2e-energyslotgas.sh`, `tools/e2e-energyslot.sh` (scoped-local slot e2e steps, per the slices 30–35 e2e precedent after the logged forwarded e2e failures above) | all **PASS + EXIT:0** on the 0.2.36 bytes (`e2e-slice36-*.log`, mirrored in `ports/_shared/evidence/mekanism-e2e/`) |
+| tablet bounded leg | `tools/e2e-energytablet.sh` (finish respawn: forwarded EXIT:127 remote path, `slice36-e2e-energytablet-forwarded.log`, then scoped-local `BUILD_LOCAL=1` through the launcher env wrapper) | **PASS + EXIT:0** (`e2e-slice36-energytablet.log`) |
+
+Scoped-local steps this slice: the launcher build and the e2e legs
+(after the logged forwarded failures above); unit, clippy, fmt,
+recipe tables, package builds, the registry check and fits forwarded
+with `BUILD_LOCAL` unset. No screenshot was taken (legs are
+`--offscreen` with parsed `ctl` replies), so no visual claim is made.
+
+### Harness defects fixed (this port's own, not upstream)
+
+- **The remote fmt does not sync back** (the slices 30–35 pattern):
+  the forwarded `cargo fmt` rewrote the remote copy only, so the four
+  wraps its `--check` diff named (the `room_in_tank` return, the test
+  closure and its dirt assertion, and the import block's re-wrap around
+  `oxidizing_can_work`) were applied by hand locally and the forwarded
+  `--check` then passed clean.
+- **The tablet leg's permission failure:** the predecessor's bounded
+  loop invoked `tools/e2e-energytablet.sh` directly; the script is
+  mode 0644, so that leg died `Permission denied`, EXIT:126
+  (rename-preserved as `e2e-slice36-energytablet-attempt1.log.stale`).
+  The finish respawn invoked it through `bash` under the same
+  launcher-env wrapper the other legs use — the slice-35 shape — and
+  it passed. One further respawn attempt without the wrapper
+  (GAME unset, EXIT:1) is preserved as
+  `e2e-slice36-energytablet-attempt2.log.stale`.
+- **Attempt logs preserved, not deleted:** the oxidizer leg's two
+  failed attempts (`saved amount`/`energy` reads on an empty tank) stay
+  as `e2e-slice36-energioxidizer-attempt1.log.stale` and
+  `attempt2.log.stale`; the Nov-21 `e2e-attempt-idle-timeout.log`
+  (no EXIT line, sha256 `f60a195c…cc40b`, the same bytes slices 30–35
+  rename-preserved) reappeared in the evidence dir again and is
+  rename-preserved again as `.log.stale-noexit14`, bytes untouched.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The jar's slot semantics (needed-capped
+top-up a tick before processing, 5,000 a call, oxidizer energy slot
+last at index 2 after its input and drain slots, gas made only at the
+finish) and its own 100-tick operation at 200 FE/t are upstream's own.
+
+### Deviations this slice records
+
+- **Gated drain, finish-shaped gas.** Upstream tops the buffer up
+  every tick whether or not the machine can work; this port drains
+  only when the operation could spend this tick — a rowed sulfur dust
+  at the recipe's count and room for the whole SO2 batch. There is no
+  remaining-ticks form to keep: nothing gas-side is spent per tick and
+  the product is made only at the finish, so the room check is the
+  whole operation's at any progress (the washer/crystallizer shape,
+  not dissolution's per-tick-acid lockstep). The slice-30/31/32/33/34/35
+  precedent.
+- **Port slot order.** Upstream's oxidizer energy slot is index 2
+  after its input and drain slots; this port never drew the drain
+  slot (the gas tank is the interface), so its energy slot appends at
+  `container.1` after the drawn sulfur slot (slices 32–35 precedent).
+- **Payload edit, single tablet.** As slices 30–35: only a count-1
+  tablet drains.
+- **The other three fluid machines unchanged.** The chemical infuser,
+  separator and condensentrator draw no energy slot in this port yet;
+  their pin surfaces were gated PRESENT in slice 33 (payload route)
+  and their drain is the next slices' work. FINDINGS item 9 is
+  narrowed to exactly those three.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+### Changelog (0.2.36) — supersedes 0.2.35
+
+> **0.2.36 — the Chemical Oxidizer drains its energy slot on tick.**
+> The oxidizer gains the energy-battery slot appended after its sulfur
+> slot in its container, and its tick tops the buffer up from a tablet
+> there before the operation spend — upstream's
+> `TileEntityChemicalOxidizer` order, at most the buffer room and the
+> tablet charge rate (5,000 FE) a tick, nothing from a full buffer or
+> an empty tablet, and nothing unless a rowed sulfur dust and room for
+> the whole SO2 batch could spend that tick. The `/mekanism tablet`
+> commands resolve an oxidizer's slot from the block at the position.
+> Proven in game: a parsed 20,000 FE tablet in an oxidizer with no cube
+> or cable falls exactly 20,000 FE over one operation (100 ticks x 200
+> FE, the jar's own BASE_TICKS_REQUIRED and usage) for 100 units of
+> sulfur_dioxide in its gas tank, an empty tablet beside a second
+> oxidizer makes nothing, and SELFTEST=energy-slot-oxidizer fails as
+> required. Package: **606 entries, 385,859 B**, sha256
+> `bc54826f88df60c933d5b84d141c1f929e084c1f1c7b3ca6bfe7faf63bcda263`;
+> at pin `11cd443`; 212 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** an energy slot (and its drain) for the Chemical Infuser
+— the next of the narrowed FINDINGS item 9 remainder (three machines).
+Upstream its energy slot is last after its two gas slots and its
+centre item slot (slice-33 gate); this port draws the infuser's two
+input tanks and centre tank with no item slots yet, so the gate must
+first name the drawn container shape and where the energy slot
+appends behind `ChemicalInfuserPart`'s own can-work checks (both
+neighbour gases peeked at the row's amounts, the centre tank holding
+the row's output), with the operation FE/ticks re-derived from the jar
+at the gate. **Why it fits the tier:** a machines-shaped slot on a Part
+that already exists, extending the washer/crystallizer/dissolution/
+oxidizer slices along the fluid chain; the separator and
+condensentrator follow in the same gate. **In-game assertion:** a
+tablet at a parsed charge in a Chemical Infuser's energy slot, both
+input gases rowed from neighbours parsed and no cube or cable beside
+it: over one operation the tablet falls by exactly what the buffer
+lacked, the centre output lands parsed, an empty tablet beside a
+refilled infuser makes nothing, and a
+`SELFTEST=energy-slot-infuser` flip must fail.

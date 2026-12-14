@@ -8481,6 +8481,33 @@ pub fn process_oxidize_tick(
     Outcome::Produced
 }
 
+/// Whether an oxidizer could spend energy on this tick's operation, ignoring
+/// the energy itself (the energy slot is what supplies it): its slot holds a
+/// rowed item at the recipe's count and its gas tank has room for the whole
+/// batch — the pre-energy checks of [`process_oxidize_tick`]. The gas is made
+/// only at the finish (upstream's `OneInputCachedRecipe.itemToChemical`
+/// `finishProcessing`), never spent per tick, so unlike dissolution's acid
+/// there is no remaining-ticks spend to track: the room check is the whole
+/// batch's at every progress. The slice-36 energy drain is gated on this, so
+/// a stalled oxidizer never draws.
+#[must_use]
+pub fn oxidizing_can_work(
+    input: &ItemAmount,
+    gas: &Tank,
+    lookup: &dyn Fn(&str) -> Option<OxidizeRecipe>,
+) -> bool {
+    if input.is_empty() {
+        return false;
+    }
+    let Some(recipe) = lookup(&input.item) else {
+        return false;
+    };
+    if input.count < recipe.input.max(1) {
+        return false;
+    }
+    room_in_tank(gas, recipe.output, recipe.output_amount, OXIDIZER_TANK) >= recipe.output_amount
+}
+
 /// One infusing recipe: two gases in and one out, each amount per operation
 /// (the infuser finishes a whole row in a single tick).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -8701,6 +8728,43 @@ mod acid_tests {
         );
         assert_eq!(machine.progress, 99, "no room holds the progress");
         assert_eq!(machine.energy, 20_000, "no room spends no energy");
+    }
+
+    /// Slice 36: the energy-slot drain gate. An oxidizer whose slot holds a
+    /// rowed sulfur dust at the recipe's count and whose gas tank has room
+    /// for the whole 100-unit SO2 batch could spend this tick, energy aside;
+    /// every shortfall could not. Unlike dissolution's acid, the gas is made
+    /// only at the finish, so the room check is the whole operation's at any
+    /// progress — there is no per-tick spend to stay in lockstep with.
+    #[test]
+    fn an_oxidizer_that_could_work_is_the_one_that_drains_its_energy_slot() {
+        let sulfur = ItemAmount::new("mekanism:dust_sulfur", 1);
+        let can =
+            |input: &ItemAmount, gas: &Tank| oxidizing_can_work(input, gas, &oxidizing::recipe_for);
+        assert!(
+            can(&sulfur, &Tank::default()),
+            "one sulfur dust and an empty tank is one operation"
+        );
+        assert!(
+            can(&sulfur, &Tank::new(SULFUR_DIOXIDE, OXIDIZER_TANK - 100)),
+            "exactly one batch (100 units) of room is room enough"
+        );
+        assert!(
+            !can(&sulfur, &Tank::new(SULFUR_DIOXIDE, OXIDIZER_TANK - 99)),
+            "99 units of room is less than the 100-unit batch"
+        );
+        assert!(
+            !can(&sulfur, &Tank::new("mekanism:oxygen", 1_000)),
+            "a tank holding another gas takes none of this batch"
+        );
+        assert!(
+            !can(&ItemAmount::default(), &Tank::default()),
+            "an empty slot oxidizes nothing"
+        );
+        assert!(
+            !can(&ItemAmount::new("minecraft:dirt", 1), &Tank::default()),
+            "dirt has no oxidizing row"
+        );
     }
 
     /// The infuser is a one-tick machine: each tick consumes a whole row's two

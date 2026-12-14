@@ -220,7 +220,14 @@ entity's NBT and the cable still balances it on its own tick.
    whole operation's spend, `acid_per_tick` x 100 ticks, at progress 0 —
    and output room; its own 100-tick operation at 400 FE/t is the jar's
    figure, re-derived at the gate).
-   Remainder (narrowed): the oxidizer, chemical infuser, separator and
+   The Chemical Oxidizer drains its the same way (slice 36:
+   the energy slot appended after its sulfur slot at container.1, upstream
+   index 2 after its input and drain slots, gated on a rowed sulfur dust
+   and room for the whole 100-unit SO2 batch — the gas is made only at the
+   finish, so no per-tick lockstep; its own 100-tick operation at 200 FE/t
+   (20,000 FE) and 80,000 FE buffer are the jar's figures, re-derived at
+   the gate).
+   Remainder (narrowed): the chemical infuser, separator and
    condensentrator, which draw no energy slot in this port yet.
 
 Done since this list was written: the Purification Chamber (slice 6), the five basic factories
