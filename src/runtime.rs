@@ -8637,6 +8637,39 @@ pub fn process_infuse_tick(
     Outcome::Produced
 }
 
+/// Whether a Chemical Infuser could spend this tick's operation, ignoring
+/// the energy itself (the energy slot is what supplies it): its side tanks
+/// hold a row's two gases at the row amounts (either side order, as
+/// [`process_infuse_tick`] accepts) and its centre tank has room for the
+/// whole output — the pre-energy checks of [`process_infuse_tick`]. Both
+/// gases are consumed and the product made only at the finish, which is
+/// the operation's only tick, so unlike dissolution's per-tick acid there
+/// is no remaining-ticks spend to track. The slice-37 energy drain is
+/// gated on this (or its neighbour-peek half in the glue), so a stalled
+/// infuser never draws.
+#[must_use]
+pub fn infusing_gas_can_work(
+    left: &Tank,
+    right: &Tank,
+    output: &Tank,
+    lookup: &dyn Fn(&str, &str) -> Option<InfuseRecipe>,
+) -> bool {
+    let left_id = left.held().map_or("", |(id, _)| id);
+    let right_id = right.held().map_or("", |(id, _)| id);
+    let Some(recipe) = lookup(left_id, right_id) else {
+        return false;
+    };
+    let (left_amount, right_amount) = if left_id == recipe.left {
+        (left.amount, right.amount)
+    } else {
+        (right.amount, left.amount)
+    };
+    left_amount >= recipe.left_amount
+        && right_amount >= recipe.right_amount
+        && room_in_tank(output, recipe.output, recipe.output_amount, INFUSER_TANK)
+            >= recipe.output_amount
+}
+
 #[cfg(test)]
 mod acid_tests {
     use super::*;
@@ -8896,6 +8929,55 @@ mod acid_tests {
             Outcome::Idle(IdleReason::NoOutputSpace)
         );
         assert_eq!(machine.energy, 80_000);
+    }
+
+    /// Slice 37: the infuser energy-slot gate — both of a row's gases at the
+    /// row amounts (either side order) and room for the whole output in the
+    /// centre tank. Nothing is spent partway (the finish is the one tick), so
+    /// there is no remaining-ticks form.
+    #[test]
+    fn the_infuser_energy_gate_needs_both_gases_and_centre_room() {
+        let can = |left: &Tank, right: &Tank, output: &Tank| {
+            infusing_gas_can_work(left, right, output, &infusing::recipe_for)
+        };
+        let oxygen = Tank::new(OXYGEN, 1);
+        let so2 = Tank::new(SULFUR_DIOXIDE, 2);
+        assert!(
+            can(&oxygen, &so2, &Tank::default()),
+            "the SO3 row at its amounts"
+        );
+        assert!(
+            can(&so2, &oxygen, &Tank::default()),
+            "either side order, as upstream swaps them"
+        );
+        assert!(
+            !can(&oxygen, &Tank::new(SULFUR_DIOXIDE, 1), &Tank::default()),
+            "one SO2 short of the row"
+        );
+        assert!(
+            !can(&oxygen, &Tank::default(), &Tank::default()),
+            "one gas missing"
+        );
+        assert!(
+            !can(&Tank::new("mekanism:hydrogen", 1), &so2, &Tank::default()),
+            "no row for the pair"
+        );
+        assert!(
+            !can(&oxygen, &so2, &Tank::new(SULFUR_TRIOXIDE, INFUSER_TANK)),
+            "the centre tank is full"
+        );
+        assert!(
+            !can(&oxygen, &so2, &Tank::new(SULFURIC_ACID, 5)),
+            "the centre tank holds another chemical"
+        );
+        assert!(
+            can(
+                &Tank::new(SULFUR_TRIOXIDE, 1),
+                &Tank::new(WATER_VAPOR, 1),
+                &Tank::default()
+            ),
+            "the acid row at its amounts"
+        );
     }
 }
 

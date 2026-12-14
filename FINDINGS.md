@@ -227,8 +227,15 @@ entity's NBT and the cable still balances it on its own tick.
    finish, so no per-tick lockstep; its own 100-tick operation at 200 FE/t
    (20,000 FE) and 80,000 FE buffer are the jar's figures, re-derived at
    the gate).
-   Remainder (narrowed): the chemical infuser, separator and
-   condensentrator, which draw no energy slot in this port yet.
+   The Chemical Infuser drains its the same way (slice 37:
+   the energy slot appended at container.0, upstream index 3 after its
+   two chemical-fill slots and its centre drain slot — the centre slot
+   is a drain, not an item slot — gated on a row's two gases in its side
+   tanks or peeked at a neighbour and centre room for the whole output;
+   its own 1-tick operation at 200 FE/t (200 FE) and 80,000 FE buffer
+   are the jar's figures, re-derived at the gate).
+   Remainder (narrowed): the separator and condensentrator, which draw
+   no energy slot in this port yet.
 
 Done since this list was written: the Purification Chamber (slice 6), the five basic factories
 (slice 7), the Chemical Washer (slice 8), the Chemical Crystallizer (slice 9), the four missing

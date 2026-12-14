@@ -50,13 +50,13 @@ use crate::runtime::{
     crystallizing_can_work, dissolve_pull, dissolving, dissolving_can_work, dropper_move,
     energy_after_extract, energy_after_insert, energy_slot_move, enriching, extract_chemical,
     factory_gas_want, factory_items_can_work, gas_can_work, gas_factory_can_work,
-    gas_items_can_work, gas_pull, infusing, infusing_can_work, infusing_items_can_work,
-    infusing_pull, injecting, insert_chemical, machine_can_work, metallurgic_infusing,
-    operations_per_tick, oxidizing, oxidizing_can_work, process_condensentrate_tick,
-    process_crystal_tick, process_dissolve_tick, process_factory_tick, process_gas_factory_tick,
-    process_gas_tick, process_infuse_tick, process_infusing_tick, process_oxidize_tick,
-    process_separate_tick, process_tick, process_wash_tick, purifying, room_for, room_in_tank,
-    separating, smelting, washer_pull, washing, washing_can_work,
+    gas_items_can_work, gas_pull, infusing, infusing_can_work, infusing_gas_can_work,
+    infusing_items_can_work, infusing_pull, injecting, insert_chemical, machine_can_work,
+    metallurgic_infusing, operations_per_tick, oxidizing, oxidizing_can_work,
+    process_condensentrate_tick, process_crystal_tick, process_dissolve_tick, process_factory_tick,
+    process_gas_factory_tick, process_gas_tick, process_infuse_tick, process_infusing_tick,
+    process_oxidize_tick, process_separate_tick, process_tick, process_wash_tick, purifying,
+    room_for, room_in_tank, separating, smelting, washer_pull, washing, washing_can_work,
 };
 
 /// The five blocks of slices 1-3.
@@ -268,6 +268,12 @@ const OXIDIZE_SLOT: usize = 0;
 /// sulfur slot, where upstream's `EnergyInventorySlot` sits last, at index
 /// 2 after its input and drain slots.
 const OXIDIZER_ENERGY_SLOT: usize = 1;
+
+/// The chemical infuser's energy slot (slice 37): the port drew no container
+/// slots for its three tanks, so it appends at 0, where upstream's
+/// `EnergyInventorySlot` sits last, at index 3 after its two chemical-fill
+/// slots and its centre drain slot.
+const INFUSER_ENERGY_SLOT: usize = 0;
 
 /// The vanilla furnace menu's four data slots: flame (stored / capacity) then
 /// arrow (progress / required ticks).
@@ -1029,6 +1035,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
         context.refuse(&error.to_string());
     }
     let key = registrar.block_key(INFUSER);
+    registrar.block_container(&key, infuser_container());
     registrar.block_energy(&key, machine_battery(INFUSER_CAPACITY));
     let kind = registrar
         .block_entity_type(INFUSER_TYPE)
@@ -1298,6 +1305,25 @@ pub(crate) fn oxidizer_container() -> ModContainer {
         slots: 2,
         faces: std::array::from_fn(|_| vec![OXIDIZE_SLOT, OXIDIZER_ENERGY_SLOT]),
         inputs: vec![OXIDIZE_SLOT, OXIDIZER_ENERGY_SLOT],
+        outputs: Vec::new(),
+        menu: None,
+    }
+}
+
+/// The chemical infuser's container: its one energy slot (slice 37). Upstream
+/// adds the `EnergyInventorySlot` last (index 3, GUI point 154,14) after two
+/// `ChemicalInventorySlot.fill` slots over its side tanks and a
+/// `ChemicalInventorySlot.drain` slot over its centre tank; those three are
+/// container conveniences over the same tanks this port answers through
+/// `mekanism:chemical` and are not drawn (the washer's recorded deviation),
+/// so the energy slot is the port's only slot, at index 0. It is a declared
+/// input, so a tablet exchange there stays in place (slice 29's rule). There
+/// is no item input or output: both inputs and the product are gases.
+pub(crate) fn infuser_container() -> ModContainer {
+    ModContainer {
+        slots: 1,
+        faces: std::array::from_fn(|_| vec![INFUSER_ENERGY_SLOT]),
+        inputs: vec![INFUSER_ENERGY_SLOT],
         outputs: Vec::new(),
         menu: None,
     }
@@ -3543,11 +3569,33 @@ impl BlockEntityPart for InfuserPart {
     }
 
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let resized = event.entity.items.len() != 1;
+        if resized {
+            event.entity.items.resize(1, None);
+        }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
         let mut machine = read_machine(&saved, INFUSER_CAPACITY);
         let mut left = read_prefixed_tank(&saved, "left");
         let mut right = read_prefixed_tank(&saved, "right");
         let mut output = read_prefixed_tank(&saved, "center");
+        // Slice 37: the energy slot's tablet tops the buffer up before the
+        // neighbour pull and the operation spend that tick (upstream's
+        // fill-before-process order in the port's pull shape), gated on the
+        // operation being able to spend with its own side tanks or a
+        // neighbour's peeked gases.
+        let can_work = infusing_gas_can_work(&left, &right, &output, &infusing::recipe_for)
+            || infuser_neighbour_can_work(host, event.pos, &left, &right, &output);
+        let drained = if can_work {
+            drain_energy_slot_at(
+                host,
+                &mut event.entity.items,
+                INFUSER_ENERGY_SLOT,
+                &mut machine.energy,
+                INFUSER_CAPACITY,
+            )
+        } else {
+            0
+        };
         let pulled = infuser_draw(&machine, &mut left, &mut right, &output, host, event.pos);
         let outcome = process_infuse_tick(
             &mut machine,
@@ -3578,10 +3626,40 @@ impl BlockEntityPart for InfuserPart {
                 IdleReason::NoEnergy | IdleReason::NoChemical | IdleReason::NoOutputSpace
             )
         );
-        if idle && pulled == 0 && pushed == 0 {
+        if idle && pulled == 0 && pushed == 0 && drained == 0 && !resized {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
+}
+
+/// Whether the chemical infuser could work this tick on gases its neighbours
+/// hold: a row whose centre tank has room for the whole output, each side
+/// tank empty or already holding that side's chemical (the pull never mixes),
+/// and each gas the side tanks lack actually present beside it for the draw
+/// to pull. Read-only — the draw that follows moves them. The slice-37 drain
+/// gate's neighbour half, beside [`infusing_gas_can_work`]'s own-tank form.
+fn infuser_neighbour_can_work(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    left: &Tank,
+    right: &Tank,
+    output: &Tank,
+) -> bool {
+    for row in infusing::rows() {
+        let (left_chem, left_amount, right_chem, right_amount, product, amount) = *row;
+        if room_in_tank(output, product, amount, INFUSER_TANK) < amount {
+            continue;
+        }
+        let left_ok = left.held().is_none_or(|(held, _)| held == left_chem)
+            && (left.amount >= left_amount || neighbour_chemical_present(host, pos, &[left_chem]));
+        let right_ok = right.held().is_none_or(|(held, _)| held == right_chem)
+            && (right.amount >= right_amount
+                || neighbour_chemical_present(host, pos, &[right_chem]));
+        if left_ok && right_ok {
+            return true;
+        }
+    }
+    false
 }
 
 /// Pull one row's gases into the infuser's side tanks, but only for a row it
@@ -5302,6 +5380,8 @@ fn energy_slot_at(host: &dyn Host, pos: [i32; 3]) -> usize {
         DISSOLUTION_ENERGY_SLOT
     } else if id == OXIDIZER {
         OXIDIZER_ENERGY_SLOT
+    } else if id == INFUSER {
+        INFUSER_ENERGY_SLOT
     } else if is_factory(&id) {
         factory_energy_slot(factory_processes_for(&id))
     } else {
@@ -6891,6 +6971,33 @@ mod crystallizer_support_tests {
         assert!(
             container.outputs.is_empty(),
             "its output is a gas, so there is no output slot"
+        );
+        assert_eq!(container.menu, None, "no vanilla menu is drawn");
+    }
+
+    /// Slice 37: the chemical infuser declares only its energy slot, a
+    /// declared input on every face; upstream's three chemical-container
+    /// slots over its tanks are not drawn, and there is no item slot at all.
+    #[test]
+    fn the_infuser_container_is_the_energy_slot_alone() {
+        let container = infuser_container();
+        assert_eq!(container.slots, 1, "the energy slot alone");
+        assert_eq!(
+            INFUSER_ENERGY_SLOT, 0,
+            "the port drew no slots for its tanks (upstream's index 3)"
+        );
+        assert_eq!(
+            container.inputs,
+            vec![INFUSER_ENERGY_SLOT],
+            "the energy slot, so a tablet exchange there stays in place"
+        );
+        assert_eq!(
+            container.faces,
+            std::array::from_fn(|_| vec![INFUSER_ENERGY_SLOT])
+        );
+        assert!(
+            container.outputs.is_empty(),
+            "its inputs and output are gases, so there is no item slot"
         );
         assert_eq!(container.menu, None, "no vanilla menu is drawn");
     }
