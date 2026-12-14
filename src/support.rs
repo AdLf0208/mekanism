@@ -40,22 +40,23 @@ use crate::runtime::{
     PURIFY_TANK, PURIFY_TICKS, PURIFYING_FACTORY_CAPACITY, PURIFYING_FACTORY_TANK,
     SEPARATOR_CAPACITY, SEPARATOR_FLUID, SEPARATOR_GAS, SEPARATOR_OPERATION, SEPARATOR_TICKS,
     SLURRIES, SMELTER_CAPACITY, SMELTER_OPERATION, SMELTER_TICKS, SMELTING_FACTORY_CAPACITY,
-    TABLET_CAPACITY, TABLET_CHARGE_RATE, TANK_CAPACITY, Tank, ULTIMATE_CRUSHING_FACTORY_CAPACITY,
-    ULTIMATE_ENRICHING_FACTORY_CAPACITY, ULTIMATE_FACTORY_PROCESSES,
-    ULTIMATE_INJECTING_FACTORY_CAPACITY, ULTIMATE_INJECTING_FACTORY_TANK,
-    ULTIMATE_PURIFYING_FACTORY_CAPACITY, ULTIMATE_PURIFYING_FACTORY_TANK,
-    ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts, UpgradeKind, WASHER_CAPACITY,
-    WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER, WashRecipe, clamp_energy,
-    condensentrating, crushing, crystallizer_pull, crystallizing, crystallizing_can_work,
-    dissolve_pull, dissolving, dropper_move, energy_after_extract, energy_after_insert,
-    energy_slot_move, enriching, extract_chemical, factory_gas_want, factory_items_can_work,
-    gas_can_work, gas_factory_can_work, gas_items_can_work, gas_pull, infusing, infusing_can_work,
-    infusing_items_can_work, infusing_pull, injecting, insert_chemical, machine_can_work,
-    metallurgic_infusing, operations_per_tick, oxidizing, process_condensentrate_tick,
-    process_crystal_tick, process_dissolve_tick, process_factory_tick, process_gas_factory_tick,
-    process_gas_tick, process_infuse_tick, process_infusing_tick, process_oxidize_tick,
-    process_separate_tick, process_tick, process_wash_tick, purifying, room_for, room_in_tank,
-    separating, smelting, washer_pull, washing, washing_can_work,
+    SULFURIC_ACID, TABLET_CAPACITY, TABLET_CHARGE_RATE, TANK_CAPACITY, Tank,
+    ULTIMATE_CRUSHING_FACTORY_CAPACITY, ULTIMATE_ENRICHING_FACTORY_CAPACITY,
+    ULTIMATE_FACTORY_PROCESSES, ULTIMATE_INJECTING_FACTORY_CAPACITY,
+    ULTIMATE_INJECTING_FACTORY_TANK, ULTIMATE_PURIFYING_FACTORY_CAPACITY,
+    ULTIMATE_PURIFYING_FACTORY_TANK, ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts,
+    UpgradeKind, WASHER_CAPACITY, WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER,
+    WATER, WashRecipe, clamp_energy, condensentrating, crushing, crystallizer_pull, crystallizing,
+    crystallizing_can_work, dissolve_pull, dissolving, dissolving_can_work, dropper_move,
+    energy_after_extract, energy_after_insert, energy_slot_move, enriching, extract_chemical,
+    factory_gas_want, factory_items_can_work, gas_can_work, gas_factory_can_work,
+    gas_items_can_work, gas_pull, infusing, infusing_can_work, infusing_items_can_work,
+    infusing_pull, injecting, insert_chemical, machine_can_work, metallurgic_infusing,
+    operations_per_tick, oxidizing, process_condensentrate_tick, process_crystal_tick,
+    process_dissolve_tick, process_factory_tick, process_gas_factory_tick, process_gas_tick,
+    process_infuse_tick, process_infusing_tick, process_oxidize_tick, process_separate_tick,
+    process_tick, process_wash_tick, purifying, room_for, room_in_tank, separating, smelting,
+    washer_pull, washing, washing_can_work,
 };
 
 /// The five blocks of slices 1-3.
@@ -254,6 +255,11 @@ const CRYSTALLIZER_ENERGY_SLOT: usize = 1;
 
 /// The dissolution chamber's one slot: the ore (or raw ore) it dissolves.
 const DISSOLVE_SLOT: usize = 0;
+
+/// The dissolution chamber's energy slot (slice 35): appended after the
+/// port's drawn ore slot, where upstream's `EnergyInventorySlot` sits last,
+/// at index 3 after its gas-fill, input and drain slots.
+const DISSOLUTION_ENERGY_SLOT: usize = 1;
 
 /// The oxidizer's one slot: the sulfur dust it burns.
 const OXIDIZE_SLOT: usize = 0;
@@ -1255,16 +1261,19 @@ pub(crate) fn crystallizer_container() -> ModContainer {
     }
 }
 
-/// The dissolution chamber's container: one slot, the ore it dissolves.
-///
-/// Its outputs are chemicals (the two tanks), and the acid-fill, chemical-drain
-/// and energy slots upstream declares are container conveniences this port does
-/// not draw — the same deviation the washer and the crystallizer record.
+/// The dissolution chamber's container (slice 35): the ore slot plus the
+/// energy slot upstream adds last (`EnergyInventorySlot` at GUI point
+/// 152,14, after its acid-fill, input and drain slots at upstream indices
+/// 0..2). Its acid-fill and drain slots are container conveniences over the
+/// same two tanks this port does not draw — the same deviation the washer
+/// and the crystallizer record — so the energy slot appends at index 1
+/// after the port's drawn ore slot. Both slots are declared inputs, the
+/// energy slot so a tablet exchange there stays in place (slice 29's rule).
 pub(crate) fn dissolution_container() -> ModContainer {
     ModContainer {
-        slots: 1,
-        faces: std::array::from_fn(|_| vec![DISSOLVE_SLOT]),
-        inputs: vec![DISSOLVE_SLOT],
+        slots: 2,
+        faces: std::array::from_fn(|_| vec![DISSOLVE_SLOT, DISSOLUTION_ENERGY_SLOT]),
+        inputs: vec![DISSOLVE_SLOT, DISSOLUTION_ENERGY_SLOT],
         outputs: Vec::new(),
         menu: None,
     }
@@ -3277,12 +3286,13 @@ fn crystal_of(recipe: &CrystallizeRecipe) -> ItemAmount {
 
 /// The Chemical Dissolution Chamber's behaviour: one operation at a time over an
 /// ore in its one slot, sulfuric acid in its own tank, and the dirty slurry it
-/// makes in a second tank — over its own 160,000 FE buffer.
+/// makes in a second tank — over its own 160,000 FE buffer, plus the energy
+/// slot appended after the ore slot (slice 35).
 ///
-/// Upstream's acid-fill, chemical-drain and energy slots are container
-/// conveniences this port does not draw (the washer's and the crystallizer's
-/// recorded deviation), so the tanks are the chemical interface and `/mekanism
-/// info` reports them. The chamber is the **head** of the slurry chain: what it
+/// Upstream's acid-fill and chemical-drain slots are container conveniences
+/// this port does not draw (the washer's and the crystallizer's recorded
+/// deviation), so the tanks are the chemical interface and `/mekanism info`
+/// reports them. The chamber is the **head** of the slurry chain: what it
 /// makes is what the washer beside it takes.
 pub(crate) struct DissolutionPart;
 
@@ -3303,9 +3313,9 @@ impl BlockEntityPart for DissolutionPart {
     /// changes nothing and answers `Unchanged`; a reset (an empty slot, an item
     /// with no row, too few items) is a change and is written back.
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
-        let single = event.entity.items.len() != 1;
-        if single {
-            event.entity.items.resize(1, None);
+        let resized = event.entity.items.len() != 2;
+        if resized {
+            event.entity.items.resize(2, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
         let mut machine = read_machine(&saved, DISSOLUTION_CAPACITY);
@@ -3313,6 +3323,30 @@ impl BlockEntityPart for DissolutionPart {
         let mut acid = read_prefixed_tank(&saved, "acid");
         let mut slurry = read_prefixed_tank(&saved, "output");
         let mut input = slot_stack(&*host, event.entity.items[DISSOLVE_SLOT].as_ref());
+        // Slice 35: the energy slot's tablet tops the buffer up before the
+        // neighbour pull and the operation spend that tick (upstream's
+        // fill-before-process order in the port's pull shape), gated on the
+        // operation being able to spend with its own acid tank or a
+        // neighbour's peeked sulfuric acid.
+        let can_work = dissolving_can_work(
+            &input,
+            &acid,
+            &slurry,
+            machine.progress,
+            DISSOLUTION_OPERATION,
+            &dissolving::recipe_for,
+        ) || dissolution_neighbour_can_work(host, event.pos, &input, &slurry);
+        let drained = if can_work {
+            drain_energy_slot_at(
+                host,
+                &mut event.entity.items,
+                DISSOLUTION_ENERGY_SLOT,
+                &mut machine.energy,
+                DISSOLUTION_CAPACITY,
+            )
+        } else {
+            0
+        };
         let pulled = dissolution_draw(&machine, &mut acid, &slurry, &input, host, event.pos);
         let outcome = process_dissolve_tick(
             &mut machine,
@@ -3335,10 +3369,38 @@ impl BlockEntityPart for DissolutionPart {
                 IdleReason::NoEnergy | IdleReason::NoOutputSpace | IdleReason::NoChemical
             )
         );
-        if idle && pulled == 0 && !single {
+        if idle && pulled == 0 && drained == 0 && !resized {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
+}
+
+/// Whether the dissolution chamber could work this tick on sulfuric acid a
+/// neighbour holds: its slot holds a rowed ore at the recipe's count, its
+/// output tank has room for the whole batch, and a neighbour actually
+/// holds the acid the per-tick draw would pull. Read-only — the draw that
+/// follows moves it. The slice-35 drain gate's neighbour half, beside
+/// [`dissolving_can_work`]'s own-tank form.
+fn dissolution_neighbour_can_work(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    input: &ItemAmount,
+    slurry: &Tank,
+) -> bool {
+    if input.is_empty() {
+        return false;
+    }
+    let Some(recipe) = dissolving::recipe_for(&input.item) else {
+        return false;
+    };
+    input.count >= recipe.input.max(1)
+        && room_in_tank(
+            slurry,
+            recipe.output,
+            recipe.output_amount,
+            DISSOLUTION_TANK,
+        ) >= recipe.output_amount
+        && neighbour_chemical_present(host, pos, &[SULFURIC_ACID])
 }
 
 /// Draw one tick's acid from an adjacent chemical handler through [`CHEMICAL`],
@@ -5207,6 +5269,8 @@ fn energy_slot_at(host: &dyn Host, pos: [i32; 3]) -> usize {
         WASHER_ENERGY_SLOT
     } else if id == CRYSTALLIZER {
         CRYSTALLIZER_ENERGY_SLOT
+    } else if id == DISSOLUTION {
+        DISSOLUTION_ENERGY_SLOT
     } else if is_factory(&id) {
         factory_energy_slot(factory_processes_for(&id))
     } else {
@@ -6664,8 +6728,8 @@ mod crystallizer_support_tests {
 
     /// Slice 15: the Chemical Dissolution Chamber is the jar's own machine — 400
     /// FE/t, a 160,000 FE buffer, 100 ticks an operation and two 10,000-unit
-    /// tanks — with one input slot, and its info line reports the ore and both
-    /// tanks.
+    /// tanks — with one input slot (plus the slice-35 energy slot after it),
+    /// and its info line reports the ore and both tanks.
     #[test]
     fn the_dissolution_chamber_is_the_jar_s_numbers_with_one_input_slot() {
         assert_eq!(DISSOLUTION, "mekanism:chemical_dissolution_chamber");
@@ -6682,13 +6746,25 @@ mod crystallizer_support_tests {
             "a machine takes energy and gives none"
         );
         let container = dissolution_container();
-        assert_eq!(container.slots, 1);
-        assert_eq!(container.inputs, vec![DISSOLVE_SLOT]);
+        assert_eq!(container.slots, 2, "the ore slot plus the energy slot");
+        assert_eq!(
+            DISSOLUTION_ENERGY_SLOT, 1,
+            "appended after the port's drawn ore slot (upstream's index 3)"
+        );
+        assert_eq!(
+            container.inputs,
+            vec![DISSOLVE_SLOT, DISSOLUTION_ENERGY_SLOT],
+            "the ore slot and the energy slot, so a tablet exchange there stays in place"
+        );
+        assert_eq!(
+            container.faces,
+            std::array::from_fn(|_| vec![DISSOLVE_SLOT, DISSOLUTION_ENERGY_SLOT])
+        );
         assert!(
             container.outputs.is_empty(),
             "its output is a chemical, so there is no output slot"
         );
-        assert_eq!(container.menu, None, "one slot is not a menu");
+        assert_eq!(container.menu, None, "no vanilla menu is drawn");
         assert!(is_dissolution(DISSOLUTION));
         assert!(!is_dissolution(CRYSTALLIZER));
     }

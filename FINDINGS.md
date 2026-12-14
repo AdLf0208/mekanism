@@ -198,7 +198,7 @@ entity's NBT and the cable still balances it on its own tick.
 8. **Deep tier**: jetpack/armour (`Mekanism Tools`), teleporters, the Digital Miner's renderer, the
    fusion reactor (Mekanism Generators), multiblocks; all out of scope here.
 9. **Item energy**: the energy tablet and the machine energy slot need `native_item_energy_buffer`
-   (API 307) plus a battery item. Done in slices 29–34: the tablet answers
+   (API 307) plus a battery item. Done in slices 29–35: the tablet answers
    `horizon:item_energy` (1,000,000 FE, 5,000 a call), the three item
    machines drain a tablet in slot 1 on tick (slice 30), and the gas
    machines and the Metallurgic Infuser drain theirs the same way, gated
@@ -213,9 +213,15 @@ entity's NBT and the cable still balances it on its own tick.
    index 2 after its chemical-fill slot, gated on a rowed clean slurry
    at the operation's 200 units and output room; its own 200-tick
    operation at 400 FE/t is the jar's figure, not a port invention).
-   Remainder (narrowed): the dissolution chamber, oxidizer, chemical
-   infuser, separator and condensentrator, which draw no energy slot
-   in this port yet.
+   The Chemical Dissolution Chamber drains its the same way (slice 35:
+   the energy slot appended after its ore slot at container.1, upstream
+   index 3 after its gas-fill, input and drain slots, gated on a rowed
+   ore, its acid tank holding the remaining ticks' acid spend — one
+   whole operation's spend, `acid_per_tick` x 100 ticks, at progress 0 —
+   and output room; its own 100-tick operation at 400 FE/t is the jar's
+   figure, re-derived at the gate).
+   Remainder (narrowed): the oxidizer, chemical infuser, separator and
+   condensentrator, which draw no energy slot in this port yet.
 
 Done since this list was written: the Purification Chamber (slice 6), the five basic factories
 (slice 7), the Chemical Washer (slice 8), the Chemical Crystallizer (slice 9), the four missing

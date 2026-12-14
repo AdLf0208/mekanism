@@ -4180,6 +4180,55 @@ pub fn process_dissolve_tick(
     Outcome::Produced
 }
 
+/// Whether a dissolution chamber could spend energy on this tick's operation,
+/// ignoring the energy itself (the energy slot is what supplies it): its slot
+/// holds a rowed ore at the recipe's item count, its acid tank holds sulfuric
+/// acid for the ticks the operation has left (`acid_per_tick` x ticks
+/// remaining — at progress 0 one whole operation's spend, and it then holds
+/// in lockstep, because this machine spends its acid a tick at a time rather
+/// than at the finish like the washer and the crystallizer), and its output
+/// tank has room for the whole batch — the pre-energy checks of
+/// [`process_dissolve_tick`], with the acid check strengthened from one
+/// tick's worth to the rest of the operation's. The slice-35 energy drain is
+/// gated on this or on the same checks with sulfuric acid a neighbour would
+/// pull this tick (the support layer peeks, this layer is pure), so a
+/// stalled chamber never draws.
+#[must_use]
+pub fn dissolving_can_work(
+    input: &ItemAmount,
+    acid: &Tank,
+    slurry: &Tank,
+    progress: i32,
+    operation: Operation,
+    lookup: &dyn Fn(&str) -> Option<DissolveRecipe>,
+) -> bool {
+    if input.is_empty() {
+        return false;
+    }
+    let Some(recipe) = lookup(&input.item) else {
+        return false;
+    };
+    if input.count < recipe.input.max(1) {
+        return false;
+    }
+    let remaining = (operation.ticks - progress).clamp(0, operation.ticks.max(0));
+    let want = recipe
+        .acid_per_tick
+        .saturating_mul(u32::try_from(remaining).unwrap_or(0));
+    if !acid
+        .held()
+        .is_some_and(|(held, stored)| held == SULFURIC_ACID && stored >= want)
+    {
+        return false;
+    }
+    room_in_tank(
+        slurry,
+        recipe.output,
+        recipe.output_amount,
+        DISSOLUTION_TANK,
+    ) >= recipe.output_amount
+}
+
 /// The acid the chamber pulls from a neighbour for the tick it is about to run:
 /// the chemical to ask for and how much, or `None` when its own tank already
 /// holds a tick's worth or holds a chemical the recipe does not take.
@@ -8202,6 +8251,101 @@ mod dissolution_tests {
             dissolve_pull(&ore, &Tank::new("minecraft:water", 1_000)),
             None,
             "a tank of another chemical is not topped up"
+        );
+    }
+
+    /// Slice 35: the energy-slot drain gate. A chamber whose slot holds a
+    /// rowed ore at the recipe's count, whose acid tank holds one
+    /// operation's spend (acid_per_tick x ticks remaining: 100 units for an
+    /// ore at progress 0) and whose output tank has room for the whole
+    /// batch could spend this tick, energy aside; every shortfall could not.
+    #[test]
+    fn a_dissolution_chamber_that_could_work_is_the_one_that_drains_its_energy_slot() {
+        let ore = ItemAmount::new("minecraft:iron_ore", 1);
+        let can = |input: &ItemAmount, acid: &Tank, slurry: &Tank, progress: i32| {
+            dissolving_can_work(
+                input,
+                acid,
+                slurry,
+                progress,
+                DISSOLUTION_OPERATION,
+                &dissolving::recipe_for,
+            )
+        };
+        assert!(
+            can(&ore, &Tank::new(SULFURIC_ACID, 100), &Tank::default(), 0),
+            "100 units of acid (1 a tick x 100 ticks) is one operation's spend"
+        );
+        assert!(
+            can(&ore, &Tank::new(SULFURIC_ACID, 1_000), &Tank::default(), 0),
+            "a fuller acid tank also can work"
+        );
+        assert!(
+            can(&ore, &Tank::new(SULFURIC_ACID, 50), &Tank::default(), 50),
+            "halfway through, the remaining 50 ticks need 50 units: acid and \
+             progress advance in lockstep (acid is spent a tick at a time)"
+        );
+        assert!(
+            !can(&ore, &Tank::new(SULFURIC_ACID, 99), &Tank::default(), 0),
+            "less acid than one operation spends (100 units) spends nothing"
+        );
+        assert!(
+            !can(&ore, &Tank::new(SULFURIC_ACID, 49), &Tank::default(), 50),
+            "one unit short of the spend the remaining ticks need"
+        );
+        let block = ItemAmount::new("minecraft:raw_iron_block", 1);
+        assert!(
+            can(&block, &Tank::new(SULFURIC_ACID, 200), &Tank::default(), 0),
+            "a raw block spends 2 a tick: one operation is 200 units"
+        );
+        assert!(
+            !can(&block, &Tank::new(SULFURIC_ACID, 199), &Tank::default(), 0),
+            "199 units is short of that operation's spend"
+        );
+        assert!(
+            !can(
+                &ItemAmount::new("minecraft:raw_iron", 2),
+                &Tank::new(SULFURIC_ACID, 1_000),
+                &Tank::default(),
+                0
+            ),
+            "the raw-ore row takes three items; two cannot spend"
+        );
+        assert!(
+            !can(
+                &ItemAmount::new("minecraft:dirt", 1),
+                &Tank::new(SULFURIC_ACID, 1_000),
+                &Tank::default(),
+                0
+            ),
+            "dirt has no dissolution row"
+        );
+        assert!(
+            !can(
+                &ore,
+                &Tank::new("minecraft:water", 1_000),
+                &Tank::default(),
+                0
+            ),
+            "water is not the acid every row takes"
+        );
+        assert!(
+            !can(
+                &ore,
+                &Tank::new(SULFURIC_ACID, 1_000),
+                &Tank::new("mekanism:dirty_gold", 9_500),
+                0
+            ),
+            "500 units of room is less than one batch (1,000 units)"
+        );
+        assert!(
+            can(
+                &ore,
+                &Tank::new(SULFURIC_ACID, 1_000),
+                &Tank::new("mekanism:dirty_iron", 9_000),
+                0
+            ),
+            "exactly one batch of room is room enough"
         );
     }
 }
