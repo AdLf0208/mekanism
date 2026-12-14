@@ -56,7 +56,8 @@ use crate::runtime::{
     process_condensentrate_tick, process_crystal_tick, process_dissolve_tick, process_factory_tick,
     process_gas_factory_tick, process_gas_tick, process_infuse_tick, process_infusing_tick,
     process_oxidize_tick, process_separate_tick, process_tick, process_wash_tick, purifying,
-    room_for, room_in_tank, separating, smelting, washer_pull, washing, washing_can_work,
+    room_for, room_in_tank, separating, separating_can_work, smelting, washer_pull, washing,
+    washing_can_work,
 };
 
 /// The five blocks of slices 1-3.
@@ -274,6 +275,12 @@ const OXIDIZER_ENERGY_SLOT: usize = 1;
 /// `EnergyInventorySlot` sits last, at index 3 after its two chemical-fill
 /// slots and its centre drain slot.
 const INFUSER_ENERGY_SLOT: usize = 0;
+
+/// The electrolytic separator's energy slot (slice 38): the port drew no
+/// container slots for its water tank and two gas tanks, so it appends at
+/// 0, where upstream's `EnergyInventorySlot` sits last, at index 3 after
+/// its fluid-fill slot and its two chemical-drain slots.
+const SEPARATOR_ENERGY_SLOT: usize = 0;
 
 /// The vanilla furnace menu's four data slots: flame (stored / capacity) then
 /// arrow (progress / required ticks).
@@ -1057,6 +1064,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
     // Like the oxidizer it pushes its products to neighbours through
     // `mekanism:chemical` — this port ships no ejectors or pipes.
     let key = registrar.block_key(SEPARATOR);
+    registrar.block_container(&key, separator_container());
     registrar.block_energy(&key, machine_battery(SEPARATOR_CAPACITY));
     registrar.block_fluids(&key, separator_fluids());
     let kind = registrar
@@ -1324,6 +1332,25 @@ pub(crate) fn infuser_container() -> ModContainer {
         slots: 1,
         faces: std::array::from_fn(|_| vec![INFUSER_ENERGY_SLOT]),
         inputs: vec![INFUSER_ENERGY_SLOT],
+        outputs: Vec::new(),
+        menu: None,
+    }
+}
+
+/// The electrolytic separator's container: its one energy slot (slice 38).
+/// Upstream adds the `EnergyInventorySlot` last (index 3, GUI point 143,35)
+/// after a fluid-fill slot over its water tank and two chemical-drain slots
+/// over its gas tanks; those three are container conveniences over the same
+/// tanks this port answers through `horizon:fluids` and `mekanism:chemical`
+/// and are not drawn (the washer's recorded deviation), so the energy slot
+/// is the port's only slot, at index 0. It is a declared input, so a tablet
+/// exchange there stays in place (slice 29's rule). There is no item input
+/// or output: the input is a fluid and the products are gases.
+pub(crate) fn separator_container() -> ModContainer {
+    ModContainer {
+        slots: 1,
+        faces: std::array::from_fn(|_| vec![SEPARATOR_ENERGY_SLOT]),
+        inputs: vec![SEPARATOR_ENERGY_SLOT],
         outputs: Vec::new(),
         menu: None,
     }
@@ -4481,10 +4508,32 @@ impl BlockEntityPart for SeparatorPart {
     }
 
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let resized = event.entity.items.len() != 1;
+        if resized {
+            event.entity.items.resize(1, None);
+        }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
         let mut machine = read_machine(&saved, SEPARATOR_CAPACITY);
         let mut water = read_washer_fluid(&saved);
         let (mut left, mut right) = read_separator_tanks(&saved);
+        // Slice 38: the energy slot's tablet tops the buffer up before the
+        // operation spend that tick (upstream's fill-before-process order in
+        // the port's shape), gated on the operation being able to spend: a
+        // rowed fluid at the row amount and room for both whole gas batches.
+        // The separator pulls no input chemical, so there is no neighbour
+        // half to this gate (unlike dissolution's peeked acid).
+        let can_work = separating_can_work(&water, &left, &right, &separating::recipe_for);
+        let drained = if can_work {
+            drain_energy_slot_at(
+                host,
+                &mut event.entity.items,
+                SEPARATOR_ENERGY_SLOT,
+                &mut machine.energy,
+                SEPARATOR_CAPACITY,
+            )
+        } else {
+            0
+        };
         let outcome = process_separate_tick(
             &mut machine,
             SEPARATOR_OPERATION,
@@ -4510,7 +4559,7 @@ impl BlockEntityPart for SeparatorPart {
                     | IdleReason::NoOutputSpace
             )
         );
-        if idle && pushed == 0 {
+        if idle && pushed == 0 && drained == 0 && !resized {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -5382,6 +5431,8 @@ fn energy_slot_at(host: &dyn Host, pos: [i32; 3]) -> usize {
         OXIDIZER_ENERGY_SLOT
     } else if id == INFUSER {
         INFUSER_ENERGY_SLOT
+    } else if id == SEPARATOR {
+        SEPARATOR_ENERGY_SLOT
     } else if is_factory(&id) {
         factory_energy_slot(factory_processes_for(&id))
     } else {

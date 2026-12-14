@@ -234,7 +234,14 @@ entity's NBT and the cable still balances it on its own tick.
    tanks or peeked at a neighbour and centre room for the whole output;
    its own 1-tick operation at 200 FE/t (200 FE) and 80,000 FE buffer
    are the jar's figures, re-derived at the gate).
-   Remainder (narrowed): the separator and condensentrator, which draw
+   The Electrolytic Separator drains its the same way (slice 38:
+   the energy slot appended at container.0, upstream index 3 after its
+   fluid-fill slot and its two chemical-drain slots, gated on a rowed
+   fluid at the row amount and room for both whole gas batches; its
+   own 1-tick operation at 400 FE/t (2 x the hydrogen fuel density,
+   no UsageConfig entry) and 160,000 FE buffer are the jar's figures,
+   re-derived at the gate).
+   Remainder (narrowed): the condensentrator, which draws
    no energy slot in this port yet.
 
 Done since this list was written: the Purification Chamber (slice 6), the five basic factories

@@ -9108,6 +9108,34 @@ pub fn process_separate_tick(
     Outcome::Produced
 }
 
+/// Whether an Electrolytic Separator could spend this tick's operation,
+/// ignoring the energy itself (the energy slot is what supplies it): its
+/// fluid tank holds a rowed fluid at the row amount and both gas tanks have
+/// room for their whole batches — the pre-energy checks of
+/// [`process_separate_tick`]. Both gases are made and the fluid spent only
+/// at the finish, which is the operation's only tick, so unlike
+/// dissolution's per-tick acid there is no remaining-ticks spend to track.
+/// The slice-38 energy drain is gated on this, so a stalled separator never
+/// draws.
+#[must_use]
+pub fn separating_can_work(
+    water: &FluidTank,
+    left: &Tank,
+    right: &Tank,
+    lookup: &dyn Fn(&str) -> Option<SeparateRecipe>,
+) -> bool {
+    let Some((fluid, held)) = water.held() else {
+        return false;
+    };
+    let Some(recipe) = lookup(fluid) else {
+        return false;
+    };
+    held >= recipe.fluid_amount
+        && room_in_tank(left, recipe.left, recipe.left_amount, SEPARATOR_GAS) >= recipe.left_amount
+        && room_in_tank(right, recipe.right, recipe.right_amount, SEPARATOR_GAS)
+            >= recipe.right_amount
+}
+
 #[cfg(test)]
 mod separator_tests {
     use super::*;
@@ -9242,6 +9270,79 @@ mod separator_tests {
             Outcome::Idle(IdleReason::NoOutputSpace)
         );
         assert_eq!(machine.energy, SEPARATOR_CAPACITY);
+    }
+
+    /// The slice-38 drain gate: whether a separator could spend this tick,
+    /// ignoring the energy itself — a rowed fluid at the row amount and room
+    /// for both whole gas batches. Both gases are made only at the finish,
+    /// which is the operation's only tick, so there is no remaining-ticks
+    /// form (unlike dissolution's per-tick acid).
+    #[test]
+    fn a_separator_can_work_only_with_a_rowed_fluid_and_room_for_both_gases() {
+        let empty = Tank::default();
+        assert!(
+            separating_can_work(
+                &FluidTank::new(WATER, 2),
+                &empty,
+                &empty,
+                &separating::recipe_for,
+            ),
+            "2 mB of water and two empty tanks separates"
+        );
+        assert!(
+            !separating_can_work(
+                &FluidTank::new(WATER, 1),
+                &empty,
+                &empty,
+                &separating::recipe_for,
+            ),
+            "1 mB is below the row's 2 mB"
+        );
+        assert!(
+            !separating_can_work(
+                &FluidTank::default(),
+                &empty,
+                &empty,
+                &separating::recipe_for,
+            ),
+            "an empty tank separates nothing"
+        );
+        assert!(
+            !separating_can_work(
+                &FluidTank::new("mekanism:brine", 1_000),
+                &empty,
+                &empty,
+                &separating::recipe_for,
+            ),
+            "a fluid with no row separates nothing"
+        );
+        assert!(
+            !separating_can_work(
+                &FluidTank::new(WATER, 2),
+                &Tank::new(OXYGEN, 5),
+                &empty,
+                &separating::recipe_for,
+            ),
+            "the left tank holding the wrong gas leaves no room for its batch"
+        );
+        assert!(
+            !separating_can_work(
+                &FluidTank::new(WATER, 2),
+                &Tank::new(HYDROGEN, SEPARATOR_GAS - 1),
+                &empty,
+                &separating::recipe_for,
+            ),
+            "one unit short of the left batch's room"
+        );
+        assert!(
+            separating_can_work(
+                &FluidTank::new(WATER, 2),
+                &Tank::new(HYDROGEN, SEPARATOR_GAS - 2),
+                &Tank::new(OXYGEN, SEPARATOR_GAS - 1),
+                &separating::recipe_for,
+            ),
+            "room for exactly both batches separates"
+        );
     }
 }
 

@@ -8362,3 +8362,301 @@ tablet falls by exactly what the buffer lacked, hydrogen and oxygen
 land parsed in the neighbour tanks, an empty tablet beside a refilled
 separator makes nothing, and a `SELFTEST=energy-slot-separator` flip
 must fail.
+
+## Slice 38 — the Electrolytic Separator drains its energy slot, and the package re-cuts at 7ec3f5b (0.2.38, 2026-12-14)
+
+### The scope authority, quoted
+
+Slice 37's *Next slice* above: an energy slot (and its drain) for the
+Electrolytic Separator, with its assertion quoted there (a tablet at a
+parsed charge in a Separator's energy slot, its water tank filled parsed
+and no cube or cable beside it: over one operation the tablet falls by
+exactly what the buffer lacked, hydrogen and oxygen land parsed in the
+neighbour tanks, an empty tablet beside a refilled separator makes
+nothing, and a `SELFTEST=energy-slot-separator` flip must fail). This
+slice also carries the recut the brief names expressly: the package
+moves from its `11cd443` pin identity to the new campaign pin
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` in the same version
+(0.2.37 @11cd443 → 0.2.38 @7ec3f5b), runtime carry-over rules unchanged.
+
+### Recut first (before any separator behaviour)
+
+Before: `horizon = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"`, package
+0.2.37 (387,356 B, sha256
+`e4db9488a7f19abdd255cbc63cd4b8ff826e22179c1dd377f64bbe09dd128f87`,
+214 tests). After: `horizon =
+"7ec3f5b46c2cd06bff377e8080bffef3e7edff19"` (mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0` unchanged), `.horizon/sdk`
+staged from `ports/_shared/sdk/7ec3f5b/` by the repin tool's staging
+shape (sdk.json + surface.json, `api/` replaced whole incl. the new
+`horizon-simd` crate, `build` = the new commit) — done by hand because
+`ports/tools/repin-port.sh` still hardcodes the 11cd443 pin at dispatch
+(the adoption was in flight; `var/migration/repin-execution-7ec3f5b.md`
+was absent and the slice proceeded on the owner's override, with the
+local pin checkout, SDK and launcher 0.2.109 verified locally).
+Runtime tests at the new pin **before** any separator code: **214
+passed, EXIT:0 forwarded** (`slice38-recut-unit-forwarded.log`) — zero
+signature-break adaptations were needed; the enumerated breaking subset
+at 7ec3f5b touches nothing this port uses. The first forwarded package
+build failed on the stale remote tool (`calls.json: unknown asset kind
+"calls"`, EXIT:1, `slice38-build.log`); after the remote
+`cargo-horizon-mod` was rebuilt from the pin checkout, two forwarded
+builds succeeded byte-identical (see Ladder). A scoped-local build
+attempt likewise failed EXIT:1 on the then-stale local PATH binary
+(`slice38-build-local.log`); the local binary was rebuilt from the pin
+mid-slice and a bare `check` probe then passed. Boot docs for this
+slice were read from `ports/_shared/pins/horizon-7ec3f5b/docs/`
+(modpacks/mods/native-mods), substituting for the brief's 11cd443
+paths as the brief's recut-first step requires.
+
+### Gate first (jar + pin, logged before any code)
+
+Jar (`slice38-gate-*.log`, verdict `slice38-gate-verdict.log`):
+`TileEntityElectrolyticSeparator` extends `TileEntityRecipeMachine`
+directly — no `BASE_TICKS_REQUIRED`, no `setRequiredTicks` — so it
+keeps `CachedRecipe`'s default required ticks (`lambda$new$1` returning
+`iconst_1`): **one tick per operation**, like the infuser (slice 37),
+not dissolution's per-tick spend (slice 35) and not a multi-tick finish
+(oxidizer slice 36): the fluid is spent and both gases made only at
+the finish, which is the operation's only tick. Its fluid tank is
+`BasicFluidTank.input(24000, …)` and its two chemical tanks are
+`BasicChemicalTank.output(2400)` each. `getInitialInventory` order
+(`.java` lines 203-207): `FluidInventorySlot.fill(fluidTank)` (26,35)
+index 0 INPUT, `ChemicalInventorySlot.drain(leftTank)` (59,52) index 1
+OUTPUT, `ChemicalInventorySlot.drain(rightTank)` (101,52) index 2
+OUTPUT, `EnergyInventorySlot.fillOrConvert(...)` (143,35) index 3,
+**last**. There is no item slot of either kind: slots 0-2 are
+fluid/chemical-container conveniences over the three tanks.
+`onUpdateServer` (`.java` lines 223-233): super, then
+`energySlot.fillContainerOrConvert()`, then `fluidSlot.fillTank()`,
+then the two `drainTank()`s, then the recipe-cache monitor. The fill is
+slice 30's rule: min(buffer needed, tablet 5,000 per call, held), once
+a tick before that tick's spend.
+
+The 400 FE figure, re-derived rather than inherited: there is no
+`UsageConfig` entry for the separator. `MekanismBlockTypes` wires
+`withEnergyConfig(storage, usage)` where the usage lambda
+(`lambda$static$34`) is `2 × ChemicalUtil.hydrogenEnergyDensity()`, and
+the density reads the `chemical_fuel` data map, whose jar value for
+hydrogen is `energy: 200` — so usage is **400 FE/t**.
+`StorageConfig.electrolyticSeparator` is **160,000L** (javap offset
+270-279). Upstream's operation is therefore 1 tick × 400 FE/t = **400
+FE**, recipe multiplier 1 on the water row (`separator/water.json`:
+2 mB water → 2 hydrogen + 1 oxygen, whole-operation amounts). The
+port's `SEPARATOR_OPERATION` is the same 1 tick × 400 FE/t, buffer
+160,000. Gas-shape honesty (the gate's deciding question): **both
+gases are made and the fluid spent only at the finish, and the finish
+is the operation's only tick** — so unlike dissolution's per-tick acid
+there is no remaining-ticks lockstep, and the can-work check is a
+rowed fluid at the row amount (2 mB water) with room for both whole
+gas batches in the output tanks, with **no neighbour half**: the
+separator pulls no input chemical, it pushes both gases to neighbours
+after the finish (the oxidizer slice-36 shape).
+
+Pin `7ec3f5b`, separator part: tablet `ITEM_ENERGY` register/read
+**PRESENT** (slice 29); the tick payload's own slot stack component
+read/write **PRESENT** (`drain_energy_slot_at` is the slices 30-37
+helper; the Part's payload already carries `items`); the buffer through
+the saved `energy` int **PRESENT** (`SEPARATOR_CAPACITY` 160,000); its
+own water tank **PRESENT** (`read_washer_fluid`, the 24,000 mB fill-only
+`separator_fluids` declaration) and its two gas tanks **PRESENT**
+(`read_separator_tanks`, `SeparatorTanks` output-only); neighbour
+chemical push **PRESENT** (`push_chemical` after the finish) with no
+neighbour peek needed; container declaration **ABSENT today** (the
+separator registered no container) — declaring a 1-slot container is
+one change in this port using the `infuser_container` shape, no new pin
+symbol, and `/mekanism tablet` resolution needs the separator branch
+in `energy_slot_at`. The own-slot capability during its own tick stays
+ABSENT as a route (slice 30) — the payload route landed instead. No
+`blocked(<symbol>)`. GATE GREEN.
+
+Port-layout note: this port draws no container slots for the separator
+(its water tank and two gas tanks are the interface), so following
+slices 32-37 (keep the port's drawn indices, append the energy slot
+after them; washer slice 33 and infuser slice 37 drew none and their
+energy slots are `container.0`) its energy slot is `container.0`.
+Upstream's index 3 is the deviation: its preceding slots are
+fluid/chemical-container conveniences over the same three tanks.
+
+### What the slice ships
+
+- `runtime::separating_can_work` (+1 test; TDD red first,
+  `slice38-unit-red-forwarded.log`: errors, `cannot find function
+  separating_can_work`, EXIT:101 forwarded): a rowed fluid at the row
+  amount and room for both whole gas batches — the pre-energy checks
+  of `process_separate_tick`.
+- `support::drain_energy_slot_at` called in
+  `SeparatorPart::block_entity_tick` before `process_separate_tick`,
+  at `SEPARATOR_ENERGY_SLOT`, gated on `separating_can_work`; a drained
+  or resized tick is never `Unchanged`. The payload resizes to one
+  slot. There is no neighbour half to the gate: the separator pulls no
+  input chemical, unlike dissolution's peeked acid.
+- `separator_container` declares the energy slot as the port's only
+  slot (declared input, slice 29's rule; every face reaches it), and
+  `/mekanism tablet read|charge|discharge` resolve a separator's slot
+  from the block at the position.
+- This narrows FINDINGS item 9's fluid remainder to one: the rotary
+  condensentrator remains.
+- The recut above: pin identity `11cd443 → 7ec3f5b` with the SDK staged
+  at the new pin and runtime tests green at the new pin before the
+  separator work; no code adapted for signature breaks (none arose).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| tablet in a Separator energy slot (container.0) at a parsed 400 FE, water tank filled parsed (1,000 mB), no cube/cable (removed cube read back `minecraft:air`): falls exactly 400 over one operation, hydrogen/oxygen parsed in neighbour tanks | **tested** | `energy_tablet holds 400/1000000 FE` before, `inserted 1000 minecraft:water … (1000/24000)`, then `0/160000 FE, progress 0/1, water 998/24000 mB, left empty 0/2400, right empty 0/2400`, tablet `0/1000000 FE`, saved `energy` 0, west tank `holds mekanism:oxygen 1/64000` (saved `amount` 1), south tank `holds mekanism:hydrogen 2/64000` (saved `amount` 2) (`e2e-slice38-energyseparator.log` S1–S2) |
+| empty tablet beside a second refilled separator makes nothing | **tested** | `0/160000 FE, progress 0/1, water 1000/24000 mB, left empty 0/2400, right empty 0/2400`, saved `energy` absent-or-0, tablet 0, both neighbour tanks `holds nothing 0/64000` parsed untouched (same leg, S3) |
+| the counterfactual can fail | **tested** | `SELFTEST=energy-slot-separator` expects the empty tablet to separate -> FAIL + EXIT:1 (`e2e-slice38-energyseparator-selftest.log`: expected `water 998/24000 mB`, got `water 1000/24000 mB`) |
+| slice-37 infuser unchanged on these bytes | **tested** | `e2e-slice38-energyinfuser.log` PASS + EXIT:0 (200 -> 0, sulfur_trioxide 2/10000) |
+| slice-36 oxidizer unchanged | **tested** | `e2e-slice38-energioxidizer.log` PASS + EXIT:0 (20,000 -> 0, sulfur_dioxide 100/10000) |
+| slice-35 dissolution unchanged | **tested** | `e2e-slice38-energydissolution.log` PASS + EXIT:0 (40,000 -> 0, dirty_iron 1000/10000) |
+| slice-34 crystallizer unchanged | **tested** | `e2e-slice38-energycrystal.log` PASS + EXIT:0 (80,000 -> 0, one crystal_iron) |
+| slice-33 washer unchanged | **tested** | `e2e-slice38-energyfluid.log` PASS + EXIT:0 (40,000 -> 0, one clean_iron) |
+| slice-32 factories unchanged | **tested** | `e2e-slice38-energyfactory.log` PASS + EXIT:0 (30,000 -> 0 for three ingots) |
+| slice-31 gas machines + infuser drain unchanged | **tested** | `e2e-slice38-energyslotgas.log` PASS + EXIT:0 (injection 80,000 -> 0, purification 40,000 -> 0, infuser 10,000 -> 0) |
+| slice-30 smelter energy slot unchanged | **tested** | `e2e-slice38-energyslot.log` PASS + EXIT:0 (10,000 -> 0 parsed) |
+| tablet charge/discharge commands unchanged, now incl. the separator | **tested** | `e2e-slice38-energytablet.log` PASS + EXIT:0; separator charging exercised in S1 of the energyseparator leg (`tablet charge` into container.0, parsed 400 to exactly one operation) |
+| energy-slot drain on the condensentrator | **not ported** | FINDINGS item 9 narrowed to exactly this one |
+
+### The ladder (pin `7ec3f5b`; queue-checked placement per step)
+
+The launcher game for every e2e leg below is
+`native-7ec3f5b-d3287e239f3a`, built by the pin-built launcher at
+`ports/_shared/bin/launcher-pinbuilt-7ec3f5b/horizon-launcher` via
+`HORIZON_LAUNCHER_OVERRIDE` (the released 0.2.109 launcher refuses the
+new SDK `calls` asset, exit 10 — upstream version skew, not a port
+bug; game bytes are from pin sources), `Compiling mekanism (1 of 1)`
+(`slice38-launcher-build3.log`).
+
+| Step | Command | Result |
+|---|---|---|
+| recut unit (new pin, before separator code) | `cargo test --offline` forwarded (BUILD_LOCAL unset) | **214 passed**, EXIT:0 (`slice38-recut-unit-forwarded.log`) |
+| runtime tests (RED) | `cargo test --offline` on the test before the function existed | **errors** (`cannot find function separating_can_work`), EXIT:101 forwarded (`slice38-unit-red-forwarded.log`) |
+| tests / lints / format | `cargo test --offline`, `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded, BUILD_LOCAL unset) | **215 passed** (was 214), clippy exit 0, fmt clean after hand-applying the one wrap its first diff named (`slice38-unit-forwarded.log`, `slice38-clippy-forwarded.log`, `slice38-fmt-forwarded.log` exit 1, `slice38-fmt-forwarded2.log` exit 0) |
+| recipe tables / census | `tools/slice20-checks.sh` forwarded (step `probe`) | green: all generators/carries, block tags, recipe types ok (`slice38-recipe-tables-forwarded.log`) |
+| package, twice | `rm -f Cargo.lock && cargo horizon-mod build` forwarded (after the remote tool rebuild; the pre-rebuild forwarded attempt EXIT:1 and a scoped-local attempt EXIT:1 on the then-stale local tool are logged) | **388,389 B**, 606 entries, byte-identical twice (`slice38-build-forwarded2.log`, `slice38-build-forwarded3.log`, `slice38-reproducible.txt`: CMP_IDENTICAL) |
+| registry check | forwarded (step `check`, at-pin `HORIZON_SDK_BASE` = `sdk/7ec3f5b/channel`) | exit 0 (`slice38-check-forwarded.log`: `0.2.38`, format pin `7ec3f5b46c…`) |
+| fits, the pin | forwarded (step `check`, at-pin with `HORIZON_SDK_BASE`) | `7ec3f5b made for`, FITS_EXIT:0 (`slice38-fits-forwarded.log`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0, runtime byte-identical (`slice38-verify-package.log`) |
+| launcher build | forwarded attempt EXIT:7 (remote Nightly not 7ec3f5b, no 26.3 install remotely, `slice38-launcher-build-forwarded.log`); scoped-local attempt 1 EXIT:10 (`calls` refused by released launcher, `slice38-launcher-build.log`); attempt 2 never granted a slot (EXIT:75 after the 120-minute wait, `slice38-launcher-build2.log`); attempt 3 with `HORIZON_LAUNCHER_OVERRIDE` = pin-built launcher (`ports/_shared/bin/launcher-pinbuilt-7ec3f5b/horizon-launcher --version` runs) | `native-7ec3f5b-d3287e239f3a`, mekanism 0.2.38 compiled 1 of 1, LAUNCHER_EXIT:0 (`slice38-launcher-build3.log`) |
+| energy-separator leg | `tools/e2e-energyseparator.sh` (slot e2e step; forwarded attempt failed logged — remote Nightly not 7ec3f5b / no exported game, LEG_EXIT:1, `slice38-e2e-energyseparator-forwarded.log`, then scoped-local `BUILD_LOCAL=1` with `HORIZON_LAUNCHER_OVERRIDE` env) | **PASS + EXIT:0** (`e2e-slice38-energyseparator.log`, attempt 1 rename-preserved, see Harness defects) |
+| energy-separator counterfactual | `SELFTEST=energy-slot-separator` on the same leg (forwarded attempt LEG_EXIT:1 logged, `slice38-e2e-energyseparator-selftest-forwarded.log`, then scoped-local) | **FAIL + EXIT:1** (`e2e-slice38-energyseparator-selftest.log`) |
+| infuser / oxidizer / dissolution / crystallizer / washer / factory / gas / smelter / tablet bounded legs | `tools/e2e-energyinfuser.sh`, `tools/e2e-energioxidizer.sh`, `tools/e2e-energydissolution.sh`, `tools/e2e-energycrystal.sh`, `tools/e2e-energyfluid.sh`, `tools/e2e-energyfactory.sh`, `tools/e2e-energyslotgas.sh`, `tools/e2e-energyslot.sh`, `tools/e2e-energytablet.sh` (scoped-local slot e2e steps after the logged forwarded e2e failures above) | all **PASS + EXIT:0** on the 0.2.38 bytes (`e2e-slice38-*.log`, mirrored in `ports/_shared/evidence/mekanism-e2e/`) |
+
+Placement note: every compile step above forwarded with `BUILD_LOCAL`
+unset after the queue check (local slots saturated, waiting list
+non-trivial; remote 8 slots). The scoped-local package-build attempt
+predates the remote tool rebuild and is recorded above as a failure,
+not used as evidence; the launcher step's scoped-local attempts use
+the exact-step exception (forwarded EXIT:7 logged).
+
+### Harness defects fixed (this port's own, not upstream)
+
+- **Attempt 1 asserted a saved key the idle separator never writes:**
+  `slice38-e2e-energyseparator-attempt1.log.stale` (EXIT:1) — S3's
+  `expect_saved … energy 0` found no `energy` key, because the idle
+  separator's tick answers `Unchanged` (the declared container already
+  sized its payload, so no resize forces a write) and its payload edits
+  are discarded; absent reads as the 0 the info line shows. The
+  assertion now accepts exactly absent-or-0, and the attempt log is
+  rename-preserved, bytes untouched. Product behaviour was the asserted
+  one throughout (S1/S2 numbers identical in both attempts).
+- **The pin-tool saga (campaign, not this port):** the 7ec3f5b SDK's
+  `calls` asset kind was refused by the pre-rebuild remote and local
+  `cargo-horizon-mod` binaries and by released launcher 0.2.109
+  (exit 10) — upstream version skew at a pin move. All three refusals
+  are logged above; the remote tool was rebuilt from the pin checkout
+  mid-slice, the local one likewise, and the launcher legs ran on the
+  pin-built launcher via `HORIZON_LAUNCHER_OVERRIDE`. A forwarded-failure
+  log from before such a fix does not justify scoped-local for later
+  steps: each remaining step re-tried forwarded first (the e2e legs'
+  forwarded attempts failed fresh on the remote's non-7ec3f5b Nightly,
+  logged per leg above).
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The jar's slot semantics (needed-capped
+top-up a tick before processing, 5,000 a call, separator energy slot
+last at index 3 after its fluid-fill and two chemical-drain slots,
+both gases made only at the one-tick finish) and its own derived
+400 FE/t (2 × the hydrogen fuel density, no UsageConfig entry) are
+upstream's own.
+
+### Deviations this slice records
+
+- **Gated drain, finish-shaped gases.** Upstream tops the buffer up
+  every tick whether or not the machine can work; this port drains
+  only when the operation could spend this tick — a rowed fluid at the
+  row amount and room for both whole gas batches. There is no
+  remaining-ticks form: the fluid is spent and both gases made only at
+  the finish, which is the operation's only tick (the infuser
+  slice-37 shape, not dissolution's per-tick lockstep). The
+  slice-30/31/32/33/34/35/36/37 precedent.
+- **Port slot order.** Upstream's separator energy slot is index 3
+  after its fluid-fill and two chemical-drain slots; this port drew
+  none of those (the three tanks are the interface), so its energy
+  slot appends at `container.0` — the first slot it has ever drawn
+  (slices 32-37 precedent).
+- **Payload edit, single tablet.** As slices 30-37: only a count-1
+  tablet drains.
+- **The condensentrator unchanged.** It draws no energy slot in this
+  port yet; its pin surfaces are the next slice's gate. FINDINGS item
+  9 is narrowed to exactly that one machine.
+- **Recut tooling.** `repin-port.sh` still hardcodes the 11cd443 pin,
+  so the SDK staging was replicated by hand at the new constants;
+  the pin is an identity field and the staging is cache, not package
+  content — `uses.json` at the new pin is the check/fits evidence.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.38) — supersedes 0.2.37
+
+> **0.2.38 — the Electrolytic Separator drains its energy slot on tick,
+> and the package re-cuts at Horizon 7ec3f5b.** The separator gains the
+> energy-battery slot as its container's first slot, and its tick tops
+> the buffer up from a tablet there before the operation spend —
+> upstream's `TileEntityElectrolyticSeparator` order, at most the
+> buffer room and the tablet charge rate (5,000 FE) a tick, nothing
+> from a full buffer or an empty tablet, and nothing unless a rowed
+> fluid at the row amount and room for both whole gas batches could
+> spend that tick. The `/mekanism tablet` commands resolve a
+> separator's slot from the block at the position. The same version
+> re-cuts the package from pin `11cd443` to
+> `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` (launcher 0.2.109, mixins
+> unchanged): runtime tests green at the new pin before the separator
+> work, no signature-break adaptations.
+> Proven in game: a parsed 400 FE tablet in a separator with no cube or
+> cable falls exactly 400 FE over one operation (1 tick x 400 FE, the
+> jar's 2 x hydrogen density) for 2 hydrogen and 1 oxygen in neighbour
+> tanks and 2 mB of water spent, an empty tablet beside a second
+> refilled separator makes nothing, and
+> SELFTEST=energy-slot-separator fails as required.
+> Package: **606 entries, 388,389 B**, sha256
+> `2e235638d020cec5cbe782765de7e0df9284ff6f4e53a5beff653c7605bc52d7`;
+> at pin `7ec3f5b`; 215 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** an energy slot (and its drain) for the rotary
+Condensentrator — the last of the narrowed FINDINGS item 9 remainder
+(one machine). Upstream its energy slot sits last after its container
+slots; this port draws no container slots for the condensentrator (its
+water tank and gas tank are the interface, in both modes), so the gate
+must first name the drawn container shape from the jar and where the
+energy slot appends behind `CondensentratorPart`'s own can-work checks
+in **both** directions (fluid → gas: a rowed fluid at the row amount
+and room for the whole gas batch; gas → fluid: a rowed gas at the row
+amount and room for the whole water batch — the mode-aware part the
+separator never needed), with the operation FE/ticks re-derived from
+the jar at the gate (50 FE/t × 1 tick on this port's current figures,
+to be re-derived, not inherited). **Why it fits the tier:** a
+machines-shaped slot on a Part that already exists, extending the
+washer/crystallizer/dissolution/oxidizer/infuser/separator slices
+along the fluid chain; it closes item 9. **In-game assertion:** a
+tablet at a parsed charge in a Condensentrator's energy slot, its
+water tank filled parsed and no cube or cable beside it: over one
+operation the tablet falls by exactly what the buffer lacked (50 FE),
+the water vapour lands parsed in the neighbour (or its own) tank, an
+empty tablet beside a refilled condensentrator makes nothing, and a
+`SELFTEST=energy-slot-condensentrator` flip must fail.
