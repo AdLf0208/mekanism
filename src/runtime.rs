@@ -9519,6 +9519,59 @@ pub fn process_condensentrate_tick(
     }
 }
 
+/// Whether a rotary Condensentrator could spend this tick's operation,
+/// ignoring the energy itself (the energy slot is what supplies it), in
+/// whichever direction its mode runs: fluid → gas needs a rowed fluid at
+/// the row amount and room for the whole gas batch; gas → fluid needs a
+/// rowed gas at the row amount and room for the whole fluid batch — the
+/// pre-energy checks of [`process_condensentrate_tick`]. Both directions
+/// spend and make only at the finish, which is the operation's only tick,
+/// so there is no remaining-ticks spend to track in either mode. The
+/// slice-39 energy drain is gated on this, so a stalled condensentrator
+/// never draws.
+#[must_use]
+pub fn condensentrating_can_work(
+    water: &FluidTank,
+    chemical: &Tank,
+    mode: CondensentratorMode,
+    fluid_lookup: &dyn Fn(&str) -> Option<RotaryRecipe>,
+    chemical_lookup: &dyn Fn(&str) -> Option<RotaryRecipe>,
+) -> bool {
+    match mode {
+        CondensentratorMode::Decondensentrating => {
+            let Some((fluid, held)) = water.held() else {
+                return false;
+            };
+            let Some(recipe) = fluid_lookup(fluid) else {
+                return false;
+            };
+            held >= recipe.fluid_amount
+                && room_in_tank(
+                    chemical,
+                    recipe.chemical,
+                    recipe.chemical_amount,
+                    CONDENSENTRATOR_TANK,
+                ) >= recipe.chemical_amount
+        }
+        CondensentratorMode::Condensentrating => {
+            let Some((id, held)) = chemical.held() else {
+                return false;
+            };
+            let Some(recipe) = chemical_lookup(id) else {
+                return false;
+            };
+            let room = match water.held() {
+                None => CONDENSENTRATOR_TANK,
+                Some((fluid, _)) if fluid == recipe.fluid => {
+                    CONDENSENTRATOR_TANK.saturating_sub(water.amount)
+                }
+                Some(_) => 0,
+            };
+            held >= recipe.chemical_amount && room >= recipe.fluid_amount
+        }
+    }
+}
+
 #[cfg(test)]
 mod condensentrator_tests {
     use super::*;
@@ -9680,6 +9733,141 @@ mod condensentrator_tests {
             Outcome::Idle(IdleReason::NoRecipe)
         );
         assert_eq!(machine.progress, 0);
+    }
+
+    /// The slice-39 drain gate, both directions: whether a condensentrator
+    /// could spend this tick's operation, ignoring the energy itself. Fluid
+    /// → gas needs a rowed fluid at the row amount and room for the whole
+    /// vapour batch; gas → fluid needs a rowed gas at the row amount and
+    /// room for the whole water batch. Both are spent/made only at the
+    /// finish, which is the operation's only tick, so there is no
+    /// remaining-ticks form in either mode.
+    #[test]
+    fn a_condensentrator_can_work_only_with_a_rowed_input_and_room_in_its_mode() {
+        let fluid_lookup = &condensentrating::recipe_for_fluid;
+        let chemical_lookup = &condensentrating::recipe_for_chemical;
+        // Fluid → gas.
+        assert!(
+            condensentrating_can_work(
+                &FluidTank::new(WATER, 1),
+                &Tank::default(),
+                CondensentratorMode::Decondensentrating,
+                fluid_lookup,
+                chemical_lookup,
+            ),
+            "1 mB of water and an empty gas tank converts"
+        );
+        assert!(
+            !condensentrating_can_work(
+                &FluidTank::default(),
+                &Tank::default(),
+                CondensentratorMode::Decondensentrating,
+                fluid_lookup,
+                chemical_lookup,
+            ),
+            "a dry fluid tank converts nothing"
+        );
+        assert!(
+            !condensentrating_can_work(
+                &FluidTank::new("mekanism:brine", 1_000),
+                &Tank::default(),
+                CondensentratorMode::Decondensentrating,
+                fluid_lookup,
+                chemical_lookup,
+            ),
+            "a fluid with no row converts nothing"
+        );
+        assert!(
+            !condensentrating_can_work(
+                &FluidTank::new(WATER, 1),
+                &Tank::new(OXYGEN, 5),
+                CondensentratorMode::Decondensentrating,
+                fluid_lookup,
+                chemical_lookup,
+            ),
+            "a gas tank holding another gas has no room for the vapour batch"
+        );
+        assert!(
+            condensentrating_can_work(
+                &FluidTank::new(WATER, 1),
+                &Tank::new(WATER_VAPOR, CONDENSENTRATOR_TANK - 1),
+                CondensentratorMode::Decondensentrating,
+                fluid_lookup,
+                chemical_lookup,
+            ),
+            "room for exactly the vapour batch converts"
+        );
+        assert!(
+            !condensentrating_can_work(
+                &FluidTank::new(WATER, 1),
+                &Tank::new(WATER_VAPOR, CONDENSENTRATOR_TANK),
+                CondensentratorMode::Decondensentrating,
+                fluid_lookup,
+                chemical_lookup,
+            ),
+            "a full vapour tank converts nothing"
+        );
+        // Gas → fluid.
+        assert!(
+            condensentrating_can_work(
+                &FluidTank::default(),
+                &Tank::new(WATER_VAPOR, 1),
+                CondensentratorMode::Condensentrating,
+                fluid_lookup,
+                chemical_lookup,
+            ),
+            "1 unit of vapour and an empty water tank condensentrates"
+        );
+        assert!(
+            !condensentrating_can_work(
+                &FluidTank::default(),
+                &Tank::default(),
+                CondensentratorMode::Condensentrating,
+                fluid_lookup,
+                chemical_lookup,
+            ),
+            "an empty gas tank condensentrates nothing"
+        );
+        assert!(
+            !condensentrating_can_work(
+                &FluidTank::default(),
+                &Tank::new(OXYGEN, 1),
+                CondensentratorMode::Condensentrating,
+                fluid_lookup,
+                chemical_lookup,
+            ),
+            "a gas with no row condensentrates nothing"
+        );
+        assert!(
+            !condensentrating_can_work(
+                &FluidTank::new("minecraft:lava", 5),
+                &Tank::new(WATER_VAPOR, 1),
+                CondensentratorMode::Condensentrating,
+                fluid_lookup,
+                chemical_lookup,
+            ),
+            "the water tank holding another fluid has no room for the water batch"
+        );
+        assert!(
+            !condensentrating_can_work(
+                &FluidTank::new(WATER, CONDENSENTRATOR_TANK),
+                &Tank::new(WATER_VAPOR, 1),
+                CondensentratorMode::Condensentrating,
+                fluid_lookup,
+                chemical_lookup,
+            ),
+            "a full water tank condensentrates nothing"
+        );
+        assert!(
+            condensentrating_can_work(
+                &FluidTank::new(WATER, CONDENSENTRATOR_TANK - 1),
+                &Tank::new(WATER_VAPOR, 1),
+                CondensentratorMode::Condensentrating,
+                fluid_lookup,
+                chemical_lookup,
+            ),
+            "room for exactly the water batch condensentrates"
+        );
     }
 }
 

@@ -241,8 +241,15 @@ entity's NBT and the cable still balances it on its own tick.
    own 1-tick operation at 400 FE/t (2 x the hydrogen fuel density,
    no UsageConfig entry) and 160,000 FE buffer are the jar's figures,
    re-derived at the gate).
-   Remainder (narrowed): the condensentrator, which draws
-   no energy slot in this port yet.
+   The rotary Condensentrator drains its the same way (slice 39:
+   the energy slot appended at container.0, upstream index 4 after its
+   mode-flipping gas and fluid slots, gated mode-aware on a rowed
+   input at the row amount and room for the whole output batch in the
+   direction its mode runs; its own 1-tick operation at 50 FE/t
+   (50 FE) and 20,000 FE buffer are the jar's figures, re-derived at
+   the gate).
+   **Item 9 is closed**: every machine this port ships now drains its
+   energy slot behind its own can-work checks.
 
 Done since this list was written: the Purification Chamber (slice 6), the five basic factories
 (slice 7), the Chemical Washer (slice 8), the Chemical Crystallizer (slice 9), the four missing

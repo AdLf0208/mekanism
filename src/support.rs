@@ -46,13 +46,13 @@ use crate::runtime::{
     ULTIMATE_INJECTING_FACTORY_TANK, ULTIMATE_PURIFYING_FACTORY_CAPACITY,
     ULTIMATE_PURIFYING_FACTORY_TANK, ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts,
     UpgradeKind, WASHER_CAPACITY, WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER,
-    WATER, WashRecipe, clamp_energy, condensentrating, crushing, crystallizer_pull, crystallizing,
-    crystallizing_can_work, dissolve_pull, dissolving, dissolving_can_work, dropper_move,
-    energy_after_extract, energy_after_insert, energy_slot_move, enriching, extract_chemical,
-    factory_gas_want, factory_items_can_work, gas_can_work, gas_factory_can_work,
-    gas_items_can_work, gas_pull, infusing, infusing_can_work, infusing_gas_can_work,
-    infusing_items_can_work, infusing_pull, injecting, insert_chemical, machine_can_work,
-    metallurgic_infusing, operations_per_tick, oxidizing, oxidizing_can_work,
+    WATER, WashRecipe, clamp_energy, condensentrating, condensentrating_can_work, crushing,
+    crystallizer_pull, crystallizing, crystallizing_can_work, dissolve_pull, dissolving,
+    dissolving_can_work, dropper_move, energy_after_extract, energy_after_insert, energy_slot_move,
+    enriching, extract_chemical, factory_gas_want, factory_items_can_work, gas_can_work,
+    gas_factory_can_work, gas_items_can_work, gas_pull, infusing, infusing_can_work,
+    infusing_gas_can_work, infusing_items_can_work, infusing_pull, injecting, insert_chemical,
+    machine_can_work, metallurgic_infusing, operations_per_tick, oxidizing, oxidizing_can_work,
     process_condensentrate_tick, process_crystal_tick, process_dissolve_tick, process_factory_tick,
     process_gas_factory_tick, process_gas_tick, process_infuse_tick, process_infusing_tick,
     process_oxidize_tick, process_separate_tick, process_tick, process_wash_tick, purifying,
@@ -281,6 +281,12 @@ const INFUSER_ENERGY_SLOT: usize = 0;
 /// 0, where upstream's `EnergyInventorySlot` sits last, at index 3 after
 /// its fluid-fill slot and its two chemical-drain slots.
 const SEPARATOR_ENERGY_SLOT: usize = 0;
+
+/// The rotary condensentrator's energy slot (slice 39): the port drew no
+/// container slots for its water tank and gas tank, so it appends at 0,
+/// where upstream's `EnergyInventorySlot` sits last, at index 4 after its
+/// two mode-flipping gas slots and its two fluid slots.
+const CONDENSENTRATOR_ENERGY_SLOT: usize = 0;
 
 /// The vanilla furnace menu's four data slots: flame (stored / capacity) then
 /// arrow (progress / required ticks).
@@ -1087,6 +1093,7 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
     // pushed to neighbours through the chemical capability — this port has no
     // ejectors or pipes.
     let key = registrar.block_key(CONDENSENTRATOR);
+    registrar.block_container(&key, condensentrator_container());
     registrar.block_energy(&key, machine_battery(CONDENSENTRATOR_CAPACITY));
     registrar.block_fluids(&key, condensentrator_fluids());
     let kind = registrar
@@ -1351,6 +1358,25 @@ pub(crate) fn separator_container() -> ModContainer {
         slots: 1,
         faces: std::array::from_fn(|_| vec![SEPARATOR_ENERGY_SLOT]),
         inputs: vec![SEPARATOR_ENERGY_SLOT],
+        outputs: Vec::new(),
+        menu: None,
+    }
+}
+
+/// The rotary condensentrator's container: its one energy slot (slice 39).
+/// Upstream adds the `EnergyInventorySlot` last (index 4, GUI point 155,5)
+/// after two mode-flipping gas slots and two fluid slots over the same two
+/// tanks; those four are container conveniences over the tanks this port
+/// answers through `horizon:fluids` and `mekanism:chemical` and are not
+/// drawn (the washer's recorded deviation), so the energy slot is the
+/// port's only slot, at index 0, in both modes. It is a declared input, so
+/// a tablet exchange there stays in place (slice 29's rule). There is no
+/// item input or output: both directions move a fluid and a gas.
+pub(crate) fn condensentrator_container() -> ModContainer {
+    ModContainer {
+        slots: 1,
+        faces: std::array::from_fn(|_| vec![CONDENSENTRATOR_ENERGY_SLOT]),
+        inputs: vec![CONDENSENTRATOR_ENERGY_SLOT],
         outputs: Vec::new(),
         menu: None,
     }
@@ -4694,11 +4720,40 @@ impl BlockEntityPart for CondensentratorPart {
     }
 
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let resized = event.entity.items.len() != 1;
+        if resized {
+            event.entity.items.resize(1, None);
+        }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
         let mode = read_condensentrator_mode(&saved);
         let mut machine = read_machine(&saved, CONDENSENTRATOR_CAPACITY);
         let mut water = read_washer_fluid(&saved);
         let mut gas = read_tank(&saved);
+        // Slice 39: the energy slot's tablet tops the buffer up before the
+        // operation spend that tick (upstream's fill-before-process order in
+        // the port's shape), gated on the operation being able to spend in
+        // the direction its mode runs: a rowed fluid at the row amount and
+        // room for the whole vapour batch, or a rowed gas at the row amount
+        // and room for the whole water batch. The condensentrator pulls no
+        // input, so there is no neighbour half to this gate in either mode.
+        let can_work = condensentrating_can_work(
+            &water,
+            &gas,
+            mode,
+            &condensentrating::recipe_for_fluid,
+            &condensentrating::recipe_for_chemical,
+        );
+        let drained = if can_work {
+            drain_energy_slot_at(
+                host,
+                &mut event.entity.items,
+                CONDENSENTRATOR_ENERGY_SLOT,
+                &mut machine.energy,
+                CONDENSENTRATOR_CAPACITY,
+            )
+        } else {
+            0
+        };
         let outcome = process_condensentrate_tick(
             &mut machine,
             CONDENSENTRATOR_OPERATION,
@@ -4732,7 +4787,7 @@ impl BlockEntityPart for CondensentratorPart {
                     | IdleReason::NoOutputSpace
             )
         );
-        if idle && pushed == 0 {
+        if idle && pushed == 0 && drained == 0 && !resized {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -5433,6 +5488,8 @@ fn energy_slot_at(host: &dyn Host, pos: [i32; 3]) -> usize {
         INFUSER_ENERGY_SLOT
     } else if id == SEPARATOR {
         SEPARATOR_ENERGY_SLOT
+    } else if id == CONDENSENTRATOR {
+        CONDENSENTRATOR_ENERGY_SLOT
     } else if is_factory(&id) {
         factory_energy_slot(factory_processes_for(&id))
     } else {

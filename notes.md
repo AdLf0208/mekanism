@@ -8660,3 +8660,247 @@ operation the tablet falls by exactly what the buffer lacked (50 FE),
 the water vapour lands parsed in the neighbour (or its own) tank, an
 empty tablet beside a refilled condensentrator makes nothing, and a
 `SELFTEST=energy-slot-condensentrator` flip must fail.
+
+## Slice 39 — the rotary Condensentrator drains its energy slot, in both directions (0.2.39, 2026-12-14)
+
+### The scope authority, quoted
+
+Slice 38's *Next slice* above: an energy slot (and its drain) for the
+rotary Condensentrator, the last of the narrowed FINDINGS item 9
+remainder (one machine), with its both-directions assertion quoted
+there (a tablet at a parsed charge in a Condensentrator's energy slot,
+its water tank filled parsed and no cube or cable beside it: over one
+operation the tablet falls by exactly what the buffer lacked, the
+water vapour lands parsed in the neighbour tank, an empty tablet
+beside a refilled condensentrator makes nothing, and a
+`SELFTEST=energy-slot-condensentrator` flip must fail).
+
+### Gate first (jar + pin, logged before any code)
+
+Jar (`slice39-gate-*.log`, verdict `slice39-gate-verdict.log`):
+`TileEntityRotaryCondensentrator` extends `TileEntityRecipeMachine`
+directly — no `BASE_TICKS_REQUIRED`, no `setRequiredTicks` anywhere in
+the class — so it keeps `CachedRecipe`'s default required ticks
+(`lambda$new$1` returning `iconst_1`): **one tick per operation in
+both modes**. The input is spent and the product made only at the
+finish, which is the operation's only tick. Its two tanks are
+`BasicChemicalTank.createModern(10000, …)` (gas) and
+`BasicFluidTank.create(10000, …)` (water), and its energy container is
+`MachineEnergyContainer.input` (insert-only).
+`getInitialInventory` order (`.java` lines 184-196):
+`ChemicalInventorySlot.rotaryDrain(gasTank)` (5,25) index 0 INPUT,
+`ChemicalInventorySlot.rotaryFill(gasTank)` (5,56) index 1 OUTPUT,
+`FluidInventorySlot.rotary(fluidTank)` (155,25) index 2 INPUT,
+`OutputInventorySlot.at` (155,56) index 3, and
+`EnergyInventorySlot.fillOrConvert(...)` (155,5) index 4, **last**.
+The rotary* slots flip fill/drain with the mode supplier — indices
+0-3 are container conveniences over the same two tanks, one per
+direction per tank; there is no item slot of either kind.
+`onUpdateServer` (`.java` lines 201-211): super, then
+`energySlot.fillContainerOrConvert()` (line 202), then the mode
+branch (fluid fill + gas drain, or gas fill + fluid drain), then the
+recipe-cache monitor. The fill is slice 30's rule: min(buffer needed,
+tablet 5,000 per call, held), once a tick before that tick's spend.
+
+The 50 FE figure, re-derived rather than inherited:
+`UsageConfig.rotaryCondensentrator` is **50L** (javap offset 190, a
+plain UsageConfig entry — unlike the separator's density-derived
+400) and `StorageConfig.rotaryCondensentrator` is **20,000L**
+(offset 200). Upstream's operation is therefore 1 tick × 50 FE/t =
+**50 FE** in either direction. The port's `CONDENSENTRATOR_OPERATION`
+is the same 1 tick × 50 FE/t, buffer 20,000. Shape honesty (the
+gate's deciding question): **both directions spend and make only at
+the finish, which is the operation's only tick** — the jar's water
+row is one 1:1 record (1 mB water ↔ 1 unit water vapour, whole
+amounts, no per-tick field), so unlike dissolution's per-tick acid
+there is no remaining-ticks lockstep in either mode, and the
+can-work check is mode-aware: fluid → gas needs a rowed fluid at the
+row amount and room for the whole vapour batch; gas → fluid needs a
+rowed gas at the row amount and room for the whole water batch. No
+neighbour half in either direction: the machine pulls no input, and
+pushes its gas product to neighbours only in fluid → gas mode.
+
+Pin `7ec3f5b`, condensentrator part: tablet `ITEM_ENERGY`
+register/read **PRESENT** (slice 29); the tick payload's own slot
+stack component read/write **PRESENT** (`drain_energy_slot_at` is the
+slices 30-38 helper; the Part's payload already carries `items`); the
+buffer through the saved `energy` int **PRESENT**
+(`CONDENSENTRATOR_CAPACITY` 20,000); the mode read **PRESENT**
+(`read_condensentrator_mode`, saved `mode` byte); its own water tank
+**PRESENT** (`read_washer_fluid`, the 10,000 mB `condensentrator_fluids`
+declaration) and gas tank **PRESENT** (`read_tank`, the mode-gated
+`CondensentratorTanks` handler); can-work checks **PRESENT** both
+directions (`process_condensentrate_tick`'s pre-energy checks);
+neighbour push **PRESENT** in fluid → gas mode with no neighbour peek
+needed; container declaration **ABSENT today** (no `block_container`
+registered) — declaring a 1-slot container is one change in this port
+using the `separator_container` shape, no new pin symbol, and
+`/mekanism tablet` resolution needs the condensentrator branch in
+`energy_slot_at`. The own-slot capability during its own tick stays
+ABSENT as a route (slice 30) — the payload route landed instead. No
+`blocked(<symbol>)`. GATE GREEN, both directions.
+
+Port-layout note: this port draws no container slots for the
+condensentrator (its water tank and gas tank are the interface in
+both modes), so following slices 32-38 its energy slot is
+`container.0`. Upstream's index 4 is the deviation: its preceding
+slots are mode-flipping gas/fluid container conveniences over the
+same two tanks.
+
+### What the slice ships
+
+- `runtime::condensentrating_can_work` (+1 test; TDD red first,
+  `slice39-unit-red-forwarded.log`: errors, `cannot find function
+  condensentrating_can_work`, EXIT:101 forwarded): the mode-aware
+  pre-energy checks of `process_condensentrate_tick` — fluid → gas
+  rowed fluid + room for the whole vapour batch; gas → fluid rowed
+  gas + room for the whole water batch (incl. the wrong-fluid room-0
+  case), pinned in both directions.
+- `support::drain_energy_slot_at` called in
+  `CondensentratorPart::block_entity_tick` before
+  `process_condensentrate_tick`, at `CONDENSENTRATOR_ENERGY_SLOT`,
+  gated on `condensentrating_can_work` in whichever direction the
+  mode runs; a drained or resized tick is never `Unchanged`. The
+  payload resizes to one slot. There is no neighbour half to the
+  gate: the condensentrator pulls no input in either mode.
+- `condensentrator_container` declares the energy slot as the port's
+  only slot (declared input, slice 29's rule; every face reaches it),
+  and `/mekanism tablet read|charge|discharge` resolve a
+  condensentrator's slot from the block at the position.
+- This closes FINDINGS item 9: every machine this port ships now
+  drains its energy slot the same way, both condensentrator
+  directions included.
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| tablet in a Condensentrator energy slot (container.0) at a parsed 50 FE, water filled parsed (1,000 mB), no cube/cable (removed cubes read back `minecraft:air`): falls exactly 50 fluid → gas, vapour parsed in a neighbour tank | **tested** | `energy_tablet holds 50/1000000 FE` before, `inserted 1000 minecraft:water … (1000/10000)`, then `0/20000 FE, progress 0/1, water 999/10000 mB, gas empty 0/10000, mode decondensentrating`, tablet `0/1000000 FE`, saved `energy` 0, south tank `holds mekanism:water_vapor 1/64000` (saved `amount` 1), west tank untouched (`e2e-slice39-energycondensentrator.log` S1–S2) |
+| the same tablet fall gas → fluid: parsed vapour in, parsed water out in its own fluid tank | **tested** | mode toggled first (saved `mode` byte 0 read back), `inserted 1 mekanism:water_vapor … (1/10000)`, then `0/20000 FE, progress 0/1, water 1/10000 mB, gas empty 0/10000, mode condensentrating`, tablet `0/1000000 FE`, fluid read `holds minecraft:water 1/10000`, saved `fluids[0].Amount` 1 and gas saved `amount` 0 (same leg, S3) |
+| empty tablet beside a third refilled condensentrator makes nothing | **tested** | `0/20000 FE, progress 0/1, water 1000/10000 mB, gas empty 0/10000, mode decondensentrating`, saved `energy` absent-or-0, tablet 0, both neighbour tanks `holds nothing 0/64000` parsed untouched (same leg, S4) |
+| the counterfactual can fail | **tested** | `SELFTEST=energy-slot-condensentrator` expects the empty tablet to convert -> FAIL + EXIT:1 (`e2e-slice39-energycondensentrator-selftest.log`: expected `water 999/10000 mB`, got `water 1000/10000 mB`) |
+| slice-38 separator unchanged on these bytes | **tested** | `e2e-slice39-energyseparator.log` PASS + EXIT:0 (400 -> 0, 2 hydrogen + 1 oxygen) |
+| slice-37 infuser unchanged | **tested** | `e2e-slice39-energyinfuser.log` PASS + EXIT:0 (200 -> 0, sulfur_trioxide 2/10000) |
+| slice-36 oxidizer unchanged | **tested** | `e2e-slice39-energioxidizer.log` PASS + EXIT:0 (20,000 -> 0, sulfur_dioxide 100/10000) |
+| slice-35 dissolution unchanged | **tested** | `e2e-slice39-energydissolution.log` PASS + EXIT:0 (40,000 -> 0, dirty_iron 1000/10000) |
+| slice-34 crystallizer unchanged | **tested** | `e2e-slice39-energycrystal.log` PASS + EXIT:0 (80,000 -> 0, one crystal_iron) |
+| slice-33 washer unchanged | **tested** | `e2e-slice39-energyfluid.log` PASS + EXIT:0 (40,000 -> 0, one clean_iron) |
+| slice-32 factories unchanged | **tested** | `e2e-slice39-energyfactory.log` PASS + EXIT:0 (30,000 -> 0 for three ingots) |
+| slice-31 gas machines + infuser drain unchanged | **tested** | `e2e-slice39-energyslotgas.log` PASS + EXIT:0 (injection 80,000 -> 0, purification 40,000 -> 0, infuser 10,000 -> 0) |
+| slice-30 smelter energy slot unchanged | **tested** | `e2e-slice39-energyslot.log` PASS + EXIT:0 (10,000 -> 0 parsed) |
+| tablet charge/discharge commands unchanged, now incl. the condensentrator | **tested** | `e2e-slice39-energytablet.log` PASS + EXIT:0; condensentrator charging exercised in S1 of the energycondensentrator leg (`tablet charge` into container.0, parsed 50 to exactly one operation in each direction) |
+
+### The ladder (pin `7ec3f5b`; queue-checked placement per step)
+
+The launcher game for every e2e leg below is
+`native-7ec3f5b-baa1704355c1`, built by the pin-built launcher at
+`ports/_shared/bin/launcher-pinbuilt-7ec3f5b/horizon-launcher` via
+`HORIZON_LAUNCHER_OVERRIDE` (the released 0.2.109 launcher refuses the
+SDK `calls` asset — upstream version skew, not a port bug; game bytes
+are from pin sources), `Compiling mekanism (1 of 1)`
+(`slice39-launcher-build.log`). Adoption note (finish-only resume
+after the 2026-12-14 campaign pause): the gate, RED/green, package
+builds, launcher build, main leg and selftest above are the stopped
+session's verified work, re-verified from their logs on resume; only
+the bounded legs, this section's completion and the fresh gates were
+run here. The delivered package bytes are unchanged by the resume.
+
+| Step | Command | Result |
+|---|---|---|
+| runtime tests (RED) | `cargo test --offline` on the test before the function existed | **errors** (`cannot find function condensentrating_can_work`), EXIT:101 forwarded (`slice39-unit-red-forwarded.log`) |
+| tests / lints / format | `cargo test --offline`, `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded, BUILD_LOCAL unset) | **216 passed** (was 215), clippy exit 0, fmt clean after hand-applying the import rewrap its first diff named (`slice39-unit-forwarded.log`, `slice39-clippy-forwarded.log`, `slice39-fmt-forwarded.log` exit 1, `slice39-fmt-forwarded2.log` exit 0) |
+| recipe tables / census | `tools/slice20-checks.sh` forwarded (step `probe`) | green: all generators/carries, block tags, recipe types ok (`slice39-recipe-tables-forwarded.log`) |
+| package, twice | `rm -f Cargo.lock && cargo horizon-mod build` forwarded (pin-built tools on both machines) | **389,475 B**, byte-identical twice (`slice39-build.log`, `slice39-build-second.log`, `slice39-reproducible.txt`: CMP_IDENTICAL) |
+| registry check | forwarded (step `check`, at-pin `HORIZON_SDK_BASE` = `sdk/7ec3f5b/channel`) | exit 0 (`slice39-check-forwarded.log`: `0.2.39`, format pin `7ec3f5b46c…`) |
+| fits, the pin | forwarded (step `check`, at-pin with `HORIZON_SDK_BASE`) | `7ec3f5b made for`, FITS_EXIT:0 (`slice39-fits-forwarded.log`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0, runtime byte-identical (`slice39-verify-package.log`, rerun on resume after this section's Skills line) |
+| launcher build | forwarded attempt EXIT:7 (remote Nightly not 7ec3f5b, `slice39-launcher-build-forwarded.log`), then scoped-local with `HORIZON_LAUNCHER_OVERRIDE` = pin-built launcher | `native-7ec3f5b-baa1704355c1`, mekanism 0.2.39 compiled 1 of 1, LAUNCHER_EXIT:0 (`slice39-launcher-build.log`) |
+| energy-condensentrator leg | `tools/e2e-energycondensentrator.sh` (slot e2e step; forwarded attempt failed logged — remote Nightly not 7ec3f5b / no exported game, LEG_EXIT:1, `slice39-e2e-energycondensentrator-forwarded.log`, then scoped-local `BUILD_LOCAL=1` with `HORIZON_LAUNCHER_OVERRIDE` env) | **PASS + EXIT:0** (`e2e-slice39-energycondensentrator.log`) |
+| energy-condensentrator counterfactual | `SELFTEST=energy-slot-condensentrator` on the same leg (forwarded attempt LEG_EXIT:1 logged, `slice39-e2e-energycondensentrator-selftest-forwarded.log`, then scoped-local) | **FAIL + EXIT:1** (`e2e-slice39-energycondensentrator-selftest.log`) |
+| separator / infuser / oxidizer / dissolution / crystallizer / washer / factory / gas / smelter / tablet bounded legs | `tools/e2e-energyseparator.sh`, `tools/e2e-energyinfuser.sh`, `tools/e2e-energioxidizer.sh`, `tools/e2e-energydissolution.sh`, `tools/e2e-energycrystal.sh`, `tools/e2e-energyfluid.sh`, `tools/e2e-energyfactory.sh`, `tools/e2e-energyslotgas.sh`, `tools/e2e-energyslot.sh`, `tools/e2e-energytablet.sh` (forwarded attempt on the first bounded leg failed logged — remote Nightly not 7ec3f5b, LEG_EXIT:1, `slice39-e2e-energyseparator-forwarded.log` — then scoped-local slot e2e steps with the override env, proven slices 38-39 pattern) | all **PASS + EXIT:0** on the 0.2.39 bytes (`e2e-slice39-*.log`, mirrored in `ports/_shared/evidence/mekanism-e2e/`) |
+
+Placement note: every compile step above forwarded with
+`BUILD_LOCAL` unset after the queue check (local slots saturated,
+waiting list non-trivial; remote 8 slots). Scoped-local steps are
+only the launcher build (exact-step exception, forwarded EXIT:7
+logged) and the e2e legs (forwarded attempts logged per leg, then
+scoped-local with the override env — the runner keeps absolute-path
+offscreen legs local by design).
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The jar's slot semantics (needed-capped
+top-up a tick before processing, 5,000 a call, condensentrator energy
+slot last at index 4 after its mode-flipping gas and fluid slots, both
+directions spent/made only at the one-tick finish) and its own
+50 FE/t usage are upstream's own.
+
+### Deviations this slice records
+
+- **Gated drain, mode-aware.** Upstream tops the buffer up every tick
+  whether or not the machine can work; this port drains only when the
+  operation could spend this tick in the direction its mode runs — a
+  rowed fluid at the row amount and room for the whole vapour batch,
+  or a rowed gas at the row amount and room for the whole water
+  batch. There is no remaining-ticks form in either direction: both
+  are spent/made only at the finish, the operation's only tick. The
+  slice-30…38 precedent, mode-aware for the first time.
+- **Port slot order.** Upstream's condensentrator energy slot is
+  index 4 after its two mode-flipping gas slots and two fluid slots;
+  this port drew none of those (the two tanks are the interface), so
+  its energy slot appends at `container.0` — the first slot it has
+  ever drawn (slices 32-38 precedent).
+- **Payload edit, single tablet.** As slices 30-38: only a count-1
+  tablet drains.
+- **Item 9 closed.** The condensentrator was its last remainder;
+  every machine this port ships now drains its energy slot behind
+  its own can-work checks. FINDINGS item 9 records the closure.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.39) — supersedes 0.2.38
+
+> **0.2.39 — the rotary Condensentrator drains its energy slot on tick,
+> in both directions.** The condensentrator gains the energy-battery
+> slot as its container's first slot, and its tick tops the buffer up
+> from a tablet there before the operation spend — upstream's
+> `TileEntityRotaryCondensentrator` order, at most the buffer room and
+> the tablet charge rate (5,000 FE) a tick, nothing from a full buffer
+> or an empty tablet, and nothing unless the machine could spend in
+> the direction its mode runs that tick: a rowed fluid and room for
+> the whole vapour batch (fluid → gas), or a rowed gas and room for
+> the whole water batch (gas → fluid). The `/mekanism tablet`
+> commands resolve a condensentrator's slot from the block at the
+> position. This closes the machine energy-slot family (FINDINGS
+> item 9).
+> Proven in game in both directions: a parsed 50 FE tablet in a
+> condensentrator with no cube or cable falls exactly 50 FE over one
+> operation (1 tick x 50 FE, the jar's UsageConfig figure) — fluid →
+> gas spends 1 mB of water for 1 parsed water vapour in a neighbour
+> tank, gas → fluid spends 1 parsed vapour for 1 mB of water in its
+> own tank — an empty tablet beside a third refilled condensentrator
+> makes nothing, and SELFTEST=energy-slot-condensentrator fails as
+> required.
+> Package: **606 entries, 389,475 B**, sha256
+> `aaa955456099dfc8b4459433694e91b5c99d935d3a6502375c83bedf49587d92`;
+> at pin `7ec3f5b`; 216 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** speed and energy upgrades on the fluid/chemical machines
+— the slice-22 remainder (`blocked(process_*_tick upgrade semantics)`
+for the washer, crystallizer, dissolution chamber, oxidizer,
+infuser, separator and condensentrator, whose per-operation
+fluid/chemical semantics the shared-core upgrade formulas never
+composed with). **Why it fits the tier:** a machines-shaped extension
+of shipped Parts (slice 22 shipped upgrades on the shared core and
+the factories; item 9's energy slots are now closed on every machine,
+so the upgrade gate can be per-Part against each one's re-derived
+ticks/FE formula). **In-game assertion:** one Speed Upgrade installed
+in a Chemical Washer finishes its washing operation in the jar-formula
+tick count at the jar-formula FE/tick, parsed (buffer before/after,
+progress, clean slurry out), with an unupgraded washer beside it
+spending the plain 40,000 FE; an energy-upgrade leg reads the raised
+buffer parsed; a `SELFTEST=upgrades-fluid` flip must fail. Gate each
+Part's formula from the jar first; a Part whose semantics do not
+compose is `blocked(<symbol>)` precise, not faked.
