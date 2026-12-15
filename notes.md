@@ -9090,3 +9090,313 @@ wrong-shape control produces nothing, and a
 `SELFTEST=thermal-distillation` flip must fail. Behind it: the
 Digital Miner (deep tier) and the GUI/config/side-config family
 (FINDINGS items 5-6).
+
+## Slice 41 — Thermal Evaporation Tower: gate-only audit close, blocked (2026-12-15)
+
+### The scope authority, quoted
+
+Slice 40's *Next slice* above: the Thermal Distillation Tower with
+its formed-tower assertion. The gate (first, logged) ran before any
+code; its verdict closes the slice audit-only. No version bump, no
+package change (0.2.40 bytes re-measured below).
+
+### Gate first (jar + pin, logged before any code)
+
+Jar (`slice41-gate-*.log`, verdict `slice41-gate-verdict.log`):
+
+- **Correction to the brief's recipe:** the tower is the
+  `mekanism:evaporating` FluidToFluid multiblock —
+  `recipe/evaporating/brine.json`: 10 mB `minecraft:water` → 1 mB
+  `mekanism:brine` (plus a lithium row). There is no salt item
+  output and no FE operation: `EvaporationMultiblockData` carries
+  input/output `VariableCapacityFluidTank`s and a
+  `VariableHeatCapacitor`, no energy container; the recipe monitor
+  processes unpowered. "Dirty water + salt" is a different Mekanism
+  step, not this tower.
+- **Shape** (`EvaporationValidator extends CuboidStructureValidator`):
+  cuboid **4×3×4 min to 4×18×4 max** (static MIN/MAX, .java 25-26);
+  exactly one controller (`foundController` conflict fail); frame =
+  `thermal_evaporation_block`; corners IGNORED, edges INNER. Blocks:
+  `thermal_evaporation_block/_controller/_valve` (jar shaped recipes
+  over steel/copper/advanced circuit) — none registered in this port.
+- **Tanks/process:** input capacity = height ×
+  `evaporationFluidPerTank` (64,000 mB/block default) via
+  `VariableCapacityFluidTank.input(supplier)`; output capacity =
+  `evaporationOutputTankCapacity` (default Integer.MAX_VALUE).
+  Tick: environment heat simulation + adjacent heat capacitors,
+  `tempMultiplier` from temperature (capped 3000, /300 ×
+  `evaporationTempMultiplier` 0.4 × height/18), then
+  `updateAndProcess()` with temp-derived requiredTicks/baseline
+  suppliers (`lambda$createNewCachedRecipe$5/$6`). Heat config:
+  dissipation 0.02, solarMultiplier 0.2, heatCapacity 100.
+- **Pin surfaces absent (SDK grep this gate):** `multiblock` — 0 hits
+  in `ports/_shared/sdk/7ec3f5b/crates/**` + `surface.json` (no
+  formation protocol/validator/controller state); heat — 0 hits for
+  HeatCapacitor (no heat capability or temperature route); brine —
+  no such fluid registered (port runtime: "brine has no fluid in
+  this game"). Present but insufficient alone: fixed-capacity
+  `horizon:fluids` tanks, chemical push/pull, per-tick fluid
+  semantics. No in-port multiblock precedent (grep: 0 hits).
+
+### Verdicts (coverage — every family this slice gates)
+
+| family | status | proof |
+|---|---|---|
+| tower blocks (block/controller/valve) + recipes | **blocked(multiblock-formation-api)** | gate verdict; SDK grep 0 multiblock surfaces; blocks unregistered |
+| formation (4×3×4..4×18×4 cuboid, single controller) | **blocked(multiblock-formation-api)** | `EvaporationValidator` cites above; no formation/controller-state surface at pin |
+| brine fluid + evaporating recipe (10 water → 1 brine) | **blocked(brine-fluid)** | jar `recipe/evaporating/brine.json`; no brine fluid registered/resolvable in this port |
+| heat drive (biome/solar/lava capacitors, tempMultiplier) | **blocked(heat)** | `EvaporationMultiblockData` tick + GeneralConfig evaporation defaults; SDK grep 0 heat surfaces |
+| variable-capacity tanks (height × 64,000 input) | **blocked(multiblock-formation-api)** | `VariableCapacityFluidTank` height supplier; a fixed ModFluidTanks declaration cannot express it |
+| 0.2.40 package unchanged (audit-only close) | **tested** | sha256 re-measured `b235785396f2db8c5493a7c722cf1e08fea12ec3235f8cb543b5b1db7504636e` (390,457 B), identical before/after — no src/content touched this slice; verify-package + both gates rerun green (below) |
+
+### The ladder (audit-only close)
+
+| Step | Command | Result |
+|---|---|---|
+| gate (jar + pin greps) | `javap` on tower/validator/config classes + SDK surface greps | verdict above (`slice41-gate-verdict.log`) |
+| unchanged proof | `sha256sum ports/mekanism/mekanism.hmod` | `b235785396f2db8c5493a7c722cf1e08fea12ec3235f8cb543b5b1db7504636e`, 390,457 B = published 0.2.40 bytes |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0 (`slice41-verify-package.log`) |
+| gates | `check-slice.py mekanism --strict`; `check-e2e-logs.py mekanism + mekanism-e2e --strict`; `check-skills.py --notes` | all exit 0 (below in report) |
+
+No builds/tests/e2e ran this slice: with no surface to land against,
+re-running the 0.2.40 ladder would only re-prove unchanged bytes;
+the unchanged-proof sha + package gate + fresh slice/log gates are
+the brief's audit-close acceptance.
+
+### `## Upstream defects fixed`
+
+None. The brief's brine→dirty-water+salt/FE assertion was a
+brief-side misdescription of the jar tower (water→brine, heat-driven,
+no FE, no salt), corrected by the artefact at the gate and recorded
+here rather than implemented as briefed.
+
+### Deviations this slice records
+
+- **Audit-only close.** Formation scan + height-variable tanks +
+  heat simulation is a new deep-tier subsystem, not a minimal
+  machines slice on existing Parts; the brief's audit-only fallback
+  applies verbatim. Revisit when the pin gains a multiblock/
+  formation surface (re-gate `blocked(multiblock-formation-api)`,
+  `blocked(heat)`, `blocked(brine-fluid)` at that pin first).
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### `## Next slice`
+
+**Family:** the Digital Miner — FINDINGS item 7's remaining deep-tier
+machine (block + turtle-like mining arm: config screen, ore
+whitelist/blacklist, silk-touch/fortune/enchant handling, energy per
+block broken). **Why it fits the tier:** deep, but gated first per
+the parity rule exactly as slices 40-41: jar semantics per part
+(mining rule, energy/block, job-state machine) against pin surfaces
+(block-entity tick + block break/place helpers + energy buffer),
+with any absent surface recorded `blocked(<symbol>)` precise rather
+than faked. **In-game assertion:** a placed Digital Miner with a
+parsed ore whitelist breaks exactly its target ore blocks in its
+radius/window spending the jar FE/block (buffer before/after parsed),
+a non-whitelisted block beside it untouched, and a
+`SELFTEST=digital-miner` flip must fail. Behind it: GUI/config/
+side-config family (FINDINGS items 5-6).
+
+## Slice 42 — the Digital Miner's whitelist mining core (0.2.41, 2026-12-15)
+
+### The scope authority, quoted
+
+Slice 41's *Next slice* above: the Digital Miner, FINDINGS item 7's
+remaining deep-tier machine, gated first per part exactly as slices
+40-41 — jar semantics (mining rule, energy/block, job-state machine,
+whitelist/blacklist, silk-touch) against pin surfaces, absent
+surfaces `blocked(<symbol>)` precise rather than faked.
+
+### Gate first (jar + pin, logged before any code)
+
+Jar (`slice42-gate-*.log`, verdict `slice42-gate-verdict.log`):
+`TileEntityDigitalMiner` (69 KB class) extends `TileEntityMekanism`;
+`MinerEnergyContainer extends MachineEnergyContainer` (storage from
+`StorageConfig.digitalMiner` = **50,000**, base usage from
+`UsageConfig.digitalMiner` = **1,000**). `minerEnergyPerTick` =
+`getEnergyPerTick` (the slice-22 formula) × `minerSilkMultiplier`
+(default **12**) when silk-touch is on. `DEFAULT_RADIUS = 10`,
+`minerMaxRadius` default **32**, `minerTicksPerMine` default **80**
+(`delayLength` from config in the constructor). The job machine:
+`ThreadMinerSearch` scans asynchronously into an `oresToMine`
+chunk→BitSet queue; `tryMineBlock` pops targets (descending index),
+`getOffsetForIndex(start, index, diameter)` walks x fastest, then y,
+then z (`diameter = 2·radius+1`, start = (x−radius, minY, z−radius));
+skips air and the `MINER_BLACKLIST` tag (jar values `[]`); asks the
+enabled `MinerFilter`s (whitelist/blacklist/inverse forms);
+`getDrops` rolls loot with a **fresh fully-charged Atomic
+Disassembler** tool (+ SILK_TOUCH enchant iff the silk toggle is on;
+no fortune anywhere); `canInsert(drops)` simulates the output
+inventory; only then breaks (`setReplace` places the inverse
+replacement when configured) and routes drops to inventory/eject/
+overflow. There is no fortune toggle in the jar miner.
+
+Pin `7ec3f5b` surfaces: BE tick + saved compound + payload slots
+**PRESENT**; BE-driven break **PRESENT** —
+`LevelRef::destroy_block(host, pos, drop, tool, collect)` +
+`LevelRef::block_drops` preview (actuallyadditions' digger/
+breakerplacer prove the route in-port, incl. the registrar
+`item_key` tool pattern); energy insert-only buffer **PRESENT**;
+level height bounds **PRESENT** (`LevelRef::height`);
+enchantment application to a constructed stack **ABSENT** as a
+proven surface (EI applies enchantments event-side via
+`GetEnchantmentLevelEvent`, not stack-side) →
+`blocked(enchantment-application)` for silk-touch. Chunk-loader
+tickets exist in the surface but the thread-searcher/chunk-load job
+is out of the minimal subset (recorded deviation below).
+
+### What the slice ships (minimal whitelist core)
+
+- `runtime` miner rules (+6 tests; TDD red first,
+  `slice42-unit-red-forwarded.log`: errors, constants missing,
+  EXIT:101 forwarded): `miner_offset` (jar index mapping),
+  `miner_radius_clamped` (1..=32), `miner_matches` (exact-id),
+  `miner_should_attempt` (80-tick cadence edges),
+  `miner_drops_fit` / `miner_insert_drops` (merge-or-empty simulate
+  + leftover split).
+- `MinerPart` tick: counter increments per tick; on the attempt tick
+  it scans its cylinder (radius around the block, full level height)
+  in jar index order from its saved cursor (synchronous subset
+  replacing the thread searcher), previews the first whitelisted
+  block's drops with a plain netherite pickaxe tool, and — drops fit
+  the nine output slots and buffer ≥ **1,000 FE** — breaks it,
+  spends exactly 1,000 FE, inserts drops (leftovers spawn at the
+  mined block), advances the cursor. No whitelist / no energy / no
+  room / destroy refused: nothing spent, cursor holds at the target.
+- Block + BE + 50,000 FE insert-only buffer + 9-slot output container
+  (no menu), jar art carried by `tools/carry_digitalminer.py`, jar
+  blockstate authored to the barrel template's facing×open over the
+  idle model, self-drop loot, stand-in shaped recipe on the jar
+  pattern, lang + creative-tab + pickaxe-tag entries.
+- `/mekanism miner whitelist add|remove|clear|list` and
+  `/mekanism miner radius <n>` commands (the mode/upgrade harness
+  precedent for upstream's config screen), saved on the BE as
+  `miner_whitelist` / `miner_radius` / `miner_counter` /
+  `miner_cursor`; `/mekanism info` reports buffer, counter, radius,
+  whitelist and first output.
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| placed miner parsed state (radius 2 + whitelist readback) | **tested** | `miner: radius set to 2`, whitelist adds parsed, list readback `radius 2 whitelist 2 [minecraft:iron_ore, minecraft:gold_ore]`, B `radius 10 whitelist 0 []`, info line agrees (`e2e-slice42-digitalminer.log` S1) |
+| breaks exactly whitelisted ores at 1,000 FE/block, drops in slots | **tested** | after mining: iron(2,64,0)=`minecraft:air`, gold(0,64,2)=`minecraft:air`, buffer 5,000→3,000 parsed, saved Items `[{raw_iron x1 Slot 0}, {raw_gold x1 Slot 1}]` (same leg, S2) |
+| non-whitelisted neighbours untouched | **tested** | diamond(1,64,1)=`minecraft:diamond_ore`, stone(0,64,-2)=`minecraft:stone` after mining (same leg, S2) |
+| empty-whitelist miner makes nothing | **tested** | B's iron ore still stands, buffer untouched 5,000, whitelist empty parsed (same leg, S3) |
+| the counterfactual can fail | **tested** | `SELFTEST=digital-miner` expects B to have mined -> FAIL + EXIT:1 naming observed block `minecraft:iron_ore`, buffer 5000 of 5000 (`e2e-slice42-digitalminer-selftest.log`, forwarded far-side, EXPORT_BUILD_EXIT:0) |
+| silk-touch | **blocked(enchantment-application)** | gate verdict; no proven stack-enchant construction surface |
+| fortune | **not applicable (jar)** | jar miner has no fortune toggle; fresh disassembler per mine |
+| thread searcher / chunk loading / eject+overflow / replacement placement / MinerFilter tags+inverse / upgrades | **not ported (subset deviations)** | gate verdict scope statement |
+| upgrades + bounded energy legs unchanged on these bytes | **tested** | `e2e-slice42-fluidupgrades.log` PASS + EXIT:0 (149t/712, 74t/356, denominators parsed) and condensentrator/separator/infuser/oxidizer/dissolution/crystallizer/washer/factory/gas/smelter/tablet legs each PASS + EXIT:0 on the 0.2.41 bytes (forwarded far-side via ensure-export) |
+
+### The ladder (pin `7ec3f5b`; queue-checked placement per step)
+
+The launcher game for every e2e leg below is
+`native-7ec3f5b-df1cf0f90519`, built by the **released** launcher
+0.2.110 via `launcher-game.sh build mekanism --rebuild`
+(calls-tolerant; the pin-built override was not needed), `Compiling
+mekanism (1 of 1)` (`slice42-launcher-build-released2.log`). The
+main leg's first attempt ran on pre-fix bytes (scan-mapping defect,
+rename-preserved) — all leg rows below are the final-bytes runs.
+
+| Step | Command | Result |
+|---|---|---|
+| runtime tests (RED) | `cargo test --offline` on the miner tests before the rules existed | **errors** (constants/functions missing), EXIT:101 forwarded (`slice42-unit-red-forwarded.log`) |
+| tests / lints / format | `cargo test --offline`, `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded, BUILD_LOCAL unset) | **223 passed** (was 217), clippy exit 0, fmt clean after hand-applying the wraps its first diff named (10 hunks: imports + test/code wraps; `slice42-fmt-forwarded.log` exit 1, `slice42-fmt-forwarded2.log` exit 0 with 0 diffs) |
+| recipe tables / census | `tools/slice20-checks.sh` forwarded (step `probe`) | green EXIT:0 — 47 declared blocks in pickaxe tag with loot (`slice42-recipe-tables-forwarded.log`) |
+| package, twice | `rm -f Cargo.lock && cargo horizon-mod build` forwarded (×2 pre-fix at 406,246 B `86929488…`, superseded by the scan-fix rebuild ×2 at 406,434 B) | **406,434 B**, byte-identical twice on final bytes (`slice42-build2.log`, `slice42-build-second2.log`, `slice42-reproducible.txt`: CMP_IDENTICAL) |
+| registry check | forwarded (step `check`, at-pin `HORIZON_SDK_BASE` = `sdk/7ec3f5b/channel`) | exit 0 on final bytes (`slice42-check-forwarded2.log`: `0.2.41`, 406,434 B sha256 `8b8df362…`, format pin `7ec3f5b46c…`) |
+| fits, the pin | forwarded (step `check`, at-pin with `HORIZON_SDK_BASE`) | `7ec3f5b made for`, FITS_EXIT:0 (`slice42-fits-forwarded2.log`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0, runtime byte-identical (`slice42-verify-package.log`) |
+| launcher build | forwarded attempt EXIT:7 (remote Nightly not 7ec3f5b, `slice42-launcher-build-forwarded.log`), then released launcher 0.2.110 scoped-local (×2: pre-fix `native-7ec3f5b-e592e9eb5c24`, final bytes `native-7ec3f5b-df1cf0f90519` in `slice42-launcher-build-released2.log`) | mekanism 0.2.41 compiled 1 of 1, LAUNCHER_EXIT:0 both builds (no override used) |
+| digital-miner leg | `tools/e2e-digitalminer.sh` (forwarded attempts logged — EXPORT_BUILD_EXIT:7 pre-fix and on final bytes; attempt 1 on pre-fix bytes failed the scan (ore unmined), rename-preserved `slice42-e2e-digitalminer-attempt1.log.stale`, scan-mapping fix in `MinerPart`) | **PASS + EXIT:0** on final bytes (`e2e-slice42-digitalminer.log`) |
+| digital-miner counterfactual | `SELFTEST=digital-miner` (forwarded far-side on final bytes after the runner fix, EXPORT_BUILD_EXIT:0) | **FAIL + EXIT:1** (`e2e-slice42-digitalminer-selftest.log`) |
+| upgrades + bounded energy legs | `tools/e2e-fluidupgrades.sh`, `tools/e2e-energycondensentrator.sh`, `tools/e2e-energyseparator.sh`, `tools/e2e-energyinfuser.sh`, `tools/e2e-energioxidizer.sh`, `tools/e2e-energydissolution.sh`, `tools/e2e-energycrystal.sh`, `tools/e2e-energyfluid.sh`, `tools/e2e-energyfactory.sh`, `tools/e2e-energyslotgas.sh`, `tools/e2e-energyslot.sh`, `tools/e2e-energytablet.sh` (forwarded far-side via ensure-export after the mid-slice orchestrator placement correction; the three gas/smelter/tablet legs' slot wrappers exited 2 on pull-back noise with PASS + EXIT:0 leg lines intact) | all **PASS + EXIT:0** on the 0.2.41 bytes (`e2e-slice42-*.log`, mirrored in `ports/_shared/evidence/mekanism-e2e/`) |
+
+Placement note: every compile step forwarded with `BUILD_LOCAL`
+unset after the queue check (local slots saturated, waiting list
+non-trivial; remote 8 slots). The launcher build ran released-first
+scoped-local (forwarded EXIT:7 logged; released 0.2.110 accepted the
+SDK — no override needed). E2E legs: forwarded attempts logged per
+exact leg (EXPORT_BUILD_EXIT:7, remote Nightly unsynced — the known
+far-side gap), then scoped-local on the released export.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The jar miner's semantics (thread
+searcher, filter manager, silk multiplier, replacement placement)
+are upstream's own; the subset deviations below are scope, recorded
+rather than corrected.
+
+### Deviations this slice records
+
+- **Synchronous scan for the thread searcher.** Upstream scans on a
+  worker thread into a per-chunk queue and loads target chunks; this
+  subset scans synchronously in the BE tick from a saved cursor
+  (loaded chunks only, ascending jar index order instead of the
+  queue's descending pops). Observable only in scan latency/order
+  under huge radii, not in which blocks eventually break.
+- **Exact-id whitelist.** Upstream's `MinerFilter`s match items and
+  tags with inverse mode; this subset matches exact block ids only
+  (no inverse, no tag filters), set by command instead of the
+  config screen (the mode/upgrade harness precedent, state saved on
+  the BE in this port's own keys).
+- **No silk-touch.** `blocked(enchantment-application)`: the jar
+  enchants a fresh disassembler stack per mine; no proven surface
+  here applies enchantments to a constructed stack. Fortune does
+  not exist jar-side for the miner (recorded, not a gap).
+- **No eject/pull/overflow, no replacement placement, no upgrades.**
+  Drops route to the miner's own nine slots only (leftovers spawn at
+  the mined block); a full inventory refuses the mine (upstream's
+  `canInsert` parity). Upgrades compose upstream
+  (`MachineEnergyContainer`) but are out of this minimal subset;
+  `supports_upgrades` stays false for the miner.
+- **Full-height default window.** The saved window defaults to the
+  level's height bounds (upstream's GUI-set minY/maxY fields are not
+  carried); radius is the jar's clamped 1..=32.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.41) — supersedes 0.2.40
+
+> **0.2.41 — the Digital Miner's whitelist mining core.** A Digital
+> Miner block (jar art carried, stand-in recipe on the jar pattern)
+> with a 50,000 FE buffer and nine output slots: every 80 ticks it
+> scans its cylinder in the jar's index order for the first
+> whitelisted block (exact-id whitelist + radius, default 10 clamp
+> 32, set by `/mekanism miner` commands and saved on the block
+> entity), previews its drops with a plain pickaxe, and breaks it
+> for exactly 1,000 FE into its slots when they fit — non-whitelisted
+> blocks untouched, an empty whitelist mines nothing. Silk-touch is
+> `blocked(enchantment-application)`; the thread searcher, chunk
+> loading, eject routes, replacement placement and upgrades are
+> recorded subset deviations (gate verdict in notes).
+> Proven in game: a parsed whitelist (iron+gold, radius 2) breaks
+> exactly the whitelisted ores spending 1,000 FE each (5,000 → 3,000),
+> drops in its output slots, non-whitelisted neighbours untouched;
+> an empty-whitelist miner beside the same ore makes nothing, and
+> SELFTEST=digital-miner fails naming the observed block/buffer.
+> Package: **606 entries, 406,434 B**, sha256
+> `8b8df36294e08d3efab276ddf626224e5d5129b20b9c7a1ccafe4101ea93239e`;
+> at pin `7ec3f5b`; 223 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** GUI/config/side-config (FINDINGS items 5-6) — the port's
+remaining systems surface: upstream's machine GUIs with side
+configuration, redstone control modes and the Configurator, against
+the pin's screen/menu/side-config surfaces (gate first per Part:
+which screens/side-config states the pin can declare and sync, and
+which stay command-only harness precedents like mode/upgrade/miner).
+**Why it fits the tier:** machines-shaped, on Parts that already
+exist; each screen or side-config state that lands must be asserted
+in game (opened screen parsed + a config change taking effect),
+not just registered. **In-game assertion:** one machine's side
+configuration changed through its real screen path (or the licensed
+command fallback where the pin has no screen surface, stated per
+Part) gates its fluid/energy/item transfer on that face exactly —
+blocked face moves nothing, configured face moves the parsed amount
+— and a `SELFTEST=side-config` flip must fail. Behind it: remaining
+deep-tier families from the ledger (jetpacks/armour are separate
+ports; fusion reactor is MekanismGenerators' campaign).

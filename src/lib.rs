@@ -147,6 +147,28 @@ impl Hooks for Mod {
             "mekanism fluid insert <amount:integer> <pos:block_pos>",
             2,
         ));
+        // Slice 42: the Digital Miner's whitelist/radius config — the
+        // harness's stand-in for upstream's config screen, saved on the
+        // block entity the same way the mode toggle saves its byte.
+        event.commands.push(Command::new(
+            "mekanism miner whitelist list <pos:block_pos>",
+        ));
+        event.commands.push(Command::op(
+            "mekanism miner whitelist add <block:id> <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism miner whitelist remove <block:id> <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism miner whitelist clear <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism miner radius <amount:integer> <pos:block_pos>",
+            2,
+        ));
     }
 
     /// The command bodies. The arguments are parsed and resolved by the
@@ -304,6 +326,36 @@ impl Hooks for Mod {
                             return Flow::Continue;
                         };
                         support::fluid_insert(host, *pos, u32::try_from(*amount).unwrap_or(0))
+                    }
+                    ["mekanism", "miner", "whitelist", "list"] => {
+                        support::miner_whitelist_list(host, *pos)
+                    }
+                    ["mekanism", "miner", "whitelist", "add"] => {
+                        let Some(CommandArgumentValue::String(block)) =
+                            event.command.argument("block")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::miner_whitelist_change(host, *pos, block, true)
+                    }
+                    ["mekanism", "miner", "whitelist", "remove"] => {
+                        let Some(CommandArgumentValue::String(block)) =
+                            event.command.argument("block")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::miner_whitelist_change(host, *pos, block, false)
+                    }
+                    ["mekanism", "miner", "whitelist", "clear"] => {
+                        support::miner_whitelist_clear(host, *pos)
+                    }
+                    ["mekanism", "miner", "radius"] => {
+                        let Some(CommandArgumentValue::Integer(amount)) =
+                            event.command.argument("amount")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::miner_radius_set(host, *pos, *amount)
                     }
                     _ => return Flow::Continue,
                 }

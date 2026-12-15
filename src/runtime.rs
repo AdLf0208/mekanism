@@ -9871,6 +9871,209 @@ mod condensentrator_tests {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Slice 42: the Digital Miner — whitelist mining core
+// ---------------------------------------------------------------------------
+
+/// Storage 50,000 FE (`StorageConfig.digitalMiner`, javap offset 146).
+pub const MINER_CAPACITY: i32 = 50_000;
+/// Energy per block broken, plain (`UsageConfig.digitalMiner` 1,000;
+/// silk-touch multiplies by `minerSilkMultiplier` 12 upstream — not
+/// landed, see the slice-42 gate verdict).
+pub const MINER_ENERGY_PER_BLOCK: i32 = 1_000;
+/// Ticks between mine attempts (`GeneralConfig.minerTicksPerMine`
+/// default 80).
+pub const MINER_TICKS_PER_MINE: i32 = 80;
+/// `TileEntityDigitalMiner.DEFAULT_RADIUS`.
+pub const MINER_DEFAULT_RADIUS: i32 = 10;
+/// `GeneralConfig.minerMaxRadius` default.
+pub const MINER_MAX_RADIUS: i32 = 32;
+/// Output inventory slots (upstream's 3×3 output grid; the subset's
+/// only item route).
+pub const MINER_SLOTS: usize = 9;
+/// Stack limit the drops simulation merges against (the inventory
+/// slots' vanilla cap for the ores/drops this core mines).
+pub const MINER_STACK_LIMIT: u32 = 64;
+
+/// A requested radius clamped to the jar's 1..=maxRadius range.
+#[must_use]
+pub fn miner_radius_clamped(requested: i32) -> i32 {
+    requested.clamp(1, MINER_MAX_RADIUS)
+}
+
+/// The jar's `getOffsetForIndex(start, index, diameter)` mapping, as
+/// offsets: x = index % d, y = (index / d) % d, z = index / (d·d) —
+/// x fastest, then y, then z.
+#[must_use]
+pub fn miner_offset(index: u32, diameter: i32) -> (i32, i32, i32) {
+    let d = diameter.max(1) as u32;
+    (
+        (index % d) as i32,
+        ((index / d) % d) as i32,
+        (index / (d * d)) as i32,
+    )
+}
+
+/// Whether `block_id` is on the miner's whitelist (exact-id subset of
+/// upstream's MinerFilter set; an empty id never matches).
+#[must_use]
+pub fn miner_matches(whitelist: &[String], block_id: &str) -> bool {
+    !block_id.is_empty() && whitelist.iter().any(|id| id == block_id)
+}
+
+/// Whether the saved tick counter (ticks since the last attempt,
+/// incremented once per tick by the glue) has reached the
+/// ticks-per-mine cadence.
+#[must_use]
+pub fn miner_should_attempt(counter: i32) -> bool {
+    counter.max(0) >= MINER_TICKS_PER_MINE - 1
+}
+
+/// Whether every drop stack merges into the slots or finds an empty
+/// one (upstream's `canInsert` simulate gate, before the break).
+#[must_use]
+pub fn miner_drops_fit(slots: &[ItemAmount], drops: &[ItemAmount]) -> bool {
+    let mut sim: Vec<ItemAmount> = slots.to_vec();
+    miner_insert_drops(&mut sim, drops).is_empty()
+}
+
+/// Merge `drops` into `slots` (existing stacks first, then empties,
+/// splitting at the stack limit); answers the leftovers that did not
+/// fit, in order.
+pub fn miner_insert_drops(slots: &mut [ItemAmount], drops: &[ItemAmount]) -> Vec<ItemAmount> {
+    let mut leftovers = Vec::new();
+    for drop in drops {
+        if drop.is_empty() {
+            continue;
+        }
+        let mut remaining = drop.count;
+        for slot in slots.iter_mut() {
+            if remaining == 0 {
+                break;
+            }
+            if slot.is_empty() {
+                let take = remaining.min(MINER_STACK_LIMIT);
+                *slot = ItemAmount::new(&drop.item, take);
+                remaining -= take;
+            } else if slot.item == drop.item && slot.count < MINER_STACK_LIMIT {
+                let take = (MINER_STACK_LIMIT - slot.count).min(remaining);
+                slot.count += take;
+                remaining -= take;
+            }
+        }
+        while remaining > 0 {
+            let take = remaining.min(MINER_STACK_LIMIT);
+            leftovers.push(ItemAmount::new(&drop.item, take));
+            remaining -= take;
+        }
+    }
+    leftovers
+}
+
+#[cfg(test)]
+mod miner_tests {
+    use super::*;
+
+    /// The jar's scan mapping (`getOffsetForIndex`): x fastest, then y,
+    /// then z — pinned so the glue's volume walk cannot drift.
+    #[test]
+    fn the_scan_offset_walks_x_then_y_then_z() {
+        assert_eq!(miner_offset(0, 3), (0, 0, 0));
+        assert_eq!(miner_offset(1, 3), (1, 0, 0));
+        assert_eq!(miner_offset(2, 3), (2, 0, 0));
+        assert_eq!(miner_offset(3, 3), (0, 1, 0));
+        assert_eq!(miner_offset(8, 3), (2, 2, 0));
+        assert_eq!(miner_offset(9, 3), (0, 0, 1));
+        assert_eq!(
+            miner_offset(26, 3),
+            (2, 2, 2),
+            "last cell of a 3x3x3 volume"
+        );
+    }
+
+    #[test]
+    fn the_radius_clamps_to_the_jar_range() {
+        assert_eq!(miner_radius_clamped(-5), 1);
+        assert_eq!(miner_radius_clamped(0), 1);
+        assert_eq!(miner_radius_clamped(10), MINER_DEFAULT_RADIUS);
+        assert_eq!(miner_radius_clamped(32), MINER_MAX_RADIUS);
+        assert_eq!(miner_radius_clamped(99), MINER_MAX_RADIUS);
+    }
+
+    #[test]
+    fn only_whitelisted_nonempty_ids_match() {
+        let whitelist = vec![
+            "minecraft:iron_ore".to_owned(),
+            "minecraft:gold_ore".to_owned(),
+        ];
+        assert!(miner_matches(&whitelist, "minecraft:iron_ore"));
+        assert!(!miner_matches(&whitelist, "minecraft:stone"));
+        assert!(!miner_matches(&whitelist, ""));
+        assert!(!miner_matches(&[], "minecraft:iron_ore"));
+    }
+
+    #[test]
+    fn attempts_happen_on_the_ticks_per_mine_cadence() {
+        assert!(!miner_should_attempt(0));
+        assert!(!miner_should_attempt(MINER_TICKS_PER_MINE - 2));
+        assert!(miner_should_attempt(MINER_TICKS_PER_MINE - 1));
+        assert!(miner_should_attempt(MINER_TICKS_PER_MINE));
+        assert!(!miner_should_attempt(-1));
+    }
+
+    #[test]
+    fn drops_fit_only_when_every_stack_merges_or_finds_an_empty_slot() {
+        let empty = vec![ItemAmount::default(); MINER_SLOTS];
+        assert!(miner_drops_fit(
+            &empty,
+            &[ItemAmount::new("minecraft:raw_iron", 3)]
+        ));
+        let mut almost_full = empty.clone();
+        for slot in &mut almost_full {
+            *slot = ItemAmount::new("minecraft:raw_iron", 63);
+        }
+        assert!(miner_drops_fit(
+            &almost_full,
+            &[ItemAmount::new("minecraft:raw_iron", 9)]
+        ));
+        assert!(!miner_drops_fit(
+            &almost_full,
+            &[ItemAmount::new("minecraft:raw_iron", 10)]
+        ));
+        let mut full = empty.clone();
+        for slot in &mut full {
+            *slot = ItemAmount::new("minecraft:stone", 64);
+        }
+        assert!(!miner_drops_fit(
+            &full,
+            &[ItemAmount::new("minecraft:raw_iron", 1)]
+        ));
+        assert!(miner_drops_fit(&full, &[]), "no drops always fit");
+    }
+
+    #[test]
+    fn inserting_drops_merges_first_and_reports_leftovers() {
+        let mut slots = vec![ItemAmount::default(); 2];
+        slots[0] = ItemAmount::new("minecraft:raw_iron", 63);
+        let leftovers = miner_insert_drops(
+            &mut slots,
+            &[
+                ItemAmount::new("minecraft:raw_iron", 2),
+                ItemAmount::new("minecraft:raw_gold", 65),
+            ],
+        );
+        assert_eq!(slots[0], ItemAmount::new("minecraft:raw_iron", 64));
+        assert_eq!(slots[1], ItemAmount::new("minecraft:raw_iron", 1));
+        assert_eq!(
+            leftovers,
+            vec![
+                ItemAmount::new("minecraft:raw_gold", 64),
+                ItemAmount::new("minecraft:raw_gold", 1)
+            ]
+        );
+    }
+}
+
 /// Slice 22 (speed/energy upgrades): the jar's `MekanismUtils` upgrade
 /// formulas. `maxUpgradeMultiplier` defaults to 10 (`GeneralConfig`), each of
 /// SPEED and ENERGY stacks to 8 (`Upgrade.getMax`), a fraction is

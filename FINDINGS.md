@@ -193,8 +193,14 @@ entity's NBT and the cable still balances it on its own tick.
    Configurator, ejector.
 6. **GUI/screen**: Mekanism's own machine GUIs, energy gauges; the pin's vanilla furnace menu stands in
    for the item machines.
-7. **Machines that need new capabilities or resources**: Metallurgic Infuser, Thermal Distillation,
-   Electrolytic Separator, Digital Miner.
+7. **Machines that need new capabilities or resources**: Metallurgic Infuser (done, slice 24),
+   Electrolytic Separator (done, slice 18), Thermal Evaporation Tower — **blocked** at pin
+   7ec3f5b (slice 41 audit-only close: `blocked(multiblock-formation-api)`,
+   `blocked(heat)`, `blocked(brine-fluid)` — jar tower is water→brine heat multiblock
+   4×3×4..4×18×4, no FE/salt; pin has no multiblock/heat surfaces), Digital Miner — whitelist
+   mining core done (slice 42: saved exact-id whitelist + radius, 80-tick attempts,
+   1,000 FE/block, nine output slots; silk-touch `blocked(enchantment-application)`,
+   thread searcher/chunk-loading/eject/replacement/upgrades subset deviations).
 8. **Deep tier**: jetpack/armour (`Mekanism Tools`), teleporters, the Digital Miner's renderer, the
    fusion reactor (Mekanism Generators), multiblocks; all out of scope here.
 9. **Item energy**: the energy tablet and the machine energy slot need `native_item_energy_buffer`

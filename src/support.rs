@@ -9,9 +9,9 @@ use mod_api::{
     BlockEntityPart, BlockEntityTickEvent, BlockEntityTickReply, BlockEntityTicksEvent, BlockPart,
     BlockSide, Capability, CommandSource, Compound, Direction, ENERGY, EnergyHandler, FLUIDS,
     FluidKey, FluidResource, FluidStack, Hand, Host, HostTransaction, ITEM_ENERGY, Identifier,
-    ItemComponentEnergy, ItemComponentHandler, ItemPlace, ItemResource, ItemStack, ModContainer,
-    ModEnergyBuffer, ModFluidTanks, Registrar, RegistrationContext, ResourceHandler, ServerHost,
-    Tag, Transaction,
+    ItemComponentEnergy, ItemComponentHandler, ItemKey, ItemPlace, ItemResource, ItemStack,
+    ModContainer, ModEnergyBuffer, ModFluidTanks, Registrar, RegistrationContext, ResourceHandler,
+    ServerHost, Tag, Transaction,
 };
 
 use std::sync::Mutex;
@@ -35,7 +35,8 @@ use crate::runtime::{
     INFUSER_TANK, INFUSER_TICKS, INJECTING_FACTORY_CAPACITY, INJECTING_FACTORY_TANK,
     INJECTION_CAPACITY, INJECTION_OPERATION, INJECTION_TANK, INJECTION_TICKS, IdleReason,
     InfusingRecipe, ItemAmount, METALLURGIC_CAPACITY, METALLURGIC_OPERATION, METALLURGIC_TANK,
-    METALLURGIC_TICKS, Machine, MachineRecipe, OXIDIZER_CAPACITY, OXIDIZER_OPERATION,
+    METALLURGIC_TICKS, MINER_CAPACITY, MINER_DEFAULT_RADIUS, MINER_ENERGY_PER_BLOCK, MINER_SLOTS,
+    MINER_TICKS_PER_MINE, Machine, MachineRecipe, OXIDIZER_CAPACITY, OXIDIZER_OPERATION,
     OXIDIZER_TANK, OXIDIZER_TICKS, Operation, Outcome, PURIFY_CAPACITY, PURIFY_OPERATION,
     PURIFY_TANK, PURIFY_TICKS, PURIFYING_FACTORY_CAPACITY, PURIFYING_FACTORY_TANK,
     SEPARATOR_CAPACITY, SEPARATOR_FLUID, SEPARATOR_GAS, SEPARATOR_OPERATION, SEPARATOR_TICKS,
@@ -52,12 +53,13 @@ use crate::runtime::{
     enriching, extract_chemical, factory_gas_want, factory_items_can_work, gas_can_work,
     gas_factory_can_work, gas_items_can_work, gas_pull, infusing, infusing_can_work,
     infusing_gas_can_work, infusing_items_can_work, infusing_pull, injecting, insert_chemical,
-    machine_can_work, metallurgic_infusing, operations_per_tick, oxidizing, oxidizing_can_work,
-    process_condensentrate_tick, process_crystal_tick, process_dissolve_tick, process_factory_tick,
-    process_gas_factory_tick, process_gas_tick, process_infuse_tick, process_infusing_tick,
-    process_oxidize_tick, process_separate_tick, process_tick, process_wash_tick, purifying,
-    room_for, room_in_tank, separating, separating_can_work, smelting, washer_pull, washing,
-    washing_can_work,
+    machine_can_work, metallurgic_infusing, miner_drops_fit, miner_insert_drops, miner_matches,
+    miner_offset, miner_radius_clamped, miner_should_attempt, operations_per_tick, oxidizing,
+    oxidizing_can_work, process_condensentrate_tick, process_crystal_tick, process_dissolve_tick,
+    process_factory_tick, process_gas_factory_tick, process_gas_tick, process_infuse_tick,
+    process_infusing_tick, process_oxidize_tick, process_separate_tick, process_tick,
+    process_wash_tick, purifying, room_for, room_in_tank, separating, separating_can_work,
+    smelting, washer_pull, washing, washing_can_work,
 };
 
 /// The five blocks of slices 1-3.
@@ -164,6 +166,10 @@ pub(crate) const CONDENSENTRATOR: &str = "mekanism:rotary_condensentrator";
 /// chemical in, an alloy (or a converted block) out.
 pub(crate) const METALLURGIC_INFUSER: &str = "mekanism:metallurgic_infuser";
 
+/// Slice 42's machine: the Digital Miner — a whitelist mining core
+/// (see the slice-42 gate verdict for the landed subset).
+pub(crate) const DIGITAL_MINER: &str = "mekanism:digital_miner";
+
 /// The block entity types, in this mod's namespace (`/mekanism` has no
 /// bearing on them). One type per block, as the retired bundle's
 /// `block_entity` hook named the block it was asked about.
@@ -209,6 +215,7 @@ const INFUSER_TYPE: &str = "chemical_infuser";
 const SEPARATOR_TYPE: &str = "electrolytic_separator";
 const CONDENSENTRATOR_TYPE: &str = "rotary_condensentrator";
 const METALLURGIC_INFUSER_TYPE: &str = "metallurgic_infuser";
+const MINER_TYPE: &str = "digital_miner";
 
 /// A machine's menu slots: input, unused (the furnace menu's fuel slot) and
 /// output.
@@ -1113,7 +1120,33 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
     if let Err(error) = registrar.block_entity_part(&kind, CondensentratorPart) {
         context.refuse(&error.to_string());
     }
+    // Slice 42: the Digital Miner (whitelist mining core — see the gate
+    // verdict for the landed subset and its deviations). A 50,000 FE
+    // insert-only buffer, nine output slots, no chemical/fluid tank.
+    if MINER_PICKAXE
+        .set(registrar.item_key("minecraft:netherite_pickaxe"))
+        .is_err()
+    {
+        context.refuse("mekanism: the miner pickaxe key was resolved twice");
+    }
+    let key = registrar.block_key(DIGITAL_MINER);
+    registrar.block_container(&key, miner_container());
+    registrar.block_energy(&key, machine_battery(MINER_CAPACITY));
+    let kind = registrar
+        .block_entity_type(MINER_TYPE)
+        .blocks(&[MINER_TYPE])
+        .build();
+    if let Err(error) = registrar.block_entity_part(&kind, MinerPart) {
+        context.refuse(&error.to_string());
+    }
 }
+
+/// The miner's tool key (slice 42): upstream mines with a fresh
+/// fully-charged Atomic Disassembler per block; this port passes a
+/// plain netherite pickaxe stack with the same destroy_block route
+/// (the digger/breakerplacer precedent). Silk-touch application to a
+/// constructed stack has no proven surface — see the gate verdict.
+static MINER_PICKAXE: std::sync::OnceLock<ItemKey> = std::sync::OnceLock::new();
 
 /// The one fluid the washer's tank takes, kept as the registration-time key the
 /// fluid capability's calls are built from.
@@ -1386,6 +1419,23 @@ pub(crate) fn condensentrator_container() -> ModContainer {
     }
 }
 
+/// The Digital Miner's container (slice 42): nine output slots — the
+/// drops the miner collects land here (upstream's 3×3 output grid),
+/// and automation may pull from them. No menu (upstream's GUI is its
+/// own, which this port does not draw; the whitelist/radius are
+/// `/mekanism miner …` commands, the mode-toggle precedent) and no
+/// declared inputs (nothing is inserted into a miner).
+pub(crate) fn miner_container() -> ModContainer {
+    let all: Vec<usize> = (0..MINER_SLOTS).collect();
+    ModContainer {
+        slots: MINER_SLOTS,
+        faces: std::array::from_fn(|_| all.clone()),
+        inputs: Vec::new(),
+        outputs: all,
+        menu: None,
+    }
+}
+
 /// A machine's FE buffer: `capacity` that may be filled from any face and
 /// drained by none (upstream's machines take energy and give none).
 pub(crate) fn machine_battery(capacity: i32) -> ModEnergyBuffer {
@@ -1458,6 +1508,7 @@ pub(crate) fn machine_capacity(id: &str) -> Option<i32> {
         INFUSER => Some(INFUSER_CAPACITY),
         SEPARATOR => Some(SEPARATOR_CAPACITY),
         CONDENSENTRATOR => Some(CONDENSENTRATOR_CAPACITY),
+        DIGITAL_MINER => Some(MINER_CAPACITY),
         METALLURGIC_INFUSER => Some(METALLURGIC_CAPACITY),
         CUBE => Some(CUBE_TIERS[0].capacity),
         ADVANCED_CUBE => Some(CUBE_TIERS[1].capacity),
@@ -1506,6 +1557,7 @@ pub(crate) fn machine_ticks(id: &str) -> Option<i32> {
         INFUSER => Some(INFUSER_TICKS),
         SEPARATOR => Some(SEPARATOR_TICKS),
         CONDENSENTRATOR => Some(CONDENSENTRATOR_TICKS),
+        DIGITAL_MINER => Some(MINER_TICKS_PER_MINE),
         METALLURGIC_INFUSER => Some(METALLURGIC_TICKS),
         _ => None,
     }
@@ -1557,6 +1609,11 @@ pub(crate) fn is_separator(id: &str) -> bool {
 /// reports its water and gas tanks rather than a slot machine's.
 pub(crate) fn is_condensentrator(id: &str) -> bool {
     id == CONDENSENTRATOR
+}
+
+/// Whether the Digital Miner stands at `id` (slice 42).
+pub(crate) fn is_digital_miner(id: &str) -> bool {
+    id == DIGITAL_MINER
 }
 
 /// Whether one of the five kinds of factory, at any tier, stands at `id`.
@@ -4929,6 +4986,335 @@ impl ResourceHandler<Chemical> for CondensentratorTanks {
     }
 }
 
+/// The Digital Miner's saved keys (slice 42 subset): the whitelist as a
+/// string list, the radius, the attempt counter and the scan cursor —
+/// this port's recorded stand-in for upstream's filter-manager slots
+/// and thread searcher queue.
+const MINER_WHITELIST_KEY: &str = "miner_whitelist";
+const MINER_RADIUS_KEY: &str = "miner_radius";
+const MINER_COUNTER_KEY: &str = "miner_counter";
+const MINER_CURSOR_KEY: &str = "miner_cursor";
+
+/// The miner's whitelist from its saved compound (empty when absent).
+pub(crate) fn read_miner_whitelist(saved: &Tag) -> Vec<String> {
+    match saved.get(MINER_WHITELIST_KEY) {
+        Some(Tag::List(entries)) => entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Tag::String(id) => Some(id.to_string_lossy()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The miner's radius from its saved compound (the jar default when
+/// absent, clamped to the jar range either way).
+pub(crate) fn read_miner_radius(saved: &Tag) -> i32 {
+    miner_radius_clamped(match saved.get(MINER_RADIUS_KEY) {
+        Some(Tag::Int(radius)) => *radius,
+        _ => MINER_DEFAULT_RADIUS,
+    })
+}
+
+/// Merge the miner's whitelist or radius into its saved compound.
+fn miner_patch(whitelist: Option<&[String]>, radius: Option<i32>) -> Compound {
+    let mut patch = Compound::new();
+    if let Some(ids) = whitelist {
+        patch.insert(
+            MINER_WHITELIST_KEY.into(),
+            Tag::List(
+                ids.iter()
+                    .map(|id| Tag::String(id.as_str().into()))
+                    .collect(),
+            ),
+        );
+    }
+    if let Some(radius) = radius {
+        patch.insert(MINER_RADIUS_KEY.into(), Tag::Int(radius));
+    }
+    patch
+}
+
+/// The Digital Miner (slice 42 subset): every 80 ticks it scans its
+/// cylinder (radius around the block, full level height) in the jar's
+/// index order from its saved cursor, previews the first whitelisted
+/// block's drops with a plain pickaxe tool, and — when the drops fit
+/// its nine slots and the buffer holds the per-block cost — breaks it
+/// and collects the drops into those slots. Upstream's thread
+/// searcher, chunk loader, eject/pull routes, replacement placement
+/// and silk-touch are not in this subset (gate verdict).
+pub(crate) struct MinerPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for MinerPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for MinerPart {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let resized = event.entity.items.len() != MINER_SLOTS;
+        if resized {
+            event.entity.items.resize(MINER_SLOTS, None);
+        }
+        let mut saved = Tag::Compound(event.entity.nbt.clone());
+        let mut machine = read_machine(&saved, MINER_CAPACITY);
+        let whitelist = read_miner_whitelist(&saved);
+        let radius = read_miner_radius(&saved);
+        let counter = int(&saved, MINER_COUNTER_KEY).max(0);
+        if !miner_should_attempt(counter) {
+            // Cadence tick: only the counter moves.
+            let next = counter + 1;
+            if let Tag::Compound(nbt) = &mut saved {
+                nbt.insert(MINER_COUNTER_KEY.into(), Tag::Int(next));
+            }
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            return;
+        }
+        // Attempt tick: the counter restarts whatever the outcome.
+        let mut mined = false;
+        let mut cursor = u32::try_from(int(&saved, MINER_CURSOR_KEY).max(0)).unwrap_or(0);
+        if let Some(level) = host.level(host.dimension()) {
+            let pos = event.pos;
+            // `LevelRef::height` answers (min_y, height), not (min, max)
+            // (native_level_refs.rs: level_height doc) — the scan's long
+            // axis is Y: the jar offset triple (x, (idx/d)%d, idx/d²)
+            // assigns its slow component to Y here so the whole cylinder
+            // is covered x-fastest, then z, then y (the subset's recorded
+            // scan order; the jar queue pops descending per chunk).
+            let (min_y, level_height) = level.height(&*host).unwrap_or((pos[1] - 64, 65));
+            let diameter = radius * 2 + 1;
+            let height = level_height.max(1);
+            let volume = (diameter as u32) * (diameter as u32) * height as u32;
+            let start = [pos[0] - radius, min_y, pos[2] - radius];
+            let mut found: Option<(u32, [i32; 3])> = None;
+            if volume > 0 && !whitelist.is_empty() {
+                let cursor = cursor.min(volume - 1);
+                for step in 0..volume {
+                    let index = (cursor + step) % volume;
+                    let (ox, oz, oy) = miner_offset(index, diameter);
+                    let target = [start[0] + ox, start[1] + oy, start[2] + oz];
+                    let Some(state) = level.block(&*host, target) else {
+                        continue;
+                    };
+                    let id = state.id(&*host);
+                    if miner_matches(&whitelist, &id) {
+                        found = Some((index, target));
+                        break;
+                    }
+                }
+            }
+            if let Some((index, target)) = found {
+                cursor = index;
+                let tool = MINER_PICKAXE.get().and_then(|key| ItemStack::new(*key, 1));
+                let preview = tool.as_ref().and_then(|tool| {
+                    level
+                        .block_drops(&mut *host, target, Some(tool), None)
+                        .ok()
+                        .flatten()
+                });
+                if machine.energy >= MINER_ENERGY_PER_BLOCK
+                    && let (Some(tool), Some(preview)) = (tool, preview)
+                {
+                    let mut slots: Vec<ItemAmount> = (0..MINER_SLOTS)
+                        .map(|slot| slot_stack(&*host, event.entity.items[slot].as_ref()))
+                        .collect();
+                    let preview_amounts: Vec<ItemAmount> = preview
+                        .iter()
+                        .map(|stack| slot_stack(&*host, Some(stack)))
+                        .collect();
+                    if miner_drops_fit(&slots, &preview_amounts)
+                        && let Ok(Some(collected)) =
+                            level.destroy_block(&mut *host, target, true, Some(&tool), true)
+                    {
+                        machine.energy -= MINER_ENERGY_PER_BLOCK;
+                        let collected_amounts: Vec<ItemAmount> = collected
+                            .iter()
+                            .map(|stack| slot_stack(&*host, Some(stack)))
+                            .collect();
+                        let leftovers = miner_insert_drops(&mut slots, &collected_amounts);
+                        for (slot, value) in slots.iter().enumerate() {
+                            set_slot(&*host, &mut event.entity.items, slot, value);
+                        }
+                        for stack in leftovers {
+                            if let Some(item) = Identifier::parse(&stack.item)
+                                .ok()
+                                .and_then(|id| host.item_key(&id))
+                                .and_then(|key| ItemStack::new(key, stack.count))
+                            {
+                                let _ = level.spawn_item(
+                                    &mut *host,
+                                    f64::from(target[0]) + 0.5,
+                                    f64::from(target[1]) + 0.5,
+                                    f64::from(target[2]) + 0.5,
+                                    item,
+                                    10,
+                                );
+                            }
+                        }
+                        mined = true;
+                        cursor = index + 1;
+                    }
+                }
+            }
+            if volume > 0 {
+                cursor %= volume;
+            }
+        }
+        write_state(&mut saved, machine.energy, machine.progress);
+        if let Tag::Compound(nbt) = &mut saved {
+            nbt.insert(MINER_COUNTER_KEY.into(), Tag::Int(0));
+            nbt.insert(
+                MINER_CURSOR_KEY.into(),
+                Tag::Int(i32::try_from(cursor).unwrap_or(i32::MAX)),
+            );
+        }
+        if let Tag::Compound(nbt) = saved {
+            event.entity.nbt = nbt;
+        }
+        if !mined {
+            // The counter/cursor moved: a changed tick even when no
+            // block was mined (the cadence itself is saved state).
+            let _ = resized;
+        }
+    }
+}
+
+/// The `/mekanism info` line for the Digital Miner: its buffer, the
+/// attempt counter, radius, whitelist and first output stack.
+pub(crate) fn miner_info_text(
+    id: &str,
+    machine: Machine,
+    radius: i32,
+    whitelist: &[String],
+    counter: i32,
+    output: &ItemAmount,
+) -> String {
+    format!(
+        "{id}: {}/{} FE, progress {}/{}, radius {}, whitelist {} [{}], output {} x{}",
+        machine.energy,
+        MINER_CAPACITY,
+        counter,
+        MINER_TICKS_PER_MINE,
+        radius,
+        whitelist.len(),
+        whitelist.join(", "),
+        stack_name(output),
+        output.count
+    )
+}
+
+/// `/mekanism miner whitelist list <pos>`: the miner's config readback.
+pub(crate) fn miner_whitelist_list(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
+    let Some(level) = host.level(host.dimension()) else {
+        return "No digital miner there.".to_owned();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return "No digital miner there.".to_owned();
+    };
+    if !is_digital_miner(&id) {
+        return "No digital miner there.".to_owned();
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "No digital miner there.".to_owned();
+    };
+    let Some(saved) = entity.data(&*host).map(Tag::Compound) else {
+        return "No digital miner there.".to_owned();
+    };
+    let whitelist = read_miner_whitelist(&saved);
+    format!(
+        "miner: radius {} whitelist {} [{}]",
+        read_miner_radius(&saved),
+        whitelist.len(),
+        whitelist.join(", ")
+    )
+}
+
+/// `/mekanism miner whitelist add|remove <block> <pos>` (op): mutate the
+/// saved whitelist through a merge patch, answered with the readback.
+pub(crate) fn miner_whitelist_change(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    block: &str,
+    add: bool,
+) -> String {
+    let Some(level) = host.level(host.dimension()) else {
+        return "No digital miner there.".to_owned();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return "No digital miner there.".to_owned();
+    };
+    if !is_digital_miner(&id) {
+        return "No digital miner there.".to_owned();
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "No digital miner there.".to_owned();
+    };
+    let whitelist = entity
+        .data(&*host)
+        .map(|saved| read_miner_whitelist(&Tag::Compound(saved)))
+        .unwrap_or_default();
+    let mut next = whitelist.clone();
+    if add {
+        if next.iter().any(|entry| entry == block) {
+            return format!("miner: whitelist already contains {block}");
+        }
+        next.push(block.to_owned());
+    } else {
+        next.retain(|entry| entry != block);
+    }
+    let _ = entity.merge_data(host, miner_patch(Some(&next), None));
+    format!(
+        "miner: whitelist {} {block} ({} entries: {})",
+        if add { "add" } else { "remove" },
+        next.len(),
+        next.join(", ")
+    )
+}
+
+/// `/mekanism miner whitelist clear <pos>` (op): empty the whitelist.
+pub(crate) fn miner_whitelist_clear(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
+    let Some(level) = host.level(host.dimension()) else {
+        return "No digital miner there.".to_owned();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return "No digital miner there.".to_owned();
+    };
+    if !is_digital_miner(&id) {
+        return "No digital miner there.".to_owned();
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "No digital miner there.".to_owned();
+    };
+    let _ = entity.merge_data(host, miner_patch(Some(&[]), None));
+    "miner: whitelist cleared (0 entries: )".to_owned()
+}
+
+/// `/mekanism miner radius <amount> <pos>` (op): set the clamped radius.
+pub(crate) fn miner_radius_set(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String {
+    let Some(level) = host.level(host.dimension()) else {
+        return "No digital miner there.".to_owned();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return "No digital miner there.".to_owned();
+    };
+    if !is_digital_miner(&id) {
+        return "No digital miner there.".to_owned();
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "No digital miner there.".to_owned();
+    };
+    let radius = miner_radius_clamped(amount);
+    let _ = entity.merge_data(host, miner_patch(None, Some(radius)));
+    format!("miner: radius set to {radius}")
+}
+
 /// The chemical capability for one block entity: its one tank, kept in the
 /// entity's saved compound (`chemical` + `amount`), as the SDK's `test:chemical`
 /// fixture keeps a tank.
@@ -5772,6 +6158,29 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
             read_energy(&saved, effective),
             &processes,
             counts,
+        ));
+    }
+    if is_digital_miner(&id) {
+        let output = (0..MINER_SLOTS)
+            .map(|slot| {
+                slot_stack(
+                    &*host,
+                    entity
+                        .item_slot(&*host, slot as u32)
+                        .ok()
+                        .flatten()
+                        .as_ref(),
+                )
+            })
+            .find(|stack| !stack.is_empty())
+            .unwrap_or_default();
+        return Some(miner_info_text(
+            &id,
+            read_machine(&saved, capacity),
+            read_miner_radius(&saved),
+            &read_miner_whitelist(&saved),
+            int(&saved, MINER_COUNTER_KEY).max(0),
+            &output,
         ));
     }
     if is_washer(&id) {
