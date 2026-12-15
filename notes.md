@@ -8904,3 +8904,189 @@ spending the plain 40,000 FE; an energy-upgrade leg reads the raised
 buffer parsed; a `SELFTEST=upgrades-fluid` flip must fail. Gate each
 Part's formula from the jar first; a Part whose semantics do not
 compose is `blocked(<symbol>)` precise, not faked.
+
+## Slice 40 — SPEED/ENERGY upgrades on the Crystallizer and Oxidizer (0.2.40, 2026-12-15)
+
+### The scope authority, quoted
+
+Slice 39's *Next slice* above: speed and energy upgrades on the
+fluid/chemical machines, the slice-22 remainder
+(`blocked(process_*_tick upgrade semantics)` for washer, crystallizer,
+dissolution chamber, oxidizer, infuser, separator and
+condensentrator), gate each Part's formula from the jar first; a Part
+whose semantics do not compose is `blocked(<symbol>)` precise, not
+faked.
+
+### Gate first (per-Part jar formulas, logged before any code)
+
+Jar (`slice40-gate-*.log`, verdict `slice40-gate-verdict.log`). The
+shared formulas are slice 22's (`MekanismUtils.getTicks` =
+trunc(base × 10^(-speedFraction)), `getEnergyPerTick` =
+ceil(base × 10^(2·speedFraction − energyFraction)), `getMaxEnergy` =
+trunc(base × 10^(energyFraction)), multiplier 10, caps 8/8), applied
+upstream through two distinct paths, and the gate splits on them:
+
+- `TileEntityProgressMachine.recalculateUpgrades` (SPEED):
+  `ticksRequired = getTicks(baseTicksRequired)`,
+  `operationsPerTick = getOperationsPerTick(baseTicks, 1)`;
+  `TileEntityMekanism.recalculateUpgrades` (SPEED or ENERGY):
+  `MachineEnergyContainer.updateEnergyPerTick()` per container.
+  `TileEntityElectricMachine.createNewCachedRecipe` calls
+  `setRequiredTicks(()->getTicksRequired)`.
+- RecipeMachine-direct tiles (washer, infuser, separator,
+  condensentrator) never call `setRequiredTicks` (washer's
+  `createNewCachedRecipe` body checked line by line; TwoInputCachedRecipe
+  constructor likewise) → CachedRecipe's default **1 tick**
+  (`lambda$new$1 = iconst_1`); their SPEED override only sets
+  `baselineMaxOperations = (int)2^speed` (the ops-per-tick cap).
+
+| Part | Class path | Base (re-derived) | SPEED composition | ENERGY composition | Verdict |
+|---|---|---|---|---|---|
+| Chemical Washer | RecipeMachine direct, ticks = 1 upstream | port model 200 t × 200 FE/t (slice-8 shipped) | ops/tick cap only | FE/tick + buffer scale | `blocked(process_wash_tick upgrade semantics)` — 1-tick ops-per-tick semantics do not compose with the port's shipped 200-tick progress model without rewriting the washer operation |
+| Chemical Crystallizer | ProgressMachine, BASE_TICKS 200 | 200 t × 400 FE/t, 160,000 buffer | ticks 200→149 @1 (`getTicks`), opsPerTick provably 1 (ticksD ≥ 20) | usage 400→300 @1, buffer →213,363 | **composes — landed** |
+| Chemical Dissolution Chamber | ProgressMachine, BASE_TICKS 100 | 100 t × 400 FE/t, acid per tick | ticks scale, but override recomputes `injectUsage = getGasPerTickMeanMultiplier` on SPEED/CHEMICAL — acid/tick scales too | container scaling | `blocked(process_dissolve_tick upgrade semantics)` — injectUsage multiplier + unmodelled randomizedConsumption do not compose with the deterministic per-tick acid spend / slice-35 drain gate |
+| Chemical Oxidizer | ProgressMachine, BASE_TICKS 100 | 100 t × 200 FE/t, 80,000 buffer | ticks 100→74 @1, opsPerTick provably 1 (ticksD ≥ 10) | usage 200→149 @1 energy, buffer →106,681 | **composes — landed** |
+| Chemical Infuser | RecipeMachine direct, ticks = 1 | 1 t × 200 FE/t | ops/tick cap 2^s only | FE/tick + buffer scale | `blocked(process_infuse_tick upgrade semantics)` — throughput semantics absent (usage-only partial composition would misstate it) |
+| Electrolytic Separator | RecipeMachine direct; FixedUsageEnergyContainer | 1 t × 400 FE/t | `FixedUsageEnergyContainer.updateEnergyPerTick()` resets to base (no scaling); only ops cap + dumpRate change | nothing scales | `blocked(process_separate_tick upgrade semantics)` — FE/tick deliberately unscaled upstream |
+| Rotary Condensentrator | RecipeMachine direct, ticks = 1 both modes | 1 t × 50 FE/t | ops/tick cap only | FE/tick + buffer scale | `blocked(process_condensentrate_tick upgrade semantics)` — as infuser, both directions |
+
+Landed scope is therefore the **Chemical Crystallizer and Chemical
+Oxidizer only** — the brief's washer-first presumption does not
+survive the jar (artefact wins; the washer verdict and its evidence
+are recorded above, not faked). Both landed Parts compose at slice
+22's exact composition point: `upgraded_machine(saved, operation,
+capacity)` in the tick, `declare_upgraded_energy` for the buffer,
+`supports_upgrades` admitting them, progress clamped to the upgraded
+ticks, energy-slot drain capped at the upgraded buffer, info
+denominator/ticks upgraded with the segment.
+
+### What the slice ships
+
+- `supports_upgrades` admits `CRYSTALLIZER` and `OXIDIZER` (+1 test;
+  TDD red first, `slice40-unit-red-forwarded.log`: 216 passed, **1
+  failed** — the new verdict test; green after implementation).
+  The five blocked Parts stay refused by name.
+- `CrystallizerPart` / `OxidizerPart` ticks run
+  `upgraded_machine(...)`: upgraded ticks/FE-per-tick, buffer clamped
+  and drained at the upgraded capacity, neighbour draw gated on the
+  upgraded usage (crystallizer), progress clamped to upgraded ticks.
+- Both energy buffers declared via `declare_upgraded_energy`
+  (per-block-entity handler reading saved counts, slice 22's shape).
+- Info lines report the upgraded capacity/ticks denominator plus the
+  `, speed s/8, energy e/8` segment (byte-identical at zero counts).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| Speed Upgrade in a Chemical Crystallizer finishes in exactly 149 ticks at 712 FE/t parsed vs plain 200 at 400 | **tested** | frozen tick-stepping: after 148 ticks A `progress 148, FE 712`, B `progress 148, FE 20800`; tick 149 A items `crystal_iron`, FE 0, B `progress 149, FE 20400` no crystal; tick 200 B `crystal_iron`, FE 0 = 200×400 spent (`e2e-slice40-fluidupgrades.log` U4) |
+| Speed Upgrade in a Chemical Oxidizer finishes in exactly 74 ticks at 356 FE/t vs plain 100 at 200 | **tested** | after 73 ticks D `progress 73, FE 356`, E `progress 73, FE 5400`; D FE 0 + `output mekanism:sulfur_dioxide 100/10000`, E `progress 74, FE 5200`; E finishes at 100 with 100 SO2, FE 0 (same leg, U5) |
+| Energy Upgrade raised buffers read parsed (213,363 / 106,681 denominators) | **tested** | installs consumed from the hand parsed (`installed 1 energy upgrade at 8 64 0 (speed 0/8, energy 1/8)` etc.); info `0/213363 FE, progress 0/200`, `0/106681 FE, progress 0/100`, speed denominators `progress 0/149` and `0/74` with segments (same leg, U1–U2) |
+| the counterfactual can fail | **tested** | `SELFTEST=upgrades-fluid` expects A still working at tick 149 -> FAIL + EXIT:1 naming observed progress 0, FE 0 of 106088 (`e2e-slice40-fluidupgrades-selftest.log`) |
+| washer/dissolution/infuser/separator/condensentrator upgrades | **blocked(process_*_tick upgrade semantics)** | gate table above; install still refused by name (`supports_upgrades` false; unit test `the_crystallizer_and_oxidizer_take_upgrades_the_other_fluid_machines_stay_blocked`) |
+| condensentrator + bounded energy legs unchanged on these bytes | **tested** | `e2e-slice40-energycondensentrator.log` PASS + EXIT:0 (50→0 both directions) and separator/infuser/oxidizer/dissolution/crystallizer/washer/factory/gas/smelter/tablet legs each PASS + EXIT:0 on the 0.2.40 bytes |
+
+### The ladder (pin `7ec3f5b`; queue-checked placement per step)
+
+The launcher game for every e2e leg below is
+`native-7ec3f5b-7f2d71c37d2e`, built by the **released** launcher
+0.2.110 via `launcher-game.sh build mekanism --rebuild` (calls-tolerant;
+the pin-built override was not needed this slice), `Compiling
+mekanism (1 of 1)` (`slice40-launcher-build-released.log`).
+
+| Step | Command | Result |
+|---|---|---|
+| runtime tests (RED) | `cargo test --offline` on the new verdict test before implementation | **216 passed, 1 failed** (the new test), EXIT:101 forwarded (`slice40-unit-red-forwarded.log`) |
+| tests / lints / format | `cargo test --offline`, `cargo clippy --all-targets --offline -- -D warnings`, `cargo fmt --check` (forwarded, BUILD_LOCAL unset) | **217 passed** (was 216), clippy exit 0, fmt clean after hand-applying the one wrap its first diff named (`slice40-unit-forwarded.log`, `slice40-clippy-forwarded.log`, `slice40-fmt-forwarded.log` exit 1, `slice40-fmt-forwarded2.log` exit 0) |
+| recipe tables / census | `tools/slice20-checks.sh` forwarded (step `probe`) | green EXIT:0 (`slice40-recipe-tables-forwarded.log`) |
+| package, twice | `rm -f Cargo.lock && cargo horizon-mod build` forwarded | **390,457 B**, byte-identical twice (`slice40-build.log`, `slice40-build-second.log`, `slice40-reproducible.txt`: CMP_IDENTICAL) |
+| registry check | forwarded (step `check`, at-pin `HORIZON_SDK_BASE` = `sdk/7ec3f5b/channel`) | exit 0 (`slice40-check-forwarded.log`: `0.2.40`, format pin `7ec3f5b46c…`) |
+| fits, the pin | forwarded (step `check`, at-pin with `HORIZON_SDK_BASE`) | `7ec3f5b made for`, FITS_EXIT:0 (`slice40-fits-forwarded.log`) |
+| package gate | `python3 ports/tools/verify-sdk-package.py mekanism` | **1/1**, exit 0, runtime byte-identical (`slice40-verify-package.log`) |
+| launcher build | forwarded attempt EXIT:7 (remote Nightly not 7ec3f5b, `slice40-launcher-build-forwarded.log`), then released launcher 0.2.110 scoped-local (calls-tolerant; no override needed) | `native-7ec3f5b-7f2d71c37d2e`, mekanism 0.2.40 compiled 1 of 1, LAUNCHER_EXIT:0 (`slice40-launcher-build-released.log`) |
+| fluid-upgrades leg | `tools/e2e-fluidupgrades.sh` (slot e2e step; forwarded attempt failed logged — far-side export build EXIT:7, remote Nightly unsynced, `slice40-e2e-fluidupgrades-forwarded.log` — then scoped-local on the released launcher's exported game) | **PASS + EXIT:0** (`e2e-slice40-fluidupgrades.log`) |
+| fluid-upgrades counterfactual | `SELFTEST=upgrades-fluid` on the same leg (forwarded attempt logged, `slice40-e2e-fluidupgrades-selftest-forwarded.log`, then scoped-local) | **FAIL + EXIT:1** (`e2e-slice40-fluidupgrades-selftest.log`: expected still working at 149, observed progress 0, FE 0 of 106088) |
+| condensentrator + bounded energy legs | `tools/e2e-energycondensentrator.sh`, `tools/e2e-energyseparator.sh`, `tools/e2e-energyinfuser.sh`, `tools/e2e-energioxidizer.sh`, `tools/e2e-energydissolution.sh`, `tools/e2e-energycrystal.sh`, `tools/e2e-energyfluid.sh`, `tools/e2e-energyfactory.sh`, `tools/e2e-energyslotgas.sh`, `tools/e2e-energyslot.sh`, `tools/e2e-energytablet.sh` (scoped-local slot e2e steps on the released export after the logged forwarded failures) | all **PASS + EXIT:0** on the 0.2.40 bytes (`e2e-slice40-*.log`, mirrored in `ports/_shared/evidence/mekanism-e2e/`) |
+
+Placement note: every compile step forwarded with `BUILD_LOCAL`
+unset after the queue check (local slots saturated, waiting list
+non-trivial; remote 8 slots). The launcher build ran released-first
+scoped-local (forwarded EXIT:7 logged; released 0.2.110 accepted the
+SDK — the pin-built override was not needed this slice). E2E legs:
+forwarded attempts logged per exact leg (EXPORT_BUILD_EXIT:7,
+remote Nightly unsynced — the known far-side gap), then scoped-local
+legs on the released launcher's exported game.
+
+### `## Upstream defects fixed`
+
+None found in the artefact. The five blocked verdicts are upstream
+semantics (1-tick ops-per-tick caps, FixedUsage's deliberate
+no-scaling override, dissolution's injectUsage multiplier), not
+defects; the port records them precise rather than composing a
+look-alike.
+
+### Deviations this slice records
+
+- **Washer presumption corrected by the artefact.** The brief's
+  Washer-first assertion presumed speed scaling of the port's
+  200-tick wash operation. The jar proves the washer is a
+  RecipeMachine-direct tile with requiredTicks 1: speed changes only
+  the ops-per-tick cap and FE/tick. Landing shared-core tick scaling
+  on the port's 200-tick model would claim jar ticks (149) the jar
+  never produces for this machine, so the washer stays
+  `blocked(process_wash_tick upgrade semantics)` and the proof legs
+  run on the two Parts that compose exactly. (The port's base washer
+  200-tick model itself is slice 8's shipped behaviour, unchanged
+  here.)
+- **Per-Part, not port-wide.** Only the crystallizer and oxidizer
+  admit upgrades; `/mekanism upgrade` on the other five fluid
+  machines is still refused by name, and their ticks/buffers are
+  byte-identical behaviour to 0.2.39.
+- **Operations-per-tick.** For the two landed Parts it is provably 1
+  at every speed count (base ticks 200/100 → ticksD ≥ 20/10 ≥ 1), so
+  the port's one-operation-per-tick tick is exact, not a cap.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.40) — supersedes 0.2.39
+
+> **0.2.40 — SPEED/ENERGY upgrades on the Chemical Crystallizer and
+> Chemical Oxidizer.** The two ProgressMachine fluid machines now
+> take the slice-22 upgrades exactly like the shared core: installed
+> counts scale ticks (`base × 10^(-speed/8)`), FE/tick
+> (`ceil(base × 10^(2·speed/8 − energy/8))`) and buffer
+> (`base × 10^(energy/8)`) — one Speed Upgrade crystallizes in 149
+> ticks at 712 FE/t and oxidizes sulfur in 74 ticks at 356 FE/t; one
+> Energy Upgrade reads 213,363 / 106,681 FE buffers. The washer,
+> dissolution chamber, infuser, separator and condensentrator stay
+> blocked with precise per-tick upgrade symbols (their jar semantics
+> are ops-per-tick caps at 1 tick, a fixed-usage energy override, and
+> an acid multiplier respectively — gate table in notes).
+> Proven in game under a frozen, tick-stepped game: one Speed Upgrade
+> finishes a crystallizer operation in exactly 149 ticks at 712 FE/t
+> (106,088 FE) against the plain crystallizer's 200 ticks at 400 FE/t
+> (80,000 FE), and an oxidizer operation in exactly 74 ticks at
+> 356 FE/t (26,344 FE) against 100 at 200 FE/t (20,000 FE); Energy
+> Upgrades read their raised buffers parsed (213,363 and 106,681 FE);
+> SELFTEST=upgrades-fluid fails naming the observed progress/FE.
+> Package: **606 entries, 390,457 B**, sha256
+> `b235785396f2db8c5493a7c722cf1e08fea12ec3235f8cb543b5b1db7504636e`;
+> at pin `7ec3f5b`; 217 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the Thermal Distillation Tower — FINDINGS item 7's
+remaining capability machine (Tower/TileEntityThermalEvaporationTower
+family: brine → dirty water + salt via heat, needs the fluid +
+chemical capabilities this port now publishes, plus a multiblock
+shape gate). **Why it fits the tier:** a machines-shaped slice on
+capabilities already proven (horizon:fluids tanks, chemical push/pull,
+per-tick fluid semantics from washer/dissolution slices), gated first
+per the parity rule — multiblock formation must be asserted in game,
+not just registration. **In-game assertion:** a formed tower fed brine
+parsed through its fluid tank produces dirty water and salt in parsed
+amounts over one operation at the jar's FE/tick, an unformed or
+wrong-shape control produces nothing, and a
+`SELFTEST=thermal-distillation` flip must fail. Behind it: the
+Digital Miner (deep tier) and the GUI/config/side-config family
+(FINDINGS items 5-6).

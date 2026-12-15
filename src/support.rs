@@ -986,7 +986,9 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
     // port does not draw (recorded as a deviation).
     let key = registrar.block_key(CRYSTALLIZER);
     registrar.block_container(&key, crystallizer_container());
-    registrar.block_energy(&key, machine_battery(CRYSTALLIZER_CAPACITY));
+    // Slice 40: upgrade-dynamic buffer (the crystallizer is a
+    // ProgressMachine; its ticks/FE compose like the shared core).
+    declare_upgraded_energy(registrar, CRYSTALLIZER, CRYSTALLIZER_CAPACITY);
     let kind = registrar
         .block_entity_type(CRYSTALLIZER_TYPE)
         .blocks(&[CRYSTALLIZER_TYPE])
@@ -1033,7 +1035,9 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
     // machines' recorded deviation, applied symmetrically).
     let key = registrar.block_key(OXIDIZER);
     registrar.block_container(&key, oxidizer_container());
-    registrar.block_energy(&key, machine_battery(OXIDIZER_CAPACITY));
+    // Slice 40: upgrade-dynamic buffer (the oxidizer is a
+    // ProgressMachine; its ticks/FE compose like the shared core).
+    declare_upgraded_energy(registrar, OXIDIZER, OXIDIZER_CAPACITY);
     let kind = registrar
         .block_entity_type(OXIDIZER_TYPE)
         .blocks(&[OXIDIZER_TYPE])
@@ -1629,11 +1633,14 @@ const UPGRADES_KEY: &str = "upgrades";
 
 /// Whether this block takes SPEED/ENERGY upgrades: the machines whose tick
 /// runs the shared operation core — the three item machines, the two gas
-/// machines and the factories at every tier. The fluid/chemical-tank machines
-/// (washer, crystallizer, dissolution, oxidizer, infuser, separator,
-/// condensentrator) keep their own per-operation fluid and gas semantics and
-/// are `blocked` for this slice (see `notes.md`); cubes and cables are
-/// storage/transmitters, not upgradeable machines here.
+/// machines and the factories at every tier — plus, since slice 40, the
+/// Chemical Crystallizer and Chemical Oxidizer (the two
+/// `TileEntityProgressMachine` fluid machines, whose ticks scale exactly
+/// like the shared core). The other fluid/chemical-tank machines stay
+/// blocked with precise per-tick symbols (washer, dissolution chamber,
+/// infuser, separator, condensentrator — see `slice40-gate-verdict.log`);
+/// cubes and cables are storage/transmitters, not upgradeable machines
+/// here.
 pub(crate) fn supports_upgrades(id: &str) -> bool {
     matches!(
         id,
@@ -1642,6 +1649,8 @@ pub(crate) fn supports_upgrades(id: &str) -> bool {
             | CRUSHER
             | INJECTION
             | PURIFICATION
+            | CRYSTALLIZER
+            | OXIDIZER
             | SMELTING_FACTORY
             | ENRICHING_FACTORY
             | CRUSHING_FACTORY
@@ -1927,20 +1936,23 @@ pub(crate) fn washer_info_text(
 pub(crate) fn crystallizer_info_text(
     id: &str,
     capacity: i32,
+    ticks: i32,
+    counts: UpgradeCounts,
     machine: Machine,
     tank: &Tank,
     output: &ItemAmount,
 ) -> String {
     format!(
-        "{id}: {}/{} FE, progress {}/{}, input {} x{}, output {} x{}",
+        "{id}: {}/{} FE, progress {}/{}, input {} x{}, output {} x{}{}",
         machine.energy,
         capacity,
         machine.progress,
-        CRYSTALLIZER_TICKS,
+        ticks,
         tank_name(tank),
         tank.amount,
         stack_name(output),
-        output.count
+        output.count,
+        upgrades_segment(counts)
     )
 }
 
@@ -1977,21 +1989,24 @@ pub(crate) fn dissolution_info_text(
 pub(crate) fn oxidizer_info_text(
     id: &str,
     capacity: i32,
+    ticks: i32,
+    counts: UpgradeCounts,
     machine: Machine,
     input: &ItemAmount,
     gas: &Tank,
 ) -> String {
     format!(
-        "{id}: {}/{} FE, progress {}/{}, input {} x{}, output {} {}/{}",
+        "{id}: {}/{} FE, progress {}/{}, input {} x{}, output {} {}/{}{}",
         machine.energy,
         capacity,
         machine.progress,
-        OXIDIZER_TICKS,
+        ticks,
         stack_name(input),
         input.count,
         tank_name(gas),
         gas.amount,
-        OXIDIZER_TANK
+        OXIDIZER_TANK,
+        upgrades_segment(counts)
     )
 }
 
@@ -3245,8 +3260,13 @@ impl BlockEntityPart for CrystallizerPart {
             event.entity.items.resize(2, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
-        let mut machine = read_machine(&saved, CRYSTALLIZER_CAPACITY);
-        machine.progress = machine.progress.clamp(0, (CRYSTALLIZER_TICKS - 1).max(0));
+        // Slice 40: SPEED/ENERGY upgrades compose exactly like the shared
+        // core on this ProgressMachine (operations-per-tick is provably 1
+        // at 200 base ticks): upgraded ticks/FE-per-tick and buffer.
+        let (_, operation, capacity) =
+            upgraded_machine(&saved, CRYSTALLIZER_OPERATION, CRYSTALLIZER_CAPACITY);
+        let mut machine = read_machine(&saved, capacity);
+        machine.progress = machine.progress.clamp(0, (operation.ticks - 1).max(0));
         let mut tank = read_tank(&saved);
         let mut output = slot_stack(&*host, event.entity.items[CRYSTAL_SLOT].as_ref());
         let limit = stack_limit(&*host, &output);
@@ -3263,15 +3283,23 @@ impl BlockEntityPart for CrystallizerPart {
                 &mut event.entity.items,
                 CRYSTALLIZER_ENERGY_SLOT,
                 &mut machine.energy,
-                CRYSTALLIZER_CAPACITY,
+                capacity,
             )
         } else {
             0
         };
-        let pulled = crystallizer_draw(&machine, &mut tank, &output, limit, host, event.pos);
+        let pulled = crystallizer_draw(
+            &machine,
+            operation.usage,
+            &mut tank,
+            &output,
+            limit,
+            host,
+            event.pos,
+        );
         let outcome = process_crystal_tick(
             &mut machine,
-            CRYSTALLIZER_OPERATION,
+            operation,
             &mut tank,
             &mut output,
             limit,
@@ -3333,13 +3361,14 @@ fn crystallizer_neighbour_can_work(
 /// is about to spend — the gas machines' recorded deviation).
 fn crystallizer_draw(
     machine: &Machine,
+    usage: i32,
     tank: &mut Tank,
     output: &ItemAmount,
     limit: u32,
     host: &mut dyn ServerHost,
     pos: [i32; 3],
 ) -> u32 {
-    if machine.energy < CRYSTALLIZER_OPERATION.usage {
+    if machine.energy < usage {
         return 0;
     }
     if let Some((held, _)) = tank.held() {
@@ -3559,8 +3588,13 @@ impl BlockEntityPart for OxidizerPart {
             event.entity.items.resize(2, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
-        let mut machine = read_machine(&saved, OXIDIZER_CAPACITY);
-        machine.progress = machine.progress.clamp(0, (OXIDIZER_TICKS - 1).max(0));
+        // Slice 40: SPEED/ENERGY upgrades compose exactly like the shared
+        // core on this ProgressMachine (operations-per-tick is provably 1
+        // at 100 base ticks): upgraded ticks/FE-per-tick and buffer.
+        let (_, operation, capacity) =
+            upgraded_machine(&saved, OXIDIZER_OPERATION, OXIDIZER_CAPACITY);
+        let mut machine = read_machine(&saved, capacity);
+        machine.progress = machine.progress.clamp(0, (operation.ticks - 1).max(0));
         let mut gas = read_tank(&saved);
         let mut input = slot_stack(&*host, event.entity.items[OXIDIZE_SLOT].as_ref());
         // Slice 36: the energy slot's tablet tops the buffer up before the
@@ -3576,14 +3610,14 @@ impl BlockEntityPart for OxidizerPart {
                 &mut event.entity.items,
                 OXIDIZER_ENERGY_SLOT,
                 &mut machine.energy,
-                OXIDIZER_CAPACITY,
+                capacity,
             )
         } else {
             0
         };
         let outcome = process_oxidize_tick(
             &mut machine,
-            OXIDIZER_OPERATION,
+            operation,
             &mut gas,
             &mut input,
             &oxidizing::recipe_for,
@@ -5760,10 +5794,15 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 .flatten()
                 .as_ref(),
         );
+        // Slice 40: upgraded buffer/ticks like the shared core.
+        let counts = read_upgrades(&saved);
+        let effective = counts.upgraded_capacity(capacity);
         return Some(crystallizer_info_text(
             &id,
-            capacity,
-            read_machine(&saved, capacity),
+            effective,
+            counts.upgraded_ticks(CRYSTALLIZER_TICKS),
+            counts,
+            read_machine(&saved, effective),
             &read_tank(&saved),
             &output,
         ));
@@ -5795,10 +5834,15 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 .flatten()
                 .as_ref(),
         );
+        // Slice 40: upgraded buffer/ticks like the shared core.
+        let counts = read_upgrades(&saved);
+        let effective = counts.upgraded_capacity(capacity);
         return Some(oxidizer_info_text(
             &id,
-            capacity,
-            read_machine(&saved, capacity),
+            effective,
+            counts.upgraded_ticks(OXIDIZER_TICKS),
+            counts,
+            read_machine(&saved, effective),
             &input,
             &read_tank(&saved),
         ));
@@ -6903,6 +6947,8 @@ mod crystallizer_support_tests {
             crystallizer_info_text(
                 CRYSTALLIZER,
                 CRYSTALLIZER_CAPACITY,
+                CRYSTALLIZER_TICKS,
+                UpgradeCounts::default(),
                 Machine {
                     energy: 80_000,
                     progress: 0
@@ -6917,6 +6963,8 @@ mod crystallizer_support_tests {
             crystallizer_info_text(
                 CRYSTALLIZER,
                 CRYSTALLIZER_CAPACITY,
+                CRYSTALLIZER_TICKS,
+                UpgradeCounts::default(),
                 Machine::default(),
                 &Tank::default(),
                 &ItemAmount::default(),
@@ -7366,6 +7414,8 @@ mod upgrade_glue_tests {
             CRUSHER,
             INJECTION,
             PURIFICATION,
+            CRYSTALLIZER,
+            OXIDIZER,
             SMELTING_FACTORY,
             ENRICHING_FACTORY,
             CRUSHING_FACTORY,
@@ -7376,9 +7426,7 @@ mod upgrade_glue_tests {
         }
         for id in [
             WASHER,
-            CRYSTALLIZER,
             DISSOLUTION,
-            OXIDIZER,
             INFUSER,
             SEPARATOR,
             CONDENSENTRATOR,
@@ -7391,6 +7439,62 @@ mod upgrade_glue_tests {
         ] {
             assert!(!supports_upgrades(id), "{id} takes no upgrades this slice");
         }
+    }
+
+    /// Slice 40's gate verdict: the crystallizer and oxidizer are
+    /// `TileEntityProgressMachine`s whose ticks scale with SPEED exactly
+    /// like the shared core (operations-per-tick provably 1 at their base
+    /// ticks), so they take upgrades; the washer, dissolution chamber,
+    /// infuser, separator and condensentrator stay blocked with precise
+    /// per-tick symbols (gate verdict
+    /// `slice40-gate-verdict.log`).
+    #[test]
+    fn the_crystallizer_and_oxidizer_take_upgrades_the_other_fluid_machines_stay_blocked() {
+        assert!(
+            supports_upgrades(CRYSTALLIZER),
+            "crystallizer takes upgrades"
+        );
+        assert!(supports_upgrades(OXIDIZER), "oxidizer takes upgrades");
+        for id in [WASHER, DISSOLUTION, INFUSER, SEPARATOR, CONDENSENTRATOR] {
+            assert!(
+                !supports_upgrades(id),
+                "{id} stays blocked(process_*_tick upgrade semantics)"
+            );
+        }
+        let one_speed = UpgradeCounts {
+            speed: 1,
+            energy: 0,
+        };
+        assert_eq!(
+            one_speed.upgraded_operation(CRYSTALLIZER_OPERATION),
+            Operation {
+                ticks: 149,
+                usage: 712,
+            },
+            "crystallizer 1 speed: 200*10^-1/8 ticks, ceil(400*10^2/8) FE/tick"
+        );
+        assert_eq!(
+            one_speed.upgraded_operation(OXIDIZER_OPERATION),
+            Operation {
+                ticks: 74,
+                usage: 356,
+            },
+            "oxidizer 1 speed: 100*10^-1/8 ticks, ceil(200*10^2/8) FE/tick"
+        );
+        let one_energy = UpgradeCounts {
+            speed: 0,
+            energy: 1,
+        };
+        assert_eq!(
+            one_energy.upgraded_capacity(CRYSTALLIZER_CAPACITY),
+            213_363,
+            "crystallizer buffer at 1 energy upgrade"
+        );
+        assert_eq!(
+            one_energy.upgraded_capacity(OXIDIZER_CAPACITY),
+            106_681,
+            "oxidizer buffer at 1 energy upgrade"
+        );
     }
 }
 
