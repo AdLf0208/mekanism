@@ -51,6 +51,7 @@ use crate::runtime::{
     ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts, UpgradeKind, WASHER_CAPACITY,
     WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER, WashRecipe, clamp_energy,
     condensentrating, condensentrating_can_work, configurator_click, configurator_empty_slots,
+    configurator_toggle_face,
     crushing, crystallizer_pull, crystallizing, crystallizing_can_work, dissolve_pull, dissolving,
     dissolving_can_work, dropper_move, eject_delay_next, eject_output_faces, energy_after_extract,
     energy_after_insert, energy_slot_move, enriching, extract_chemical, face_offset,
@@ -509,6 +510,11 @@ impl EnergyHandler for MachineEnergy {
 
     fn insert(&self, host: &mut dyn ServerHost, _: &Transaction, amount: u32) -> u32 {
         if amount == 0 {
+            return 0;
+        }
+        // Slice 65: a blocked energy face refuses external inserts, as the
+        // fluid/chemical/item tanks refuse theirs.
+        if side_face_blocked(host, &self.side, SIDE_ENERGY_BLOCKED_KEY) {
             return 0;
         }
         let Some(saved) = self.saved(host) else {
@@ -4645,6 +4651,10 @@ const SIDE_CHEMICAL_BLOCKED_KEY: &str = "side_chemical_blocked";
 const SIDE_GAS_BLOCKED_KEY: &str = "side_gas_blocked";
 /// Slice 45: the smelter's blocked item faces.
 const SIDE_ITEM_BLOCKED_KEY: &str = "side_item_blocked";
+/// Slice 65: the blocked energy-input faces. The Configurator's energy mode
+/// is the only writer (upstream sets it in its GUI; this port has no screen),
+/// and the upgradeable machines' [`MachineEnergy`] handler is the reader.
+const SIDE_ENERGY_BLOCKED_KEY: &str = "side_energy_blocked";
 /// Slice 45: the crystallizer's saved redstone mode ordinal
 /// (upstream's `control_type`).
 const REDSTONE_MODE_KEY: &str = "redstone_mode";
@@ -4865,6 +4875,7 @@ fn side_key(transmission: &str) -> &'static str {
         "fluid" => SIDE_FLUID_BLOCKED_KEY,
         "chemical" => SIDE_CHEMICAL_BLOCKED_KEY,
         "item" => SIDE_ITEM_BLOCKED_KEY,
+        "energy" => SIDE_ENERGY_BLOCKED_KEY,
         _ => SIDE_GAS_BLOCKED_KEY,
     }
 }
@@ -10137,8 +10148,9 @@ pub(crate) fn machine_eject_side_set(
 }
 
 // ---------------------------------------------------------------------------
-// Slices 62-63: the Configurator item's clicks
-// (upstream ItemConfigurator.useOn: the side-config branch, then ROTATE)
+// Slices 62-65: the Configurator item's clicks
+// (upstream ItemConfigurator.useOn: the side-config branch, the configurating
+// modes, ROTATE and EMPTY)
 // ---------------------------------------------------------------------------
 
 /// The component the Configurator's saved mode lives in (upstream's
@@ -10296,6 +10308,52 @@ fn configurator_empty(
     acted
 }
 
+/// One Configurator click in a configurating mode (fluids, chemicals,
+/// energy) on the machine at `pos`: the clicked face toggles in the saved
+/// blocked list of the mode's transmission (upstream
+/// `ItemConfigurator.useOn`'s configurating branch: `ConfigInfo.incrementDataType`
+/// on the clicked side; this port's map has two states, so one click is the
+/// toggle). The other transmissions' lists are untouched. Answers whether a
+/// list was written.
+fn configurator_configurate(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    face: &str,
+    mode: ConfiguratorMode,
+) -> bool {
+    let Some(transmission) = mode.transmission() else {
+        return false;
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return false;
+    };
+    if !machine_has_ejector(&id) {
+        return false;
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return false;
+    };
+    let key = side_key(transmission);
+    let current = entity
+        .data(&*host)
+        .map(|saved| read_side_blocked_key(&Tag::Compound(saved), key))
+        .unwrap_or_default();
+    let next = configurator_toggle_face(&current, face);
+    if next == current {
+        return false;
+    }
+    let patch = Compound::from([(
+        key.into(),
+        Tag::List(
+            next.iter()
+                .map(|entry| Tag::String(entry.as_str().into()))
+                .collect(),
+        ),
+    )]);
+    entity.merge_data(&mut *host, patch).is_ok()
+}
+
 /// `/mekanism configurator mode <mode>`: set the held Configurator's saved
 /// mode, the harness stand-in for upstream's radial menu (no screen surface
 /// at this pin). Answers the new mode.
@@ -10309,7 +10367,9 @@ pub(crate) fn set_configurator_mode(
     };
     let mode = mode.strip_prefix("minecraft:").unwrap_or(mode);
     let Some(mode) = ConfiguratorMode::parse(mode) else {
-        return format!("configurator: unknown mode {mode} (items, rotate, empty)");
+        return format!(
+            "configurator: unknown mode {mode} (items, fluids, chemicals, energy, rotate, empty)"
+        );
     };
     let place = ItemPlace::PlayerHand {
         player: player.uuid(),
@@ -10340,11 +10400,14 @@ pub(crate) fn set_configurator_mode(
     }
 }
 
-/// Slices 62-63: the Configurator's plain click on a machine (upstream
+/// Slices 62-65: the Configurator's plain click on a machine (upstream
 /// `ItemConfigurator.useOn`): in the items mode it cycles the clicked side's
-/// saved mode or flips the eject switch while sneaking; in the rotate mode it
-/// points the machine at the clicked side. Any other held item answers `None`,
-/// so the machine's container opens as before.
+/// saved mode or flips the eject switch while sneaking; in the fluids,
+/// chemicals and energy modes it toggles the clicked face in that
+/// transmission's saved map; in the rotate mode it points the machine at the
+/// clicked side; in the empty mode it drops and clears the inventory. Any
+/// other held item answers `None`, so the machine's container opens as
+/// before.
 pub(crate) struct ConfiguratorClick;
 
 #[mod_api::horizon_part]
@@ -10369,21 +10432,19 @@ impl BlockPart for ConfiguratorClick {
             ConfiguratorMode::Rotate => configurator_rotate(host, level, click.pos, face, sneaking),
             ConfiguratorMode::Items => configurator_apply(host, level, click.pos, face, sneaking),
             ConfiguratorMode::Empty => configurator_empty(host, level, click.pos, face),
-            // Slice 65 RED scaffold: the side-configurating modes dispatch
-            // nowhere until their glue lands.
-            ConfiguratorMode::Fluids | ConfiguratorMode::Chemicals | ConfiguratorMode::Energy => {
-                false
-            }
+            mode => configurator_configurate(host, level, click.pos, face, mode),
         };
         acted.then_some(InteractionResult::Success)
     }
 }
 
-/// Slices 62-63: the Configurator's sneak click. Sneaking with a held item
+/// Slices 62-65: the Configurator's sneak click. Sneaking with a held item
 /// makes the block skip its own use behaviour (vanilla's `isSecondaryUseActive`
 /// gate), so the click the block Part cannot see lands here, on the item's
-/// `use_on`: the eject switch flip (items mode) or the opposite-facing rotate
-/// (upstream's `side.getOpposite()` while shift is down).
+/// `use_on`: the eject switch flip (items mode), the opposite-facing rotate
+/// (upstream's `side.getOpposite()` while shift is down), or - as in upstream,
+/// where the plain click only views the side's mode and the sneak click
+/// toggles it - the same transmission toggle the block route runs.
 pub(crate) struct ConfiguratorItem;
 
 #[mod_api::horizon_part]
@@ -10405,10 +10466,7 @@ impl ItemPart for ConfiguratorItem {
             ConfiguratorMode::Rotate => configurator_rotate(host, level, event.pos, face, true),
             ConfiguratorMode::Items => configurator_apply(host, level, event.pos, face, true),
             ConfiguratorMode::Empty => configurator_empty(host, level, event.pos, face),
-            // Slice 65 RED scaffold: see the plain click's arm.
-            ConfiguratorMode::Fluids | ConfiguratorMode::Chemicals | ConfiguratorMode::Energy => {
-                false
-            }
+            mode => configurator_configurate(host, level, event.pos, face, mode),
         };
         acted.then_some(InteractionResult::Success)
     }

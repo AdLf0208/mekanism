@@ -11655,8 +11655,7 @@ pub fn configurator_toggle_face(blocked: &[String], face: &str) -> Vec<String> {
     if !SIDE_FACES.contains(&face) {
         return blocked.to_vec();
     }
-    // RED (slice 65): the toggle is the behaviour the new test drives.
-    blocked.to_vec()
+    side_set_blocked(blocked, face, !side_fluid_blocked(blocked, face))
 }
 
 /// The amount an eject attempt may move out of a tank: what it holds, capped
@@ -11877,6 +11876,9 @@ mod ejector_tests {
     fn configurator_modes_parse_from_their_names() {
         for (text, mode) in [
             ("items", ConfiguratorMode::Items),
+            ("fluids", ConfiguratorMode::Fluids),
+            ("chemicals", ConfiguratorMode::Chemicals),
+            ("energy", ConfiguratorMode::Energy),
             ("rotate", ConfiguratorMode::Rotate),
             ("empty", ConfiguratorMode::Empty),
         ] {
