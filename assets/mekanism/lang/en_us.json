@@ -223,5 +223,8 @@
   "container.mekanism.elite_energy_cube": "Elite Energy Cube",
   "container.mekanism.ultimate_energy_cube": "Ultimate Energy Cube",
   "item.mekanism.energy_tablet": "Energy Tablet",
-  "description.mekanism.energy_tablet": "A hand-held battery that holds up to 1,000,000 FE and moves 5,000 FE a call through horizon:item_energy."
+  "description.mekanism.energy_tablet": "A hand-held battery that holds up to 1,000,000 FE and moves 5,000 FE a call through horizon:item_energy.",
+  "item.mekanism.configurator": "Configurator",
+  "description.mekanism.configurator": "Cycles a machine's eject sides: right-click a face to switch its output mode, sneak-right-click to flip auto-eject.",
+  "tag.item.mekanism.configurators": "Configurators"
 }

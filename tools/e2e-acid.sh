@@ -5,7 +5,7 @@
 # under a loaded slot queue its older timing assertions can trip before the new
 # family's phase. This leg launches the same launcher-built game and runs only
 # the acid chain's control + four phases, with the same SELFTEST=acid flip.
-# It uses the env block `launcher-game.sh env mekanism` exports (GAME, CTL,
+# It uses the env block `hosted workflow env (gh-slice.sh) mekanism` exports (GAME, CTL,
 # SOCK, E2E_TMP, RES) and ends with the `EXIT:<status>` line the log gate reads.
 set -euo pipefail
 exec 1>&2

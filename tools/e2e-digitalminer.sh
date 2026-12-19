@@ -20,7 +20,7 @@
 # SELFTEST=digital-miner flips S3 (expects B to have mined): FAIL +
 # EXIT:1 naming the observed block and buffer.
 #
-# Uses the env block `launcher-game.sh env mekanism` exports (GAME, CTL,
+# Uses the env block `hosted workflow env (gh-slice.sh) mekanism` exports (GAME, CTL,
 # SOCK, E2E_TMP, RES).
 set -euo pipefail
 exec 1>&2

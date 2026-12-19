@@ -169,6 +169,100 @@ impl Hooks for Mod {
             "mekanism miner radius <amount:integer> <pos:block_pos>",
             2,
         ));
+        // Slice 55: the miner's replacement target and eject route (the
+        // same command fallback for upstream's GUI tabs).
+        event.commands.push(Command::op(
+            "mekanism miner replace <block:id> <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism miner replace clear <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism miner eject <mode:id> <pos:block_pos>",
+            2,
+        ));
+        // Slice 57: the shared machine core's eject route and face (the
+        // same command fallback for upstream's GUI side config).
+        event
+            .commands
+            .push(Command::op("mekanism eject <mode:id> <pos:block_pos>", 2));
+        event.commands.push(Command::op(
+            "mekanism eject side <face:id> <pos:block_pos>",
+            2,
+        ));
+        // Slice 61: each side's ejector mode (upstream's DataType side map).
+        event.commands.push(Command::op(
+            "mekanism eject side <face:id> <mode:id> <pos:block_pos>",
+            2,
+        ));
+        // Slice 56: the miner's tag filters and inverse mode (upstream's
+        // MinerTagFilter + inverse toggle, the same command fallback).
+        event.commands.push(Command::op(
+            "mekanism miner whitelist tag <tag:id> <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism miner whitelist untag <tag:id> <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism miner inverse <mode:id> <pos:block_pos>",
+            2,
+        ));
+        // Slice 43: the washer's per-face fluid config — the command
+        // fallback for upstream's GUI side buttons (no custom-screen
+        // surface at this pin; gate verdict in notes).
+        event
+            .commands
+            .push(Command::new("mekanism side list <pos:block_pos>"));
+        event.commands.push(Command::op(
+            "mekanism side fluid <face:id> <mode:id> <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism fluid insert-side <face:id> <amount:integer> <pos:block_pos>",
+            2,
+        ));
+        // Slice 44: side configuration extended per Part — the
+        // crystallizer's chemical faces and the separator/
+        // condensentrator gas faces (same command fallback).
+        event.commands.push(Command::op(
+            "mekanism side chemical <face:id> <mode:id> <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism side gas <face:id> <mode:id> <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism chemical insert-side <face:id> <amount:integer> <chemical:id> <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism chemical drain-side <face:id> <amount:integer> <pos:block_pos>",
+            2,
+        ));
+        // Slice 45: redstone control modes + the smelter's per-face
+        // item config (same command fallback; no custom-screen surface).
+        event.commands.push(Command::op(
+            "mekanism redstone <mode:id> <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism side item <face:id> <mode:id> <pos:block_pos>",
+            2,
+        ));
+        event.commands.push(Command::op(
+            "mekanism item insert-side <face:id> <amount:integer> <item:id> <pos:block_pos>",
+            2,
+        ));
+        // Slice 63: the Configurator's saved mode on the held stack - the
+        // command fallback for upstream's radial menu (no screen surface).
+        event
+            .commands
+            .push(Command::op("mekanism configurator mode <mode:id>", 2));
     }
 
     /// The command bodies. The arguments are parsed and resolved by the
@@ -186,6 +280,13 @@ impl Hooks for Mod {
         let line = match literals.as_slice() {
             ["mekanism", "chemical", "list"] => support::chemical_list(host),
             ["mekanism", "chemical", "dropper"] => support::chemical_dropper(host, event.source),
+            ["mekanism", "configurator", "mode"] => {
+                let Some(CommandArgumentValue::String(mode)) = event.command.argument("mode")
+                else {
+                    return Flow::Continue;
+                };
+                support::set_configurator_mode(host, event.source, mode)
+            }
             literals => {
                 let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos")
                 else {
@@ -346,6 +447,30 @@ impl Hooks for Mod {
                         };
                         support::miner_whitelist_change(host, *pos, block, false)
                     }
+                    ["mekanism", "miner", "whitelist", "tag"] => {
+                        let Some(CommandArgumentValue::String(tag)) = event.command.argument("tag")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let entry = format!("#{tag}");
+                        support::miner_whitelist_change(host, *pos, &entry, true)
+                    }
+                    ["mekanism", "miner", "whitelist", "untag"] => {
+                        let Some(CommandArgumentValue::String(tag)) = event.command.argument("tag")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let entry = format!("#{tag}");
+                        support::miner_whitelist_change(host, *pos, &entry, false)
+                    }
+                    ["mekanism", "miner", "inverse"] => {
+                        let Some(CommandArgumentValue::String(mode)) =
+                            event.command.argument("mode")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::miner_inverse_set(host, *pos, mode)
+                    }
                     ["mekanism", "miner", "whitelist", "clear"] => {
                         support::miner_whitelist_clear(host, *pos)
                     }
@@ -356,6 +481,191 @@ impl Hooks for Mod {
                             return Flow::Continue;
                         };
                         support::miner_radius_set(host, *pos, *amount)
+                    }
+                    ["mekanism", "miner", "replace", "clear"] => {
+                        support::miner_replace_clear(host, *pos)
+                    }
+                    ["mekanism", "miner", "replace"] => {
+                        let Some(CommandArgumentValue::String(block)) =
+                            event.command.argument("block")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::miner_replace_set(host, *pos, block)
+                    }
+                    ["mekanism", "miner", "eject"] => {
+                        let Some(CommandArgumentValue::String(mode)) =
+                            event.command.argument("mode")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::miner_eject_set(host, *pos, mode)
+                    }
+                    ["mekanism", "eject", "side"] => {
+                        let Some(CommandArgumentValue::String(face)) =
+                            event.command.argument("face")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let mode = match event.command.argument("mode") {
+                            Some(CommandArgumentValue::String(mode)) => Some(mode.as_str()),
+                            _ => None,
+                        };
+                        support::machine_eject_side_set(host, *pos, face, mode)
+                    }
+                    ["mekanism", "eject"] => {
+                        let Some(CommandArgumentValue::String(mode)) =
+                            event.command.argument("mode")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::machine_eject_set(host, *pos, mode)
+                    }
+                    ["mekanism", "side", "list"] => support::side_list(host, *pos),
+                    ["mekanism", "side", "fluid"] => {
+                        let Some(CommandArgumentValue::String(face)) =
+                            event.command.argument("face")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let Some(CommandArgumentValue::String(mode)) =
+                            event.command.argument("mode")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::side_fluid_set(host, *pos, face, mode)
+                    }
+                    ["mekanism", "side", "chemical"] => {
+                        let Some(CommandArgumentValue::String(face)) =
+                            event.command.argument("face")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let Some(CommandArgumentValue::String(mode)) =
+                            event.command.argument("mode")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::side_chemical_set(host, *pos, face, mode)
+                    }
+                    ["mekanism", "side", "gas"] => {
+                        let Some(CommandArgumentValue::String(face)) =
+                            event.command.argument("face")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let Some(CommandArgumentValue::String(mode)) =
+                            event.command.argument("mode")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::side_gas_set(host, *pos, face, mode)
+                    }
+                    ["mekanism", "redstone"] => {
+                        let Some(CommandArgumentValue::String(mode)) =
+                            event.command.argument("mode")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::redstone_set(host, *pos, mode)
+                    }
+                    ["mekanism", "side", "item"] => {
+                        let Some(CommandArgumentValue::String(face)) =
+                            event.command.argument("face")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let Some(CommandArgumentValue::String(mode)) =
+                            event.command.argument("mode")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::side_item_set(host, *pos, face, mode)
+                    }
+                    ["mekanism", "item", "insert-side"] => {
+                        let Some(CommandArgumentValue::String(face)) =
+                            event.command.argument("face")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let Some(CommandArgumentValue::Integer(amount)) =
+                            event.command.argument("amount")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let Some(CommandArgumentValue::String(item)) =
+                            event.command.argument("item")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::item_insert_side(
+                            host,
+                            *pos,
+                            face,
+                            item,
+                            u32::try_from(*amount).unwrap_or(0),
+                        )
+                    }
+                    ["mekanism", "chemical", "insert-side"] => {
+                        let Some(CommandArgumentValue::String(face)) =
+                            event.command.argument("face")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let Some(CommandArgumentValue::Integer(amount)) =
+                            event.command.argument("amount")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let Some(CommandArgumentValue::String(chemical)) =
+                            event.command.argument("chemical")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::chemical_insert_side(
+                            host,
+                            *pos,
+                            face,
+                            chemical,
+                            u32::try_from(*amount).unwrap_or(0),
+                        )
+                    }
+                    ["mekanism", "chemical", "drain-side"] => {
+                        let Some(CommandArgumentValue::String(face)) =
+                            event.command.argument("face")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let Some(CommandArgumentValue::Integer(amount)) =
+                            event.command.argument("amount")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::chemical_drain_side(
+                            host,
+                            event.source,
+                            *pos,
+                            face,
+                            u32::try_from(*amount).unwrap_or(0),
+                        )
+                    }
+                    ["mekanism", "fluid", "insert-side"] => {
+                        let Some(CommandArgumentValue::String(face)) =
+                            event.command.argument("face")
+                        else {
+                            return Flow::Continue;
+                        };
+                        let Some(CommandArgumentValue::Integer(amount)) =
+                            event.command.argument("amount")
+                        else {
+                            return Flow::Continue;
+                        };
+                        support::fluid_insert_side(
+                            host,
+                            *pos,
+                            face,
+                            u32::try_from(*amount).unwrap_or(0),
+                        )
                     }
                     _ => return Flow::Continue,
                 }

@@ -6,7 +6,7 @@
 # tick, a no-cable control). SELFTEST=cubes (or 1) omits the advanced cable
 # at X3, so the first step assertion fails: FAIL + EXIT:1.
 #
-# Uses the env block `launcher-game.sh env mekanism` exports (GAME, CTL,
+# Uses the env block `hosted workflow env (gh-slice.sh) mekanism` exports (GAME, CTL,
 # SOCK, E2E_TMP, RES). The agent died on the first full-leg attempt at X4
 # (06:48): an unfrozen shell read spans several ticks, so this leg freezes
 # the game and steps it, which makes every read exact.

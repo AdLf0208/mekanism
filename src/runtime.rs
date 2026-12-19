@@ -9914,11 +9914,86 @@ pub fn miner_offset(index: u32, diameter: i32) -> (i32, i32, i32) {
     )
 }
 
-/// Whether `block_id` is on the miner's whitelist (exact-id subset of
-/// upstream's MinerFilter set; an empty id never matches).
+/// Whether a saved filter entry names a block tag (`#c:ores/iron`) rather
+/// than one block id (upstream's `MinerTagFilter` vs `MinerItemStackFilter`,
+/// which share the miner's filter list).
 #[must_use]
-pub fn miner_matches(whitelist: &[String], block_id: &str) -> bool {
-    !block_id.is_empty() && whitelist.iter().any(|id| id == block_id)
+pub fn miner_entry_is_tag(entry: &str) -> bool {
+    entry.starts_with('#')
+}
+
+/// The name an entry matches on: the tag name without its `#`, or the id.
+#[must_use]
+pub fn miner_entry_name(entry: &str) -> &str {
+    entry.strip_prefix('#').unwrap_or(entry)
+}
+
+/// `WildcardMatcher.matches` as the tag filter uses it: case-insensitive and
+/// anchored; `*` matches any run, `?` one character and `#` one digit.
+#[must_use]
+pub fn miner_glob_matches(pattern: &str, text: &str) -> bool {
+    let pattern: Vec<char> = pattern.to_lowercase().chars().collect();
+    let text: Vec<char> = text.to_lowercase().chars().collect();
+    let (mut p, mut t) = (0, 0);
+    let mut star: Option<usize> = None;
+    let mut mark = 0;
+    while t < text.len() {
+        if p < pattern.len() {
+            let matches = match pattern[p] {
+                '*' => false,
+                '?' => true,
+                '#' => text[t].is_ascii_digit(),
+                c => c == text[t],
+            };
+            if matches {
+                p += 1;
+                t += 1;
+                continue;
+            }
+            if pattern[p] == '*' {
+                star = Some(p);
+                p += 1;
+                mark = t;
+                continue;
+            }
+        }
+        if let Some(s) = star {
+            p = s + 1;
+            mark += 1;
+            t = mark;
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|&c| c == '*')
+}
+
+/// Whether a block matches the miner's saved whitelist: an exact entry by
+/// id, a `#tag` entry by one of the block's merged tags (wildcards allowed,
+/// upstream `MinerTagFilter.canFilter`). An empty id never matches.
+#[must_use]
+pub fn miner_matches(whitelist: &[String], block_id: &str, block_tags: &[String]) -> bool {
+    if block_id.is_empty() {
+        return false;
+    }
+    whitelist.iter().any(|entry| {
+        if miner_entry_is_tag(entry) {
+            let pattern = miner_entry_name(entry);
+            block_tags
+                .iter()
+                .any(|tag| miner_glob_matches(pattern, tag))
+        } else {
+            entry == block_id
+        }
+    })
+}
+
+/// Upstream `ThreadMinerSearch`'s acceptance: `inverse == (matchingFilter ==
+/// null)` - a matched block mines in normal mode, an unmatched one in
+/// inverse mode.
+#[must_use]
+pub fn miner_accepts(inverse: bool, matched: bool) -> bool {
+    inverse != matched
 }
 
 /// Whether the saved tick counter (ticks since the last attempt,
@@ -9970,6 +10045,53 @@ pub fn miner_insert_drops(slots: &mut [ItemAmount], drops: &[ItemAmount]) -> Vec
     leftovers
 }
 
+/// The first main slot holding `replace_item` with a positive count: the
+/// stack upstream `TileEntityDigitalMiner.getReplace` spends for a
+/// replacement placement. An empty id never matches (no replacement
+/// configured), and slots are scanned in order, as upstream scans
+/// `mainSlots`.
+#[must_use]
+pub fn miner_replace_slot(slots: &[ItemAmount], replace_item: &str) -> Option<usize> {
+    if replace_item.is_empty() {
+        return None;
+    }
+    slots
+        .iter()
+        .position(|slot| !slot.is_empty() && slot.item == replace_item)
+}
+
+/// Spend one `replace_item` from the slot [`miner_replace_slot`] names
+/// (upstream `getReplace`'s `shrinkStack(1, EXECUTE)`); the slot empties
+/// when its last item is spent. Answers whether one was spent.
+pub fn miner_consume_replace(slots: &mut [ItemAmount], replace_item: &str) -> bool {
+    let Some(index) = miner_replace_slot(slots, replace_item) else {
+        return false;
+    };
+    let slot = &mut slots[index];
+    slot.count = slot.count.saturating_sub(1);
+    if slot.count == 0 {
+        *slot = ItemAmount::default();
+    }
+    true
+}
+
+/// `MekanismUtils.TICKS_PER_HALF_SECOND`: the eject attempt's reload, in
+/// ticks (upstream `delayTicks = MekanismUtils.TICKS_PER_HALF_SECOND` on the
+/// Digital Miner and in `TileComponentEjector.outputItems`).
+pub const EJECT_DELAY_TICKS: i32 = 10;
+
+/// The eject delay's next step (upstream's `delayTicks`): at rest (0) an
+/// eject attempt runs and the delay reloads; otherwise it only counts
+/// down. Answers (attempt now, next delay).
+#[must_use]
+pub fn eject_delay_next(delay: i32) -> (bool, i32) {
+    if delay <= 0 {
+        (true, EJECT_DELAY_TICKS)
+    } else {
+        (false, delay - 1)
+    }
+}
+
 #[cfg(test)]
 mod miner_tests {
     use super::*;
@@ -10006,10 +10128,71 @@ mod miner_tests {
             "minecraft:iron_ore".to_owned(),
             "minecraft:gold_ore".to_owned(),
         ];
-        assert!(miner_matches(&whitelist, "minecraft:iron_ore"));
-        assert!(!miner_matches(&whitelist, "minecraft:stone"));
-        assert!(!miner_matches(&whitelist, ""));
-        assert!(!miner_matches(&[], "minecraft:iron_ore"));
+        assert!(miner_matches(&whitelist, "minecraft:iron_ore", &[]));
+        assert!(!miner_matches(&whitelist, "minecraft:stone", &[]));
+        assert!(!miner_matches(&whitelist, "", &[]));
+        assert!(!miner_matches(&[], "minecraft:iron_ore", &[]));
+    }
+
+    /// Slice 56: one saved whitelist holds exact ids and `#tag` entries
+    /// (upstream's MinerItemStackFilter and MinerTagFilter side by side); a
+    /// tag entry matches any of the block's merged tags, an id stays exact.
+    #[test]
+    fn tag_entries_match_a_block_merged_tags_and_ids_stay_exact() {
+        let filters = vec!["minecraft:gold_ore".to_owned(), "#c:ores/iron".to_owned()];
+        let iron_tags = vec!["c:ores/iron".to_owned(), "minecraft:iron_ores".to_owned()];
+        assert!(miner_matches(&filters, "minecraft:iron_ore", &iron_tags));
+        assert!(miner_matches(&filters, "minecraft:gold_ore", &[]));
+        assert!(!miner_matches(
+            &filters,
+            "minecraft:copper_ore",
+            &["c:ores/copper".to_owned()]
+        ));
+        assert!(
+            !miner_matches(&filters, "minecraft:iron_ore", &[]),
+            "no tag read, no tag match"
+        );
+        assert!(
+            miner_matches(
+                &["#c:ingots/*".to_owned()],
+                "minecraft:iron_block",
+                &["c:ingots/iron".to_owned()]
+            ),
+            "a tag entry carries upstream's wildcard"
+        );
+    }
+
+    /// Slice 56: upstream's `ThreadMinerSearch` acceptance is
+    /// `inverse == (matchingFilter == null)`.
+    #[test]
+    fn inverse_mode_mines_everything_the_filters_do_not_match() {
+        assert!(miner_accepts(false, true), "a matched block mines");
+        assert!(!miner_accepts(false, false), "an unmatched block stays");
+        assert!(miner_accepts(true, false), "inverse mines the unmatched");
+        assert!(!miner_accepts(true, true), "inverse skips the matched");
+    }
+
+    /// Slice 56: a `#` prefix is the tag syntax, as vanilla writes tags.
+    #[test]
+    fn a_hash_entry_is_a_tag_and_a_bare_entry_an_id() {
+        assert!(miner_entry_is_tag("#c:ores/iron"));
+        assert!(!miner_entry_is_tag("c:ores/iron"));
+        assert_eq!(miner_entry_name("#c:ores/iron"), "c:ores/iron");
+        assert_eq!(miner_entry_name("minecraft:iron_ore"), "minecraft:iron_ore");
+    }
+
+    /// Slice 56: `WildcardMatcher.matches` semantics used by the tag filter.
+    #[test]
+    fn the_tag_wildcard_matches_like_upstream() {
+        assert!(miner_glob_matches("c:ores/*", "c:ores/iron"));
+        assert!(miner_glob_matches("*:ores/iron", "c:ores/iron"));
+        assert!(!miner_glob_matches("c:ores/*", "c:raw_materials/iron"));
+        assert!(miner_glob_matches("c:ores/ir?n", "c:ores/iron"));
+        assert!(
+            miner_glob_matches("C:ORES/IRON", "c:ores/iron"),
+            "case-insensitive as WildcardMatcher"
+        );
+        assert!(!miner_glob_matches("c:ores/iron", "c:ores/iron_ore"));
     }
 
     #[test]
@@ -10070,6 +10253,258 @@ mod miner_tests {
                 ItemAmount::new("minecraft:raw_gold", 64),
                 ItemAmount::new("minecraft:raw_gold", 1)
             ]
+        );
+    }
+
+    /// Slice 55: upstream `getReplace` scans the main slots for a stack of
+    /// the configured replacement item and shrinks it by one; no matching
+    /// stack means no placement (the missing-stack refusal).
+    #[test]
+    fn replacement_uses_the_saved_matching_stack_and_consumes_one() {
+        let mut slots = vec![ItemAmount::default(); MINER_SLOTS];
+        slots[3] = ItemAmount::new("minecraft:cobblestone", 2);
+        assert_eq!(miner_replace_slot(&slots, "minecraft:cobblestone"), Some(3));
+        assert_eq!(miner_replace_slot(&slots, "minecraft:stone"), None);
+        assert_eq!(miner_replace_slot(&slots, ""), None);
+        assert!(miner_consume_replace(&mut slots, "minecraft:cobblestone"));
+        assert_eq!(
+            slots[3],
+            ItemAmount::new("minecraft:cobblestone", 1),
+            "one replacement item was spent"
+        );
+        assert!(miner_consume_replace(&mut slots, "minecraft:cobblestone"));
+        assert_eq!(slots[3], ItemAmount::default(), "the emptied slot clears");
+        assert!(!miner_consume_replace(&mut slots, "minecraft:cobblestone"));
+    }
+
+    /// Slice 55: upstream `TileEntityDigitalMiner`'s `delayTicks`
+    /// (`TICKS_PER_HALF_SECOND` = 10): an eject attempt at 0 reloads 10 and
+    /// the next ten ticks count 10 -> 0 before the following attempt.
+    #[test]
+    fn eject_delay_attempts_at_zero_and_reloads_ten_ticks() {
+        assert_eq!(EJECT_DELAY_TICKS, 10);
+        let (attempt, mut delay) = eject_delay_next(0);
+        assert!(attempt, "delay 0 attempts the eject");
+        assert_eq!(delay, 10);
+        for expected in (1..=10).rev() {
+            let (attempt, next) = eject_delay_next(delay);
+            assert!(!attempt, "delay {delay} only counts down");
+            assert_eq!(next, expected - 1);
+            delay = next;
+        }
+        assert_eq!(
+            eject_delay_next(delay),
+            (true, EJECT_DELAY_TICKS),
+            "the delay reaching 0 attempts again"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Slice 43: side configuration (washer fluid faces — landed subset)
+// ---------------------------------------------------------------------------
+
+/// The six faces in canonical (Direction::ALL) order, by the names the
+/// `/mekanism side` commands take.
+pub const SIDE_FACES: [&str; 6] = ["down", "up", "north", "south", "west", "east"];
+
+/// Whether fluid input on `face` is blocked by the saved
+/// `side_fluid_blocked` list (an absent/unknown face name is never
+/// blocked — the unconfigured default is every face open, upstream's
+/// default side config for this tank).
+#[must_use]
+pub fn side_fluid_blocked(blocked: &[String], face: &str) -> bool {
+    SIDE_FACES.contains(&face) && blocked.iter().any(|entry| entry == face)
+}
+
+/// The blocked list after setting `face` blocked or input, in canonical
+/// face order (an unknown face name changes nothing; setting is
+/// idempotent).
+#[must_use]
+pub fn side_set_blocked(blocked: &[String], face: &str, is_blocked: bool) -> Vec<String> {
+    if !SIDE_FACES.contains(&face) {
+        return blocked.to_vec();
+    }
+    SIDE_FACES
+        .iter()
+        .filter(|candidate| {
+            (**candidate == face && is_blocked)
+                || (**candidate != face && blocked.iter().any(|entry| entry == *candidate))
+        })
+        .map(|face| (*face).to_owned())
+        .collect()
+}
+
+#[cfg(test)]
+mod sideconfig_tests {
+    use super::*;
+
+    #[test]
+    fn an_unconfigured_washer_takes_fluid_on_every_face() {
+        for face in SIDE_FACES {
+            assert!(
+                !side_fluid_blocked(&[], face),
+                "{face} is open with no saved config"
+            );
+        }
+    }
+
+    #[test]
+    fn blocking_a_face_blocks_only_that_face() {
+        let blocked = side_set_blocked(&[], "east", true);
+        assert!(side_fluid_blocked(&blocked, "east"));
+        for face in SIDE_FACES {
+            if face != "east" {
+                assert!(!side_fluid_blocked(&blocked, face), "{face} stays open");
+            }
+        }
+        let reopened = side_set_blocked(&blocked, "east", false);
+        assert!(!side_fluid_blocked(&reopened, "east"), "east reopened");
+        assert!(reopened.is_empty());
+    }
+
+    #[test]
+    fn the_blocked_list_is_canonical_and_unknown_faces_are_ignored() {
+        let blocked = side_set_blocked(&[], "west", true);
+        let blocked = side_set_blocked(&blocked, "down", true);
+        assert_eq!(blocked, ["down", "west"]);
+        assert_eq!(
+            side_set_blocked(&blocked, "sideways", true),
+            blocked,
+            "an unknown face name changes nothing"
+        );
+        assert_eq!(
+            side_set_blocked(&blocked, "west", true),
+            blocked,
+            "idempotent"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Slice 45: redstone control modes (upstream IRedstoneControl$RedstoneControl)
+// ---------------------------------------------------------------------------
+
+/// Upstream's redstone control mode (`IRedstoneControl$RedstoneControl`,
+/// ordinals 0–3 in declaration order): whether a machine may function this
+/// tick given the neighbour signal now and last tick (`TileEntityMekanism.
+/// isRedstoneActivated`). The saved ordinal a port writes is this order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RedstoneMode {
+    /// Always activated; the signal is ignored (upstream's default).
+    Disabled,
+    /// Activated only while a neighbour signal is present.
+    High,
+    /// Activated only while no neighbour signal is present.
+    Low,
+    /// Activated for the one tick the signal rises.
+    Pulse,
+}
+
+impl RedstoneMode {
+    /// The command/`info` name (upstream's lowercase serialized name).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            RedstoneMode::Disabled => "disabled",
+            RedstoneMode::High => "high",
+            RedstoneMode::Low => "low",
+            RedstoneMode::Pulse => "pulse",
+        }
+    }
+
+    /// The mode a command word names (`disabled|high|low|pulse`).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<RedstoneMode> {
+        match name {
+            "disabled" => Some(RedstoneMode::Disabled),
+            "high" => Some(RedstoneMode::High),
+            "low" => Some(RedstoneMode::Low),
+            "pulse" => Some(RedstoneMode::Pulse),
+            _ => None,
+        }
+    }
+
+    /// The saved ordinal (upstream declaration order).
+    #[must_use]
+    pub fn ordinal(self) -> i32 {
+        match self {
+            RedstoneMode::Disabled => 0,
+            RedstoneMode::High => 1,
+            RedstoneMode::Low => 2,
+            RedstoneMode::Pulse => 3,
+        }
+    }
+
+    /// The mode a saved ordinal reads back as; unknown reads upstream's
+    /// default (`DISABLED`).
+    #[must_use]
+    pub fn from_ordinal(ordinal: i32) -> RedstoneMode {
+        match ordinal {
+            1 => RedstoneMode::High,
+            2 => RedstoneMode::Low,
+            3 => RedstoneMode::Pulse,
+            _ => RedstoneMode::Disabled,
+        }
+    }
+
+    /// Whether the machine may function this tick (`isRedstoneActivated`):
+    /// `powered` is this tick's neighbour signal, `was_powered` last tick's
+    /// (pulse's rising edge).
+    #[must_use]
+    pub fn enabled(self, powered: bool, was_powered: bool) -> bool {
+        match self {
+            RedstoneMode::Disabled => true,
+            RedstoneMode::High => powered,
+            RedstoneMode::Low => !powered,
+            RedstoneMode::Pulse => powered && !was_powered,
+        }
+    }
+}
+
+#[cfg(test)]
+mod redstone_tests {
+    use super::*;
+
+    #[test]
+    fn upstream_mode_semantics_hold_at_every_boundary() {
+        // DISABLED: always activated, signal irrelevant.
+        assert!(RedstoneMode::Disabled.enabled(false, false));
+        assert!(RedstoneMode::Disabled.enabled(true, true));
+        // HIGH: activated iff powered this tick.
+        assert!(!RedstoneMode::High.enabled(false, false));
+        assert!(RedstoneMode::High.enabled(true, false));
+        assert!(RedstoneMode::High.enabled(true, true));
+        // LOW: activated iff not powered.
+        assert!(RedstoneMode::Low.enabled(false, false));
+        assert!(!RedstoneMode::Low.enabled(true, false));
+        // PULSE: only the rising edge (powered now, not last tick).
+        assert!(!RedstoneMode::Pulse.enabled(false, false));
+        assert!(RedstoneMode::Pulse.enabled(true, false));
+        assert!(
+            !RedstoneMode::Pulse.enabled(true, true),
+            "held signal: no pulse"
+        );
+    }
+
+    #[test]
+    fn modes_round_trip_names_and_ordinals() {
+        for (mode, name, ordinal) in [
+            (RedstoneMode::Disabled, "disabled", 0),
+            (RedstoneMode::High, "high", 1),
+            (RedstoneMode::Low, "low", 2),
+            (RedstoneMode::Pulse, "pulse", 3),
+        ] {
+            assert_eq!(RedstoneMode::from_name(name), Some(mode), "{name}");
+            assert_eq!(mode.name(), name);
+            assert_eq!(mode.ordinal(), ordinal);
+            assert_eq!(RedstoneMode::from_ordinal(ordinal), mode);
+        }
+        assert_eq!(RedstoneMode::from_name("sideways"), None);
+        assert_eq!(
+            RedstoneMode::from_ordinal(9),
+            RedstoneMode::Disabled,
+            "an unknown saved ordinal reads as upstream's default"
         );
     }
 }
@@ -10930,6 +11365,617 @@ mod metallurgic_tests {
         assert_eq!(
             infusing_pull(&recipe, &Tank::new("mekanism:diamond", 20)),
             None
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Slice 57: the machine core's ejector route (upstream IEjector)
+// ---------------------------------------------------------------------------
+
+/// The face an eject route targets: a saved face when it is one of
+/// [`SIDE_FACES`], else the machine's back face (the side opposite its
+/// `facing`), else `north` when the block carries no facing property.
+#[must_use]
+pub fn eject_target_face(saved: Option<&str>, facing: Option<&str>) -> String {
+    if let Some(face) = saved
+        && SIDE_FACES.contains(&face)
+    {
+        return face.to_owned();
+    }
+    facing.and_then(opposite_face).unwrap_or("north").to_owned()
+}
+
+/// The opposite of a canonical face name, or `None` for a non-face.
+fn opposite_face(face: &str) -> Option<&'static str> {
+    Some(match face {
+        "down" => "up",
+        "up" => "down",
+        "north" => "south",
+        "south" => "north",
+        "west" => "east",
+        "east" => "west",
+        _ => return None,
+    })
+}
+
+/// One side's mode in the ejector's saved map: upstream's `DataType` as the
+/// eject route reads it - a side the machine outputs to (`OUTPUT`), one
+/// reserved for input (`INPUT`, saved for readback parity), or nothing
+/// (`NONE`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EjectSideMode {
+    Input,
+    Output,
+    None,
+}
+
+impl EjectSideMode {
+    /// Parse a saved/command name (`input`, `output`, `none`).
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "input" => Self::Input,
+            "output" => Self::Output,
+            "none" => Self::None,
+            _ => return None,
+        })
+    }
+
+    /// The name saved and printed for this mode.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Input => "input",
+            Self::Output => "output",
+            Self::None => "none",
+        }
+    }
+}
+
+/// The faces an eject attempt pushes to: every saved face whose mode is
+/// [`EjectSideMode::Output`], in [`SIDE_FACES`] order; with no saved map, the
+/// machine's one default face ([`eject_target_face`], its back face), so a
+/// machine that never configured a side behaves exactly as slices 57-60.
+#[must_use]
+pub fn eject_output_faces(saved: &[(String, EjectSideMode)], facing: Option<&str>) -> Vec<String> {
+    if saved.is_empty() {
+        return vec![eject_target_face(None, facing)];
+    }
+    SIDE_FACES
+        .iter()
+        .copied()
+        .filter(|face| {
+            saved.iter().any(|(saved_face, mode)| {
+                saved_face.as_str() == *face && *mode == EjectSideMode::Output
+            })
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Set one side's mode in the saved map, keeping every other side and the
+/// [`SIDE_FACES`] order; a face that is not a canonical name changes nothing.
+pub fn eject_side_map_set(map: &mut Vec<(String, EjectSideMode)>, face: &str, mode: EjectSideMode) {
+    if !SIDE_FACES.contains(&face) {
+        return;
+    }
+    if let Some(entry) = map
+        .iter_mut()
+        .find(|(saved_face, _)| saved_face.as_str() == face)
+    {
+        entry.1 = mode;
+        return;
+    }
+    map.push((face.to_owned(), mode));
+    map.sort_by_key(|(saved_face, _)| {
+        SIDE_FACES
+            .iter()
+            .position(|face| *face == saved_face.as_str())
+            .unwrap_or(SIDE_FACES.len())
+    });
+}
+
+/// The output slots an eject attempt drains on a factory: every process's
+/// output slot, in process order (upstream `TileComponentEjector.outputItems`
+/// ejects every exposed output slot of the ejecting inventory, and a
+/// factory's exposed outputs are its process output slots).
+#[must_use]
+pub fn factory_eject_slots(processes: usize) -> core::ops::Range<usize> {
+    processes..processes * 2
+}
+
+/// What one Configurator click does to a machine's saved ejector settings
+/// (upstream `ItemConfigurator.useOn`'s side-config branch, over this port's
+/// saved map and switch).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConfiguratorAction {
+    /// Set one side's mode.
+    SetSide {
+        /// The clicked side.
+        face: String,
+        /// The mode the click leaves it in.
+        mode: EjectSideMode,
+    },
+    /// Flip the eject switch to `on`.
+    SetEject {
+        /// Whether the switch ends on.
+        on: bool,
+    },
+}
+
+/// The action of one Configurator click on a machine at `face`: a plain click
+/// cycles the clicked side - a side saved [`EjectSideMode::Output`] stops, any
+/// other (none, input or never saved) starts outputting, the modes this port's
+/// eject route acts on - while a sneak click flips the eject switch
+/// (upstream's ejector toggle, which lives in its GUI). `None` for a name that
+/// is not a canonical side.
+#[must_use]
+pub fn configurator_click(
+    face: &str,
+    sneaking: bool,
+    sides: &[(String, EjectSideMode)],
+    ejecting: bool,
+) -> Option<ConfiguratorAction> {
+    if !SIDE_FACES.contains(&face) {
+        return None;
+    }
+    if sneaking {
+        return Some(ConfiguratorAction::SetEject { on: !ejecting });
+    }
+    let current = sides
+        .iter()
+        .find(|(saved, _)| saved == face)
+        .map(|(_, mode)| *mode);
+    let mode = match current {
+        Some(EjectSideMode::Output) => EjectSideMode::None,
+        _ => EjectSideMode::Output,
+    };
+    Some(ConfiguratorAction::SetSide {
+        face: face.to_owned(),
+        mode,
+    })
+}
+
+/// The Configurator's saved mode on the held stack (upstream
+/// `ItemConfigurator.ConfiguratorMode`), the subset this port ships: the
+/// side-configuring click (slice 62), the fluids/chemicals/energy side
+/// configurating modes (slice 65), ROTATE (slice 63) and EMPTY (slice 64).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfiguratorMode {
+    /// Upstream's `CONFIGURATE_ITEMS`: the click cycles the clicked side's
+    /// saved eject mode (this port's slice-62 rule).
+    Items,
+    /// Upstream's `CONFIGURATE_FLUIDS`: the click toggles the clicked face in
+    /// the saved fluid-side map.
+    Fluids,
+    /// Upstream's `CONFIGURATE_CHEMICALS`: the same toggle on the
+    /// chemical-side map.
+    Chemicals,
+    /// Upstream's `CONFIGURATE_ENERGY`: the same toggle on the energy-side
+    /// map.
+    Energy,
+    /// Upstream's `ROTATE`: the click points the machine at the clicked side.
+    Rotate,
+    /// Upstream's `EMPTY`: the click drops and clears every non-empty slot.
+    Empty,
+}
+
+impl ConfiguratorMode {
+    /// The mode's saved name.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Items => "items",
+            Self::Fluids => "fluids",
+            Self::Chemicals => "chemicals",
+            Self::Energy => "energy",
+            Self::Rotate => "rotate",
+            Self::Empty => "empty",
+        }
+    }
+
+    /// The mode a saved name is, or `None` for an unknown one.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        [
+            Self::Items,
+            Self::Fluids,
+            Self::Chemicals,
+            Self::Energy,
+            Self::Rotate,
+            Self::Empty,
+        ]
+        .into_iter()
+        .find(|mode| mode.as_str() == text)
+    }
+
+    /// The side-config transmission this mode configures on the clicked
+    /// machine (upstream `ConfiguratorMode.getTransmission`), or `None` for
+    /// the modes that act on something else (items' eject map, rotate,
+    /// empty). Upstream's `CONFIGURATE_HEAT` has no target in this port - the
+    /// pin publishes no heat capability - and is recorded
+    /// `blocked(no-heat-capability)`.
+    #[must_use]
+    pub fn transmission(self) -> Option<&'static str> {
+        match self {
+            Self::Fluids => Some("fluid"),
+            Self::Chemicals => Some("chemical"),
+            Self::Energy => Some("energy"),
+            Self::Items | Self::Rotate | Self::Empty => None,
+        }
+    }
+
+    /// The mode a stack with no saved mode acts in (upstream's default
+    /// component value, `CONFIGURATE_ITEMS`).
+    #[must_use]
+    pub fn default_mode() -> Self {
+        Self::Items
+    }
+}
+
+/// The facing one Configurator ROTATE click leaves a machine at (upstream
+/// `ItemConfigurator`'s ROTATE branch: `setFacing(side.getOpposite() when
+/// sneaking, else side)`), or `None` for a name that is not a canonical face.
+#[must_use]
+pub fn rotate_facing(face: &str, sneaking: bool) -> Option<&'static str> {
+    let [x, y, z] = face_offset(face)?;
+    let target = if sneaking { [-x, -y, -z] } else { [x, y, z] };
+    SIDE_FACES
+        .into_iter()
+        .find(|candidate| face_offset(candidate) == Some(target))
+}
+
+/// The non-empty slots an EMPTY-mode Configurator click drops at the clicked
+/// side and clears (upstream `ItemConfigurator.useOn`'s EMPTY branch: it walks
+/// the machine's whole inventory, not one side's, drops each stack and sets
+/// every dropped slot empty), in slot order.
+#[must_use]
+pub fn configurator_empty_slots(contents: &[Option<ItemAmount>]) -> Vec<(usize, ItemAmount)> {
+    contents
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, stack)| {
+            stack
+                .clone()
+                .filter(|stack| !stack.is_empty())
+                .map(|stack| (slot, stack))
+        })
+        .collect()
+}
+
+/// The blocked list after one Configurator click in a configurating mode
+/// (fluids, chemicals, energy): the clicked face toggles between blocked and
+/// input (an unsaved face is blocked first), kept in canonical face order.
+/// Upstream `ConfigInfo.incrementDataType` cycles the side's `DataType`; this
+/// port's saved map has two states, so one click is the toggle. An unknown
+/// face name changes nothing.
+#[must_use]
+pub fn configurator_toggle_face(blocked: &[String], face: &str) -> Vec<String> {
+    if !SIDE_FACES.contains(&face) {
+        return blocked.to_vec();
+    }
+    // RED (slice 65): the toggle is the behaviour the new test drives.
+    blocked.to_vec()
+}
+
+/// The amount an eject attempt may move out of a tank: what it holds, capped
+/// by the capacity it is offered into (a saved amount can outlive a capacity
+/// change; upstream moves the tank's stack, never more than the tank takes).
+#[must_use]
+pub fn tank_eject_amount(held: u32, capacity: u32) -> u32 {
+    held.min(capacity)
+}
+
+/// The unit offset of a canonical face name ([`SIDE_FACES`] order), or
+/// `None` for a name that is not a face.
+#[must_use]
+pub fn face_offset(face: &str) -> Option<[i32; 3]> {
+    Some(match face {
+        "down" => [0, -1, 0],
+        "up" => [0, 1, 0],
+        "north" => [0, 0, -1],
+        "south" => [0, 0, 1],
+        "west" => [-1, 0, 0],
+        "east" => [1, 0, 0],
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod ejector_tests {
+    use super::*;
+
+    /// Slice 57: the eject face is the saved side when valid, else the
+    /// machine's back face (opposite its facing), else north.
+    #[test]
+    fn the_eject_face_is_the_saved_side_or_the_back_face() {
+        assert_eq!(eject_target_face(None, Some("north")), "south");
+        assert_eq!(eject_target_face(Some("east"), Some("north")), "east");
+        assert_eq!(eject_target_face(Some("bogus"), Some("west")), "east");
+        assert_eq!(eject_target_face(None, Some("up")), "down");
+        assert_eq!(eject_target_face(None, None), "north");
+    }
+
+    /// Slice 58: a factory's eject attempt drains every process output slot
+    /// (the inputs come first, one output per process after them).
+    #[test]
+    fn a_factory_ejects_every_process_output() {
+        assert_eq!(
+            factory_eject_slots(3).collect::<Vec<_>>(),
+            vec![3, 4, 5],
+            "the basic tier's three outputs follow its three inputs"
+        );
+        assert_eq!(
+            factory_eject_slots(5).collect::<Vec<_>>(),
+            vec![5, 6, 7, 8, 9],
+            "the advanced tier's five"
+        );
+        assert_eq!(
+            factory_eject_slots(9).collect::<Vec<_>>(),
+            (9..18).collect::<Vec<_>>(),
+            "the ultimate tier's nine"
+        );
+    }
+
+    /// Slice 60: a tank eject moves what the tank holds, capped by the
+    /// capacity it is offered into (the washer's output slurry).
+    #[test]
+    fn a_tank_eject_moves_no_more_than_the_capacity() {
+        assert_eq!(tank_eject_amount(0, 10_000), 0);
+        assert_eq!(tank_eject_amount(5, 10_000), 5);
+        assert_eq!(
+            tank_eject_amount(15_000, 10_000),
+            10_000,
+            "a saved excess is capped by the tank"
+        );
+    }
+
+    /// Slice 57: the eject target's unit step, one per canonical face.
+    #[test]
+    fn the_face_offset_is_the_unit_step() {
+        assert_eq!(face_offset("north"), Some([0, 0, -1]));
+        assert_eq!(face_offset("south"), Some([0, 0, 1]));
+        assert_eq!(face_offset("east"), Some([1, 0, 0]));
+        assert_eq!(face_offset("west"), Some([-1, 0, 0]));
+        assert_eq!(face_offset("up"), Some([0, 1, 0]));
+        assert_eq!(face_offset("down"), Some([0, -1, 0]));
+        assert_eq!(face_offset("bogus"), None);
+    }
+
+    /// Slice 61: a side mode parses from its name and prints back the same.
+    #[test]
+    fn a_side_mode_parses_from_its_name() {
+        for (text, mode) in [
+            ("input", EjectSideMode::Input),
+            ("output", EjectSideMode::Output),
+            ("none", EjectSideMode::None),
+        ] {
+            assert_eq!(EjectSideMode::parse(text), Some(mode));
+            assert_eq!(mode.as_str(), text);
+        }
+        assert_eq!(EjectSideMode::parse("bogus"), None);
+    }
+
+    /// Slice 61: the eject pushes to every saved output side - not one face -
+    /// and never to a side saved as input or none; no saved map is the
+    /// machine's one default face (the back face), so slices 57-60 behave
+    /// exactly as before.
+    #[test]
+    fn the_eject_pushes_to_every_output_side() {
+        assert_eq!(
+            eject_output_faces(&[], Some("north")),
+            vec!["south".to_owned()],
+            "no saved map is the back face"
+        );
+        let mixed = vec![
+            ("north".to_owned(), EjectSideMode::None),
+            ("south".to_owned(), EjectSideMode::Output),
+        ];
+        assert_eq!(
+            eject_output_faces(&mixed, Some("north")),
+            vec!["south".to_owned()]
+        );
+        let two = vec![
+            ("east".to_owned(), EjectSideMode::Output),
+            ("north".to_owned(), EjectSideMode::Output),
+            ("up".to_owned(), EjectSideMode::Input),
+        ];
+        assert_eq!(
+            eject_output_faces(&two, Some("north")),
+            vec!["north".to_owned(), "east".to_owned()],
+            "SIDE_FACES order; input is not an output"
+        );
+        let blocked = vec![("south".to_owned(), EjectSideMode::None)];
+        assert_eq!(
+            eject_output_faces(&blocked, Some("north")),
+            Vec::<String>::new()
+        );
+    }
+
+    /// Slice 61: setting one side keeps every other side's saved mode, one
+    /// entry per face in SIDE_FACES order; an unknown face changes nothing.
+    #[test]
+    fn setting_one_side_keeps_the_other_sides() {
+        let mut map = Vec::new();
+        eject_side_map_set(&mut map, "south", EjectSideMode::Output);
+        eject_side_map_set(&mut map, "north", EjectSideMode::None);
+        eject_side_map_set(&mut map, "east", EjectSideMode::Output);
+        assert_eq!(
+            map,
+            vec![
+                ("north".to_owned(), EjectSideMode::None),
+                ("south".to_owned(), EjectSideMode::Output),
+                ("east".to_owned(), EjectSideMode::Output),
+            ]
+        );
+        eject_side_map_set(&mut map, "north", EjectSideMode::Output);
+        assert_eq!(map.len(), 3, "re-setting a face replaces its mode");
+        assert_eq!(map[0], ("north".to_owned(), EjectSideMode::Output));
+        eject_side_map_set(&mut map, "bogus", EjectSideMode::Output);
+        assert_eq!(map.len(), 3, "an unknown face changes nothing");
+    }
+
+    /// Slice 62: a plain Configurator click cycles the clicked side - a side
+    /// saved output stops, any other (none, input or never saved) starts
+    /// outputting, the modes this port's eject route acts on.
+    #[test]
+    fn a_configurator_click_cycles_a_side_between_output_and_none() {
+        assert_eq!(
+            configurator_click("south", false, &[], false),
+            Some(ConfiguratorAction::SetSide {
+                face: "south".to_owned(),
+                mode: EjectSideMode::Output,
+            }),
+            "an unset side starts outputting"
+        );
+        let output = [("south".to_owned(), EjectSideMode::Output)];
+        assert_eq!(
+            configurator_click("south", false, &output, false),
+            Some(ConfiguratorAction::SetSide {
+                face: "south".to_owned(),
+                mode: EjectSideMode::None,
+            }),
+            "an output side stops"
+        );
+        let input = [("south".to_owned(), EjectSideMode::Input)];
+        assert_eq!(
+            configurator_click("south", false, &input, false),
+            Some(ConfiguratorAction::SetSide {
+                face: "south".to_owned(),
+                mode: EjectSideMode::Output,
+            }),
+            "a side saved input starts outputting (upstream INPUT -> OUTPUT)"
+        );
+    }
+
+    /// Slice 62: a sneak click flips the eject switch instead of a side
+    /// (upstream's ejector toggle, which lives in its GUI).
+    #[test]
+    fn a_sneak_configurator_click_flips_the_eject_switch() {
+        assert_eq!(
+            configurator_click("south", true, &[], false),
+            Some(ConfiguratorAction::SetEject { on: true })
+        );
+        assert_eq!(
+            configurator_click("south", true, &[], true),
+            Some(ConfiguratorAction::SetEject { on: false })
+        );
+    }
+
+    /// Slice 62: a name that is not a canonical side does nothing.
+    #[test]
+    fn a_configurator_click_on_a_non_side_does_nothing() {
+        assert_eq!(configurator_click("sideways", false, &[], false), None);
+        assert_eq!(configurator_click("sideways", true, &[], false), None);
+    }
+
+    /// Slice 63: the Configurator's saved modes parse from their names and
+    /// print back the same; an unknown name is none and an absent one is
+    /// upstream's default (the items mode).
+    #[test]
+    fn configurator_modes_parse_from_their_names() {
+        for (text, mode) in [
+            ("items", ConfiguratorMode::Items),
+            ("rotate", ConfiguratorMode::Rotate),
+            ("empty", ConfiguratorMode::Empty),
+        ] {
+            assert_eq!(ConfiguratorMode::parse(text), Some(mode));
+            assert_eq!(mode.as_str(), text);
+        }
+        assert_eq!(ConfiguratorMode::parse("bogus"), None);
+        assert_eq!(
+            ConfiguratorMode::default_mode(),
+            ConfiguratorMode::Items,
+            "upstream's default component is CONFIGURATE_ITEMS"
+        );
+    }
+
+    /// Slice 63: a ROTATE click points the machine at the clicked face, or at
+    /// its opposite while sneaking (upstream
+    /// `ConfiguratorMode.ROTATE`: `setFacing(side.getOpposite() when
+    /// sneaking, else side)`).
+    #[test]
+    fn a_rotate_click_points_the_machine_at_the_clicked_face() {
+        for (face, opposite) in [
+            ("down", "up"),
+            ("up", "down"),
+            ("north", "south"),
+            ("south", "north"),
+            ("west", "east"),
+            ("east", "west"),
+        ] {
+            assert_eq!(rotate_facing(face, false), Some(face));
+            assert_eq!(rotate_facing(face, true), Some(opposite));
+        }
+        assert_eq!(rotate_facing("east", false), Some("east"));
+        assert_eq!(rotate_facing("south", true), Some("north"));
+        assert_eq!(rotate_facing("sideways", false), None);
+    }
+
+    /// Slice 64: an EMPTY click drops and clears every non-empty slot in slot
+    /// order - the whole inventory, not one side - and an empty inventory
+    /// plans nothing (upstream's EMPTY branch still answers SUCCESS there).
+    #[test]
+    fn an_empty_click_clears_every_non_empty_slot_in_order() {
+        let ore = ItemAmount::new("minecraft:iron_ore", 1);
+        let ingot = ItemAmount::new("minecraft:iron_ingot", 3);
+        assert_eq!(
+            configurator_empty_slots(&[Some(ore.clone()), None, Some(ingot.clone())]),
+            vec![(0, ore), (2, ingot)],
+            "the smelter's input and output are dropped; the empty middle slot is skipped"
+        );
+        assert_eq!(
+            configurator_empty_slots(&[None, None, None]),
+            Vec::new(),
+            "an empty inventory has nothing to drop"
+        );
+        let dust = ItemAmount::new("mekanism:dust_iron", 2);
+        assert_eq!(
+            configurator_empty_slots(&[
+                Some(ItemAmount::new("minecraft:iron_ore", 1)),
+                Some(ItemAmount::default()),
+                Some(dust.clone()),
+                None,
+            ]),
+            vec![(0, ItemAmount::new("minecraft:iron_ore", 1)), (2, dust)],
+            "a zero-count stack is empty, and slot indexes stay the inventory's"
+        );
+    }
+
+    /// Slice 65: a configurating-mode click toggles one face in one
+    /// transmission's saved map - an unsaved face is blocked first, a
+    /// blocked face reopens, and each mode names its own transmission so
+    /// the other maps are never touched by it.
+    #[test]
+    fn a_configurating_click_toggles_one_transmission_face() {
+        assert_eq!(ConfiguratorMode::Fluids.transmission(), Some("fluid"));
+        assert_eq!(ConfiguratorMode::Chemicals.transmission(), Some("chemical"));
+        assert_eq!(ConfiguratorMode::Energy.transmission(), Some("energy"));
+        assert_eq!(ConfiguratorMode::Items.transmission(), None);
+        assert_eq!(ConfiguratorMode::Rotate.transmission(), None);
+        assert_eq!(ConfiguratorMode::Empty.transmission(), None);
+        let blocked = configurator_toggle_face(&[], "east");
+        assert_eq!(
+            blocked,
+            vec!["east".to_owned()],
+            "an unsaved face is blocked first"
+        );
+        let reopened = configurator_toggle_face(&blocked, "east");
+        assert!(
+            reopened.is_empty(),
+            "a second click cycles the face back to input"
+        );
+        let two = configurator_toggle_face(&["west".to_owned()], "east");
+        assert_eq!(
+            two,
+            vec!["west".to_owned(), "east".to_owned()],
+            "canonical face order, the other saved faces kept"
+        );
+        assert_eq!(
+            configurator_toggle_face(&two, "sideways"),
+            two,
+            "an unknown face name changes nothing"
         );
     }
 }

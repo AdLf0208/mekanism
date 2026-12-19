@@ -7,11 +7,12 @@
 //! state it writes reads back, and the exact lines `/mekanism` answers.
 use mod_api::{
     BlockEntityPart, BlockEntityTickEvent, BlockEntityTickReply, BlockEntityTicksEvent, BlockPart,
-    BlockSide, Capability, CommandSource, Compound, Direction, ENERGY, EnergyHandler, FLUIDS,
-    FluidKey, FluidResource, FluidStack, Hand, Host, HostTransaction, ITEM_ENERGY, Identifier,
-    ItemComponentEnergy, ItemComponentHandler, ItemKey, ItemPlace, ItemResource, ItemStack,
+    BlockSide, BlockUpdateFlags, Capability, CommandSource, Compound, Direction, ENERGY,
+    EnergyHandler, FLUIDS, FluidKey, FluidResource, FluidStack, Hand, Host, HostSide,
+    HostTransaction, ITEM_ENERGY, ITEMS, Identifier, InteractionResult, ItemComponentEnergy,
+    ItemComponentHandler, ItemKey, ItemPart, ItemPlace, ItemResource, ItemStack, LevelRef,
     ModContainer, ModEnergyBuffer, ModFluidTanks, Registrar, RegistrationContext, ResourceHandler,
-    ServerHost, Tag, Transaction,
+    ServerHost, Tag, Transaction, UseItemOnEvent, UseOnEvent,
 };
 
 use std::sync::Mutex;
@@ -26,40 +27,45 @@ use crate::runtime::{
     CONDENSENTRATOR_OPERATION, CONDENSENTRATOR_TANK, CONDENSENTRATOR_TICKS, CRUSHER_CAPACITY,
     CRUSHER_OPERATION, CRUSHER_TICKS, CRUSHING_FACTORY_CAPACITY, CRYSTALLIZER_CAPACITY,
     CRYSTALLIZER_OPERATION, CRYSTALLIZER_TANK, CRYSTALLIZER_TICKS, CUBE_TIERS, CondensentratorMode,
-    CrystallizeRecipe, DISSOLUTION_CAPACITY, DISSOLUTION_OPERATION, DISSOLUTION_TANK,
-    DISSOLUTION_TICKS, DROPPER_CAPACITY, ELITE_CRUSHING_FACTORY_CAPACITY,
-    ELITE_ENRICHING_FACTORY_CAPACITY, ELITE_FACTORY_PROCESSES, ELITE_INJECTING_FACTORY_CAPACITY,
-    ELITE_INJECTING_FACTORY_TANK, ELITE_PURIFYING_FACTORY_CAPACITY, ELITE_PURIFYING_FACTORY_TANK,
-    ELITE_SMELTING_FACTORY_CAPACITY, EMPTY_CHEMICAL, ENRICHING_FACTORY_CAPACITY, FACTORY_PROCESSES,
-    FACTORY_TICKS, FactoryProcess, FluidTank, GasRecipe, INFUSER_CAPACITY, INFUSER_OPERATION,
-    INFUSER_TANK, INFUSER_TICKS, INJECTING_FACTORY_CAPACITY, INJECTING_FACTORY_TANK,
-    INJECTION_CAPACITY, INJECTION_OPERATION, INJECTION_TANK, INJECTION_TICKS, IdleReason,
-    InfusingRecipe, ItemAmount, METALLURGIC_CAPACITY, METALLURGIC_OPERATION, METALLURGIC_TANK,
-    METALLURGIC_TICKS, MINER_CAPACITY, MINER_DEFAULT_RADIUS, MINER_ENERGY_PER_BLOCK, MINER_SLOTS,
-    MINER_TICKS_PER_MINE, Machine, MachineRecipe, OXIDIZER_CAPACITY, OXIDIZER_OPERATION,
-    OXIDIZER_TANK, OXIDIZER_TICKS, Operation, Outcome, PURIFY_CAPACITY, PURIFY_OPERATION,
-    PURIFY_TANK, PURIFY_TICKS, PURIFYING_FACTORY_CAPACITY, PURIFYING_FACTORY_TANK,
-    SEPARATOR_CAPACITY, SEPARATOR_FLUID, SEPARATOR_GAS, SEPARATOR_OPERATION, SEPARATOR_TICKS,
-    SLURRIES, SMELTER_CAPACITY, SMELTER_OPERATION, SMELTER_TICKS, SMELTING_FACTORY_CAPACITY,
-    SULFURIC_ACID, TABLET_CAPACITY, TABLET_CHARGE_RATE, TANK_CAPACITY, Tank,
-    ULTIMATE_CRUSHING_FACTORY_CAPACITY, ULTIMATE_ENRICHING_FACTORY_CAPACITY,
-    ULTIMATE_FACTORY_PROCESSES, ULTIMATE_INJECTING_FACTORY_CAPACITY,
-    ULTIMATE_INJECTING_FACTORY_TANK, ULTIMATE_PURIFYING_FACTORY_CAPACITY,
-    ULTIMATE_PURIFYING_FACTORY_TANK, ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts,
-    UpgradeKind, WASHER_CAPACITY, WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER,
-    WATER, WashRecipe, clamp_energy, condensentrating, condensentrating_can_work, crushing,
-    crystallizer_pull, crystallizing, crystallizing_can_work, dissolve_pull, dissolving,
-    dissolving_can_work, dropper_move, energy_after_extract, energy_after_insert, energy_slot_move,
-    enriching, extract_chemical, factory_gas_want, factory_items_can_work, gas_can_work,
+    ConfiguratorAction, ConfiguratorMode, CrystallizeRecipe, DISSOLUTION_CAPACITY,
+    DISSOLUTION_OPERATION, DISSOLUTION_TANK, DISSOLUTION_TICKS, DROPPER_CAPACITY,
+    ELITE_CRUSHING_FACTORY_CAPACITY, ELITE_ENRICHING_FACTORY_CAPACITY, ELITE_FACTORY_PROCESSES,
+    ELITE_INJECTING_FACTORY_CAPACITY, ELITE_INJECTING_FACTORY_TANK,
+    ELITE_PURIFYING_FACTORY_CAPACITY, ELITE_PURIFYING_FACTORY_TANK,
+    ELITE_SMELTING_FACTORY_CAPACITY, EMPTY_CHEMICAL, ENRICHING_FACTORY_CAPACITY, EjectSideMode,
+    FACTORY_PROCESSES, FACTORY_TICKS, FactoryProcess, FluidTank, GasRecipe, INFUSER_CAPACITY,
+    INFUSER_OPERATION, INFUSER_TANK, INFUSER_TICKS, INJECTING_FACTORY_CAPACITY,
+    INJECTING_FACTORY_TANK, INJECTION_CAPACITY, INJECTION_OPERATION, INJECTION_TANK,
+    INJECTION_TICKS, IdleReason, InfusingRecipe, ItemAmount, METALLURGIC_CAPACITY,
+    METALLURGIC_OPERATION, METALLURGIC_TANK, METALLURGIC_TICKS, MINER_CAPACITY,
+    MINER_DEFAULT_RADIUS, MINER_ENERGY_PER_BLOCK, MINER_SLOTS, MINER_TICKS_PER_MINE, Machine,
+    MachineRecipe, OXIDIZER_CAPACITY, OXIDIZER_OPERATION, OXIDIZER_TANK, OXIDIZER_TICKS, Operation,
+    Outcome, PURIFY_CAPACITY, PURIFY_OPERATION, PURIFY_TANK, PURIFY_TICKS,
+    PURIFYING_FACTORY_CAPACITY, PURIFYING_FACTORY_TANK, RedstoneMode, SEPARATOR_CAPACITY,
+    SEPARATOR_FLUID, SEPARATOR_GAS, SEPARATOR_OPERATION, SEPARATOR_TICKS, SIDE_FACES, SLURRIES,
+    SMELTER_CAPACITY, SMELTER_OPERATION, SMELTER_TICKS, SMELTING_FACTORY_CAPACITY, SULFURIC_ACID,
+    TABLET_CAPACITY, TABLET_CHARGE_RATE, TANK_CAPACITY, Tank, ULTIMATE_CRUSHING_FACTORY_CAPACITY,
+    ULTIMATE_ENRICHING_FACTORY_CAPACITY, ULTIMATE_FACTORY_PROCESSES,
+    ULTIMATE_INJECTING_FACTORY_CAPACITY, ULTIMATE_INJECTING_FACTORY_TANK,
+    ULTIMATE_PURIFYING_FACTORY_CAPACITY, ULTIMATE_PURIFYING_FACTORY_TANK,
+    ULTIMATE_SMELTING_FACTORY_CAPACITY, UpgradeCounts, UpgradeKind, WASHER_CAPACITY,
+    WASHER_OPERATION, WASHER_SLURRY, WASHER_TICKS, WASHER_WATER, WATER, WashRecipe, clamp_energy,
+    condensentrating, condensentrating_can_work, configurator_click, configurator_empty_slots,
+    crushing, crystallizer_pull, crystallizing, crystallizing_can_work, dissolve_pull, dissolving,
+    dissolving_can_work, dropper_move, eject_delay_next, eject_output_faces, energy_after_extract,
+    energy_after_insert, energy_slot_move, enriching, extract_chemical, face_offset,
+    factory_eject_slots, factory_gas_want, factory_items_can_work, gas_can_work,
     gas_factory_can_work, gas_items_can_work, gas_pull, infusing, infusing_can_work,
     infusing_gas_can_work, infusing_items_can_work, infusing_pull, injecting, insert_chemical,
-    machine_can_work, metallurgic_infusing, miner_drops_fit, miner_insert_drops, miner_matches,
-    miner_offset, miner_radius_clamped, miner_should_attempt, operations_per_tick, oxidizing,
+    insert_fluid, machine_can_work, metallurgic_infusing, miner_accepts, miner_consume_replace,
+    miner_drops_fit, miner_entry_is_tag, miner_insert_drops, miner_matches, miner_offset,
+    miner_radius_clamped, miner_replace_slot, miner_should_attempt, operations_per_tick, oxidizing,
     oxidizing_can_work, process_condensentrate_tick, process_crystal_tick, process_dissolve_tick,
     process_factory_tick, process_gas_factory_tick, process_gas_tick, process_infuse_tick,
     process_infusing_tick, process_oxidize_tick, process_separate_tick, process_tick,
-    process_wash_tick, purifying, room_for, room_in_tank, separating, separating_can_work,
-    smelting, washer_pull, washing, washing_can_work,
+    process_wash_tick, purifying, room_for, room_in_tank, rotate_facing, separating,
+    separating_can_work, side_fluid_blocked, side_set_blocked, smelting, tank_eject_amount,
+    washer_pull, washing, washing_can_work,
 };
 
 /// The five blocks of slices 1-3.
@@ -90,6 +96,10 @@ pub(crate) const GAUGE_DROPPER: &str = "mekanism:gauge_dropper";
 /// a plain item whose charge answers the game's own [`ITEM_ENERGY`] capability
 /// (1,000,000 FE, 5,000 a call either way: `GearConfig`).
 pub(crate) const ENERGY_TABLET: &str = "mekanism:energy_tablet";
+
+/// Slice 62's item: the Configurator (upstream `ItemConfigurator`), the
+/// wrench-like tool whose click cycles a machine's saved ejector sides.
+pub(crate) const CONFIGURATOR: &str = "mekanism:configurator";
 
 /// The component the tablet's charge lives in: one int, the shape the stock
 /// `ItemComponentEnergy` handler reads and rewrites.
@@ -245,6 +255,19 @@ fn factory_output_slot(processes: usize, index: usize) -> usize {
 /// its chemical slot between them upstream, which this port never drew).
 fn factory_energy_slot(processes: usize) -> usize {
     processes * 2
+}
+
+/// Whether external automation may insert into `index` of a factory at
+/// `processes` processes (slice 47): its container's declared inputs —
+/// the process inputs and the energy slot after them.
+pub(crate) fn factory_can_insert_slot(processes: usize, index: usize) -> bool {
+    index < processes || index == factory_energy_slot(processes)
+}
+
+/// Whether external automation may extract from `index` of such a
+/// factory: its container's declared outputs, one per process.
+pub(crate) fn factory_can_extract_slot(processes: usize, index: usize) -> bool {
+    (processes..processes * 2).contains(&index)
 }
 
 /// The washer's one drawn slot (slice 33): its energy slot, appended after
@@ -574,6 +597,14 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
         if let Err(error) = registrar.block_entity_part(&kind, part) {
             context.refuse(&error.to_string());
         }
+        // Slice 45/46: the shared-core machines' items answer through a
+        // per-BE handler ahead of the game's container provider, gated
+        // by the saved per-face item config; the container above still
+        // owns the slots and the furnace menu. All three machines share
+        // the one container geometry, so one handler serves them all.
+        registrar.block_entity_capability_before_game(&ITEMS, &kind, |_, at| {
+            Some(Box::new(MachineItems { side: at }) as Box<dyn ResourceHandler<ItemResource>>)
+        });
     }
     // The cubes are storage only: a buffer and a block entity, no tick and no
     // slots. Slice 21 declares all four tiers as rows of one table, so a tier
@@ -849,6 +880,16 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
         if let Err(error) = registrar.block_entity_part(&kind, part) {
             context.refuse(&error.to_string());
         }
+        // Slice 47: the factory's items answer through a per-BE handler
+        // ahead of the game's container provider, gated by the saved
+        // per-face item config at this tier's process count.
+        let processes = factory.processes;
+        registrar.block_entity_capability_before_game(&ITEMS, &kind, move |_, at| {
+            Some(Box::new(FactoryItems {
+                side: at,
+                processes,
+            }) as Box<dyn ResourceHandler<ItemResource>>)
+        });
     }
     let gas_factories = [
         GasFactoryDecl {
@@ -951,6 +992,14 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
         if let Err(error) = registrar.block_entity_part(&kind, part) {
             context.refuse(&error.to_string());
         }
+        // Slice 47: the same per-BE item handler as the item factories.
+        let processes = factory.processes;
+        registrar.block_entity_capability_before_game(&ITEMS, &kind, move |_, at| {
+            Some(Box::new(FactoryItems {
+                side: at,
+                processes,
+            }) as Box<dyn ResourceHandler<ItemResource>>)
+        });
     }
     // Slice 8: the Chemical Washer — the same machine shape with a **fluid**
     // input beside its chemicals. Its inputs are tanks (upstream's fluid,
@@ -963,11 +1012,17 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
     let key = registrar.block_key(WASHER);
     registrar.block_container(&key, washer_container());
     registrar.block_energy(&key, machine_battery(WASHER_CAPACITY));
-    registrar.block_fluids(&key, washer_fluids());
     let kind = registrar
         .block_entity_type(WASHER_TYPE)
         .blocks(&[WASHER_TYPE])
         .build();
+    // Slice 43: the water tank answers through a per-BE fluid handler
+    // (not the static ModFluidTanks declaration) so external inserts
+    // respect the saved per-face fluid config; side=None (internal)
+    // always passes, as upstream's INTERNAL automation does.
+    registrar.block_entity_capability(&FLUIDS, &kind, |_, at| {
+        Some(Box::new(WasherFluidTank { side: at }) as Box<dyn ResourceHandler<FluidResource>>)
+    });
     registrar.block_entity_capability(&CHEMICAL, &kind, |_, at| {
         Some(Box::new(WasherTanks {
             side: at,
@@ -1139,6 +1194,16 @@ pub(crate) fn declare(registrar: &mut dyn Registrar, context: &RegistrationConte
     if let Err(error) = registrar.block_entity_part(&kind, MinerPart) {
         context.refuse(&error.to_string());
     }
+    // Slice 62: the Configurator item and the machine side click it drives.
+    // The block Part reaches every block with an eject route; the item Part
+    // carries the sneak click the block phase skips (vanilla's
+    // isSecondaryUseActive gate).
+    for &block in EJECTOR_BLOCKS {
+        let key = registrar.block_key(block);
+        registrar.block_part(key, ConfiguratorClick);
+    }
+    let configurator = registrar.item_key(CONFIGURATOR);
+    registrar.item_part(configurator, ConfiguratorItem);
 }
 
 /// The miner's tool key (slice 42): upstream mines with a fresh
@@ -1155,6 +1220,7 @@ static WATER_KEY: std::sync::OnceLock<FluidKey> = std::sync::OnceLock::new();
 /// The washer's fluid tanks, as `block_fluids` declares them: one 10,000 mB tank
 /// of water that a fill may reach from every face and a drain may not take —
 /// upstream's `BasicFluidTank.input(MAX_FLUID, fluid -> containsRecipeAB(...))`.
+#[cfg(test)]
 pub(crate) fn washer_fluids() -> ModFluidTanks {
     // `ModFluidTanks` is `#[non_exhaustive]`: its fields are public but a literal
     // cannot be built outside the SDK's crate, so it is filled one field at a time.
@@ -1573,6 +1639,34 @@ pub(crate) fn is_washer(id: &str) -> bool {
 /// its tank's and its output slot's.
 pub(crate) fn is_crystallizer(id: &str) -> bool {
     id == CRYSTALLIZER
+}
+
+/// Whether `id` carries a redstone control mode (slices 46–54 gates):
+/// the crystallizer (slice 45), the washer and the shared machine core
+/// (slice 46), the gas machines and every factory (slice 47), the
+/// dissolution chamber (slice 48), the oxidizer (slice 49), the
+/// chemical infuser (slice 50), the electrolytic separator
+/// (slice 51), the rotary condensentrator (slice 52), the metallurgic
+/// infuser (slice 53) and the Digital Miner (slice 54, the last
+/// redstone-gated Part).
+pub(crate) fn is_redstone_configurable(id: &str) -> bool {
+    matches!(
+        id,
+        CRYSTALLIZER
+            | WASHER
+            | SMELTER
+            | CHAMBER
+            | CRUSHER
+            | INJECTION
+            | PURIFICATION
+            | DISSOLUTION
+            | OXIDIZER
+            | INFUSER
+            | SEPARATOR
+            | CONDENSENTRATOR
+            | METALLURGIC_INFUSER
+            | DIGITAL_MINER
+    ) || is_factory(id)
 }
 
 /// Whether the Chemical Dissolution Chamber stands at `id`: its `/mekanism info`
@@ -2363,6 +2457,13 @@ impl BlockEntityPart for MachinePart {
             event.entity.items.resize(MENU_SLOTS, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
+        // Slice 57: the eject route runs outside the redstone gate, as
+        // upstream's ejector ticks from `TileEntityConfigurableMachine`'s
+        // `onUpdateServer` regardless of the machine's redstone state. It
+        // runs before the slots are read so the operation sees the emptied
+        // output slot, not a stale copy.
+        let eject_changed =
+            machine_eject_tick(host, &mut event.entity.items, event.pos, &mut saved);
         // Slice 22: the saved SPEED/ENERGY counts make this tick's operation
         // and buffer (upstream's `recalculateUpgrades`).
         let (_, operation, capacity) = upgraded_machine(&saved, self.operation, self.capacity);
@@ -2378,6 +2479,27 @@ impl BlockEntityPart for MachinePart {
             Some(rows) => smelting::lookup_in(rows, item),
             None => (self.lookup)(item),
         };
+        // Slice 46: redstone control on the shared core — while the
+        // saved mode says inactive the operation holds (no energy-slot
+        // drain, no spend, progress kept), as on the crystallizer.
+        let (may_function, signal_changed) = redstone_allows(host, &mut saved, event.pos);
+        if !may_function {
+            write_state(&mut saved, machine.energy, machine.progress);
+            write_menu_data(
+                &mut event.entity.data,
+                machine.energy,
+                machine.progress,
+                operation,
+                capacity,
+            );
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && !signal_changed && !eject_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         // Slice 30: the energy slot's tablet tops the buffer up before the
         // operation spends, upstream's `fillContainerOrConvert` — gated on
         // the operation being able to spend this tick (see
@@ -2412,7 +2534,7 @@ impl BlockEntityPart for MachinePart {
             outcome,
             Outcome::Idle(IdleReason::NoEnergy | IdleReason::NoOutputSpace)
         );
-        if idle && !resized && drained == 0 {
+        if idle && !resized && drained == 0 && !eject_changed {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -2543,6 +2665,19 @@ impl BlockEntityPart for GasPart {
             event.entity.items.resize(MENU_SLOTS, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
+        // Slice 60: the eject route runs outside the redstone gate, as
+        // upstream's ejector ticks from `TileEntityConfigurableMachine`'s
+        // `onUpdateServer` regardless of the machine's redstone state, and
+        // before the output slot is read so the operation sees the emptied
+        // slot, not a stale copy.
+        let eject_changed = eject_route_tick(
+            host,
+            &mut event.entity.items,
+            [OUTPUT_SLOT],
+            None,
+            event.pos,
+            &mut saved,
+        );
         // Slice 22: saved SPEED/ENERGY counts make this tick's operation.
         let (_, operation, capacity) = upgraded_machine(&saved, self.operation, self.capacity);
         let mut machine = read_machine(&saved, capacity);
@@ -2551,6 +2686,29 @@ impl BlockEntityPart for GasPart {
         let mut input = slot_stack(&*host, event.entity.items[INPUT_SLOT].as_ref());
         let mut output = slot_stack(&*host, event.entity.items[OUTPUT_SLOT].as_ref());
         let limit = stack_limit(&*host, &output);
+        // Slice 47: redstone control on the gas machines — while the
+        // saved mode says inactive the operation holds (no energy-slot
+        // drain, no gas pull, no spend, progress kept), as on the
+        // shared core.
+        let (may_function, signal_changed) = redstone_allows(host, &mut saved, event.pos);
+        if !may_function {
+            write_state(&mut saved, machine.energy, machine.progress);
+            write_tank(&mut saved, &tank);
+            write_menu_data(
+                &mut event.entity.data,
+                machine.energy,
+                machine.progress,
+                operation,
+                capacity,
+            );
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && !signal_changed && !eject_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         // Slice 31: the energy slot's tablet tops the buffer up before the
         // gas pull and the operation spend that tick, upstream's
         // `TileEntityAdvancedElectricMachine` order (fill the energy slot,
@@ -2607,7 +2765,7 @@ impl BlockEntityPart for GasPart {
                 IdleReason::NoEnergy | IdleReason::NoOutputSpace | IdleReason::NoChemical
             )
         );
-        if idle && !resized && pulled == 0 && drained == 0 {
+        if idle && !resized && pulled == 0 && drained == 0 && !eject_changed {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -2646,12 +2804,43 @@ impl BlockEntityPart for MetallurgicPart {
             event.entity.items.resize(MENU_SLOTS, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
+        // Slice 60: the eject route runs outside the redstone gate, as
+        // upstream's ejector ticks from `TileEntityConfigurableMachine`'s
+        // `onUpdateServer` regardless of the machine's redstone state, and
+        // before the slots are read so the operation sees the emptied output
+        // slot, not a stale copy.
+        let eject_changed = eject_route_tick(
+            host,
+            &mut event.entity.items,
+            [OUTPUT_SLOT],
+            None,
+            event.pos,
+            &mut saved,
+        );
         let mut machine = read_machine(&saved, METALLURGIC_CAPACITY);
         machine.progress = machine.progress.clamp(0, (METALLURGIC_TICKS - 1).max(0));
         let mut tank = read_tank(&saved);
         let mut input = slot_stack(&*host, event.entity.items[INPUT_SLOT].as_ref());
         let mut output = slot_stack(&*host, event.entity.items[OUTPUT_SLOT].as_ref());
         let limit = stack_limit(&*host, &output);
+        // Slice 53: redstone control -- the gate sits before the
+        // energy-slot drain, the neighbour infuse draw
+        // (`metallurgic_draw`) and the operation tick
+        // (`process_infusing_tick`), so while the saved mode says
+        // inactive the infusing holds: no spend, no product, no draw,
+        // the neighbour tank and the energy tablet untouched.
+        let (may_function, signal_changed) = redstone_allows(host, &mut saved, event.pos);
+        if !may_function {
+            write_state(&mut saved, machine.energy, machine.progress);
+            write_tank(&mut saved, &tank);
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && !signal_changed && !eject_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         // Slice 31: the energy slot's tablet tops the buffer up before the
         // chemical pull and the operation spend that tick, upstream's
         // `TileEntityMetallurgicInfuser` order (fill the energy slot, fill
@@ -2705,7 +2894,7 @@ impl BlockEntityPart for MetallurgicPart {
             outcome,
             Outcome::Idle(IdleReason::NoEnergy | IdleReason::NoOutputSpace)
         );
-        if idle && !resized && pulled == 0 && drained == 0 {
+        if idle && !resized && pulled == 0 && drained == 0 && !eject_changed {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -2885,6 +3074,18 @@ impl BlockEntityPart for FactoryPart {
             event.entity.items.resize(slots, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
+        // Slice 58: the eject route runs outside the redstone gate, as
+        // upstream's ejector ticks from `TileEntityConfigurableMachine`'s
+        // `onUpdateServer` regardless of the factory's redstone state. It
+        // runs before the process slots are read so the processes see the
+        // emptied outputs, not a stale copy.
+        let eject_changed = factory_eject_tick(
+            host,
+            &mut event.entity.items,
+            self.processes,
+            event.pos,
+            &mut saved,
+        );
         // Slice 22: saved SPEED/ENERGY counts make every process's operation.
         let (_, operation, capacity) = upgraded_machine(&saved, self.operation, self.capacity);
         let mut energy = read_energy(&saved, capacity);
@@ -2905,6 +3106,20 @@ impl BlockEntityPart for FactoryPart {
             Some(rows) => smelting::lookup_in(rows, item),
             None => (self.lookup)(item),
         };
+        // Slice 47: redstone control on the factories — while the
+        // saved mode says inactive every process holds (no energy-slot
+        // drain, no spend, progress kept), as on the shared core.
+        let (may_function, signal_changed) = redstone_allows(host, &mut saved, event.pos);
+        if !may_function {
+            write_factory_state(&mut saved, energy, &processes);
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && !signal_changed && !eject_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         // Slice 32: the factory's energy-slot tablet tops the shared buffer
         // up once, before every process spends, upstream's
         // `TileEntityFactory` order — gated on any process being able to
@@ -2953,7 +3168,7 @@ impl BlockEntityPart for FactoryPart {
                 Outcome::Idle(IdleReason::NoEnergy | IdleReason::NoOutputSpace)
             )
         });
-        if idle && !resized && drained == 0 {
+        if idle && !resized && drained == 0 && !eject_changed {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -2990,6 +3205,18 @@ impl BlockEntityPart for GasFactoryPart {
             event.entity.items.resize(slots, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
+        // Slice 59: the eject route runs outside the redstone gate, as
+        // upstream's ejector ticks from `TileEntityConfigurableMachine`'s
+        // `onUpdateServer` regardless of the factory's redstone state. It
+        // runs before the process slots are read so the processes see the
+        // emptied outputs, not a stale copy.
+        let eject_changed = factory_eject_tick(
+            host,
+            &mut event.entity.items,
+            self.processes,
+            event.pos,
+            &mut saved,
+        );
         // Slice 22: saved SPEED/ENERGY counts make every process's operation.
         let (_, operation, capacity) = upgraded_machine(&saved, self.operation, self.capacity);
         let mut energy = read_energy(&saved, capacity);
@@ -3005,6 +3232,21 @@ impl BlockEntityPart for GasFactoryPart {
             .iter()
             .map(|process| stack_limit(&*host, &process.output))
             .collect();
+        // Slice 47: redstone control on the gas factories — while the
+        // saved mode says inactive every process holds (no energy-slot
+        // drain, no gas pull, no spend, progress kept).
+        let (may_function, signal_changed) = redstone_allows(host, &mut saved, event.pos);
+        if !may_function {
+            write_factory_state(&mut saved, energy, &processes);
+            write_tank(&mut saved, &tank);
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && !signal_changed && !eject_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         // Slice 32: the factory's energy-slot tablet tops the shared buffer
         // up once, before the gas pull and every process spend, upstream's
         // `TileEntityFactory` order (fill the energy slot, then the chemical
@@ -3089,7 +3331,7 @@ impl BlockEntityPart for GasFactoryPart {
                 )
             )
         });
-        if idle && !resized && pulled == 0 && drained == 0 {
+        if idle && !resized && pulled == 0 && drained == 0 && !eject_changed {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -3131,6 +3373,37 @@ impl BlockEntityPart for WasherPart {
         machine.progress = machine.progress.clamp(0, (WASHER_TICKS - 1).max(0));
         let mut water = read_washer_fluid(&saved);
         let (mut input, mut output) = read_washer_tanks(&saved);
+        // Slice 60: the eject route runs outside the redstone gate, as
+        // upstream's ejector ticks from `TileEntityConfigurableMachine`'s
+        // `onUpdateServer` regardless of the machine's redstone state. The
+        // washer has no drawn item output, so the attempt is its output
+        // slurry tank through the chemical capability on the eject face
+        // (upstream's CHEMICAL transmission, `setCanTankEject` over the
+        // output tank only - the input tank is never offered).
+        let eject_changed = eject_route_tick(
+            host,
+            &mut event.entity.items,
+            std::iter::empty(),
+            Some((&mut output, WASHER_SLURRY)),
+            event.pos,
+            &mut saved,
+        );
+        // Slice 46: redstone control — while the saved mode says
+        // inactive the wash holds (no energy-slot drain, no neighbour
+        // pull, no spend, progress kept), as on the crystallizer.
+        let (may_function, signal_changed) = redstone_allows(host, &mut saved, event.pos);
+        if !may_function {
+            write_state(&mut saved, machine.energy, machine.progress);
+            write_washer_fluid(&mut saved, &water);
+            write_washer_tanks(&mut saved, &input, &output);
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && !signal_changed && !eject_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         // Slice 33: the energy slot's tablet tops the buffer up before the
         // neighbour pull and the operation spend that tick (upstream's
         // fill-before-process order in the port's pull shape), gated on the
@@ -3170,7 +3443,7 @@ impl BlockEntityPart for WasherPart {
             outcome,
             Outcome::Idle(IdleReason::NoEnergy | IdleReason::NoOutputSpace)
         );
-        if idle && pulled == 0 && drained == 0 && !resized {
+        if idle && pulled == 0 && drained == 0 && !resized && !eject_changed {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -3317,6 +3590,19 @@ impl BlockEntityPart for CrystallizerPart {
             event.entity.items.resize(2, None);
         }
         let mut saved = Tag::Compound(event.entity.nbt.clone());
+        // Slice 60: the eject route runs outside the redstone gate, as
+        // upstream's ejector ticks from `TileEntityConfigurableMachine`'s
+        // `onUpdateServer` regardless of the machine's redstone state, and
+        // before the output slot is read so the operation sees the emptied
+        // slot, not a stale copy.
+        let eject_changed = eject_route_tick(
+            host,
+            &mut event.entity.items,
+            [CRYSTAL_SLOT],
+            None,
+            event.pos,
+            &mut saved,
+        );
         // Slice 40: SPEED/ENERGY upgrades compose exactly like the shared
         // core on this ProgressMachine (operations-per-tick is provably 1
         // at 200 base ticks): upgraded ticks/FE-per-tick and buffer.
@@ -3327,6 +3613,28 @@ impl BlockEntityPart for CrystallizerPart {
         let mut tank = read_tank(&saved);
         let mut output = slot_stack(&*host, event.entity.items[CRYSTAL_SLOT].as_ref());
         let limit = stack_limit(&*host, &output);
+        // Slice 45: redstone control — the neighbour signal is read per
+        // tick (upstream's `updatePower`) and the saved mode decides
+        // whether the machine may function (`isRedstoneActivated`).
+        // While it may not, the operation holds: no slot drain, no
+        // neighbour pull, no spend, progress kept; only last tick's
+        // signal is refreshed (pulse's rising-edge memory).
+        let powered = host
+            .level(host.dimension())
+            .is_some_and(|level| level.has_neighbor_signal(&*host, event.pos));
+        let was_powered = int(&saved, REDSTONE_LAST_KEY) != 0;
+        set_saved_int(&mut saved, REDSTONE_LAST_KEY, i32::from(powered));
+        if !read_redstone_mode(&saved).enabled(powered, was_powered) {
+            write_state(&mut saved, machine.energy, machine.progress);
+            write_tank(&mut saved, &tank);
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && was_powered == powered && !eject_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         // Slice 34: the energy slot's tablet tops the buffer up before the
         // neighbour pull and the operation spend that tick (upstream's
         // fill-before-process order in the port's pull shape), gated on the
@@ -3372,7 +3680,7 @@ impl BlockEntityPart for CrystallizerPart {
             outcome,
             Outcome::Idle(IdleReason::NoEnergy | IdleReason::NoOutputSpace)
         );
-        if idle && pulled == 0 && drained == 0 && !resized {
+        if idle && pulled == 0 && drained == 0 && !resized && !eject_changed {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -3499,6 +3807,25 @@ impl BlockEntityPart for DissolutionPart {
         let mut acid = read_prefixed_tank(&saved, "acid");
         let mut slurry = read_prefixed_tank(&saved, "output");
         let mut input = slot_stack(&*host, event.entity.items[DISSOLVE_SLOT].as_ref());
+        // Slice 48: redstone control — the gate sits before the
+        // energy-slot drain, the neighbour acid pull and
+        // `process_dissolve_tick` (the only place acid is spent, per
+        // tick), so while the saved mode says inactive nothing is
+        // spent or pulled: the operation, both tanks and the ore slot
+        // hold exactly as read.
+        let (may_function, signal_changed) = redstone_allows(host, &mut saved, event.pos);
+        if !may_function {
+            write_state(&mut saved, machine.energy, machine.progress);
+            write_prefixed_tank(&mut saved, "acid", &acid);
+            write_prefixed_tank(&mut saved, "output", &slurry);
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && !signal_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         // Slice 35: the energy slot's tablet tops the buffer up before the
         // neighbour pull and the operation spend that tick (upstream's
         // fill-before-process order in the port's pull shape), gated on the
@@ -3654,6 +3981,23 @@ impl BlockEntityPart for OxidizerPart {
         machine.progress = machine.progress.clamp(0, (operation.ticks - 1).max(0));
         let mut gas = read_tank(&saved);
         let mut input = slot_stack(&*host, event.entity.items[OXIDIZE_SLOT].as_ref());
+        // Slice 49: redstone control — the gate sits before the
+        // energy-slot drain, `process_oxidize_tick` and the neighbour
+        // gas push, so while the saved mode says inactive the
+        // oxidation holds: no spend, no progress, no push, the gas
+        // tank and any neighbour untouched.
+        let (may_function, signal_changed) = redstone_allows(host, &mut saved, event.pos);
+        if !may_function {
+            write_state(&mut saved, machine.energy, machine.progress);
+            write_tank(&mut saved, &gas);
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && !signal_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         // Slice 36: the energy slot's tablet tops the buffer up before the
         // operation spend that tick (upstream's fill-before-process order in
         // the port's shape), gated on the operation being able to spend: a
@@ -3722,6 +4066,26 @@ impl BlockEntityPart for InfuserPart {
         let mut left = read_prefixed_tank(&saved, "left");
         let mut right = read_prefixed_tank(&saved, "right");
         let mut output = read_prefixed_tank(&saved, "center");
+        // Slice 50: redstone control — the gate sits before the
+        // energy-slot drain, both neighbour side-tank pulls
+        // (`infuser_draw`), `process_infuse_tick` and the centre push,
+        // so while the saved mode says inactive the infusing holds:
+        // no spend, no draw, no product, both side tanks and every
+        // neighbour untouched.
+        let (may_function, signal_changed) = redstone_allows(host, &mut saved, event.pos);
+        if !may_function {
+            write_state(&mut saved, machine.energy, machine.progress);
+            write_prefixed_tank(&mut saved, "left", &left);
+            write_prefixed_tank(&mut saved, "right", &right);
+            write_prefixed_tank(&mut saved, "center", &output);
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && !signal_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         // Slice 37: the energy slot's tablet tops the buffer up before the
         // neighbour pull and the operation spend that tick (upstream's
         // fill-before-process order in the port's pull shape), gated on the
@@ -4271,6 +4635,717 @@ impl ResourceHandler<Chemical> for WasherTanks {
     }
 }
 
+/// The washer's saved blocked-fluid-faces key (slice 43): a string list
+/// of face names (`down`..`east`) whose external fluid inserts are
+/// refused. Absent = every face open (today's behaviour).
+const SIDE_FLUID_BLOCKED_KEY: &str = "side_fluid_blocked";
+/// Slice 44: the crystallizer's blocked chemical faces.
+const SIDE_CHEMICAL_BLOCKED_KEY: &str = "side_chemical_blocked";
+/// Slice 44: the separator/condensentrator blocked gas faces.
+const SIDE_GAS_BLOCKED_KEY: &str = "side_gas_blocked";
+/// Slice 45: the smelter's blocked item faces.
+const SIDE_ITEM_BLOCKED_KEY: &str = "side_item_blocked";
+/// Slice 45: the crystallizer's saved redstone mode ordinal
+/// (upstream's `control_type`).
+const REDSTONE_MODE_KEY: &str = "redstone_mode";
+/// Slice 45: the neighbour signal read on the previous tick
+/// (upstream's `redstoneLastTick`, pulse mode's rising edge).
+const REDSTONE_LAST_KEY: &str = "redstone_last";
+
+/// Which transmission's faces `/mekanism side` configures on this
+/// block (slice 44 gate verdict): washer fluid, crystallizer
+/// chemical, separator/condensentrator gas.
+pub(crate) fn side_transmission(id: &str) -> Option<&'static str> {
+    match id {
+        WASHER => Some("fluid"),
+        CRYSTALLIZER => Some("chemical"),
+        SEPARATOR | CONDENSENTRATOR => Some("gas"),
+        SMELTER | CHAMBER | CRUSHER => Some("item"),
+        _ if is_factory(id) => Some("item"),
+        _ => None,
+    }
+}
+
+/// The blocked faces saved under `key` on a compound.
+pub(crate) fn read_side_blocked_key(saved: &Tag, key: &str) -> Vec<String> {
+    match saved.get(key) {
+        Some(Tag::List(entries)) => entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Tag::String(id) => Some(id.to_string_lossy()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether an external transfer through `side`'s face is blocked by
+/// the saved list under `key` (side=None internal always passes).
+fn side_face_blocked(host: &mut dyn ServerHost, side: &BlockSide, key: &str) -> bool {
+    let Some(direction) = side.side else {
+        return false;
+    };
+    let Some(entity) = host.block_entity(side.level, side.pos) else {
+        return false;
+    };
+    let blocked = entity
+        .data(host)
+        .map(|saved| read_side_blocked_key(&Tag::Compound(saved), key))
+        .unwrap_or_default();
+    side_fluid_blocked(&blocked, face_name(direction))
+}
+
+/// The blocked fluid faces saved on a compound.
+pub(crate) fn read_side_blocked(saved: &Tag) -> Vec<String> {
+    match saved.get(SIDE_FLUID_BLOCKED_KEY) {
+        Some(Tag::List(entries)) => entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Tag::String(id) => Some(id.to_string_lossy()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The face name `direction` answers to in `/mekanism side` commands.
+fn face_name(direction: Direction) -> &'static str {
+    face_of_normal(direction.normal()).unwrap_or("east")
+}
+
+/// The canonical side name of a unit normal vector, or `None` when the vector
+/// is not one of the six faces.
+fn face_of_normal(normal: [i32; 3]) -> Option<&'static str> {
+    Some(match normal {
+        [0, -1, 0] => "down",
+        [0, 1, 0] => "up",
+        [0, 0, -1] => "north",
+        [0, 0, 1] => "south",
+        [-1, 0, 0] => "west",
+        [1, 0, 0] => "east",
+        _ => return None,
+    })
+}
+
+/// The direction a `/mekanism side` face name parses to. The
+/// dispatcher's `<face:id>` argument resolves a bare word to a
+/// `minecraft:`-namespaced id (`minecraft:east`), so both spellings
+/// parse (hosted run 49533275073 measured the namespaced form).
+fn direction_from_name(face: &str) -> Option<Direction> {
+    let face = face.strip_prefix("minecraft:").unwrap_or(face);
+    Direction::ALL
+        .into_iter()
+        .find(|direction| face_name(*direction) == face)
+}
+
+/// The washer's fluid capability (slice 43): one water tank, input-only,
+/// stored in the same saved `fluids` list the tick reads. External
+/// inserts (a real side) respect the saved per-face fluid config;
+/// side=None (commands/internal) always passes, as upstream's INTERNAL
+/// automation bypasses side config. Only water is accepted (upstream's
+/// `containsRecipeAB` predicate over this port's washing rows — the
+/// previous declaration accepted any fluid and nothing ever inserted
+/// anything else).
+pub(crate) struct WasherFluidTank {
+    side: BlockSide,
+}
+
+impl WasherFluidTank {
+    fn held(&self, host: &mut dyn ServerHost) -> FluidTank {
+        let Some(entity) = host.block_entity(self.side.level, self.side.pos) else {
+            return FluidTank::default();
+        };
+        let Some(saved) = entity.data(&*host) else {
+            return FluidTank::default();
+        };
+        read_washer_fluid(&Tag::Compound(saved))
+    }
+
+    fn store(&self, host: &mut dyn ServerHost, tank: &FluidTank) -> bool {
+        let Some(entity) = host.block_entity(self.side.level, self.side.pos) else {
+            return false;
+        };
+        let mut saved = Tag::Compound(Compound::new());
+        write_washer_fluid(&mut saved, tank);
+        let Tag::Compound(patch) = saved else {
+            return false;
+        };
+        entity
+            .merge_data(host, patch)
+            .ok()
+            .is_some_and(|loaded| loaded)
+    }
+
+    /// Whether this handler's external face is fluid-blocked.
+    fn face_blocked(&self, host: &mut dyn ServerHost) -> bool {
+        let Some(direction) = self.side.side else {
+            return false;
+        };
+        let Some(entity) = host.block_entity(self.side.level, self.side.pos) else {
+            return false;
+        };
+        let blocked = entity
+            .data(&*host)
+            .map(|saved| read_side_blocked(&Tag::Compound(saved)))
+            .unwrap_or_default();
+        side_fluid_blocked(&blocked, face_name(direction))
+    }
+}
+
+impl ResourceHandler<FluidResource> for WasherFluidTank {
+    fn size(&self, _: &mut dyn ServerHost) -> usize {
+        1
+    }
+
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<FluidResource> {
+        if index != 0 {
+            return None;
+        }
+        match self.held(host).held() {
+            Some((WATER, _)) => water_resource(),
+            _ => None,
+        }
+    }
+
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        if index == 0 {
+            self.held(host).amount
+        } else {
+            0
+        }
+    }
+
+    fn capacity(&self, _: &mut dyn ServerHost, index: usize, _: &FluidResource) -> u32 {
+        if index == 0 { WASHER_WATER } else { 0 }
+    }
+
+    fn insert(
+        &self,
+        host: &mut dyn ServerHost,
+        _: &Transaction,
+        index: usize,
+        resource: &FluidResource,
+        amount: u32,
+    ) -> u32 {
+        if index != 0 || self.face_blocked(host) {
+            return 0;
+        }
+        let is_water = WATER_KEY
+            .get()
+            .is_some_and(|key| resource.fluid().key() == Some(*key));
+        if !is_water {
+            return 0;
+        }
+        let mut tank = self.held(host);
+        let went = insert_fluid(&mut tank, WATER, amount, WASHER_WATER);
+        if went > 0 && self.store(host, &tank) {
+            went
+        } else {
+            0
+        }
+    }
+
+    fn extract(
+        &self,
+        _: &mut dyn ServerHost,
+        _: &Transaction,
+        _: usize,
+        _: &FluidResource,
+        _: u32,
+    ) -> u32 {
+        0 // input-only tank: a foreign drain takes nothing
+    }
+}
+
+/// The saved blocked-faces key a transmission's config lives under.
+fn side_key(transmission: &str) -> &'static str {
+    match transmission {
+        "fluid" => SIDE_FLUID_BLOCKED_KEY,
+        "chemical" => SIDE_CHEMICAL_BLOCKED_KEY,
+        "item" => SIDE_ITEM_BLOCKED_KEY,
+        _ => SIDE_GAS_BLOCKED_KEY,
+    }
+}
+
+/// Append `, side-<transmission> blocked [..]` to an info line when
+/// faces are configured (slice 44); unconfigured lines stay identical.
+fn with_side_blocked(text: String, saved: &Tag, transmission: &str) -> String {
+    let blocked = read_side_blocked_key(saved, side_key(transmission));
+    if blocked.is_empty() {
+        text
+    } else {
+        format!(
+            "{text}, side-{transmission} blocked [{}]",
+            blocked.join(", ")
+        )
+    }
+}
+
+/// `/mekanism side list <pos>`: the blocked faces readback for the
+/// machine at `pos` (`side: fluid|chemical|gas blocked [..]`).
+pub(crate) fn side_list(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
+    let Some(level) = host.level(host.dimension()) else {
+        return "No side-configurable machine there.".to_owned();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return "No side-configurable machine there.".to_owned();
+    };
+    let Some(transmission) = side_transmission(&id) else {
+        return "No side-configurable machine there.".to_owned();
+    };
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "No side-configurable machine there.".to_owned();
+    };
+    let blocked = entity
+        .data(&*host)
+        .map(|saved| read_side_blocked_key(&Tag::Compound(saved), side_key(transmission)))
+        .unwrap_or_default();
+    format!("side: {transmission} blocked [{}]", blocked.join(", "))
+}
+
+/// `/mekanism side fluid <face> <blocked|input> <pos>` (op): set one
+/// face's fluid-input config on the washer at `pos` (the command
+/// fallback for upstream's GUI side buttons — see the gate verdict).
+pub(crate) fn side_fluid_set(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    face: &str,
+    mode: &str,
+) -> String {
+    side_set(host, pos, face, mode, "fluid")
+}
+
+/// `/mekanism side chemical <face> <blocked|input> <pos>` (op, slice
+/// 44): set one face's chemical-config on the crystallizer at `pos`.
+pub(crate) fn side_chemical_set(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    face: &str,
+    mode: &str,
+) -> String {
+    side_set(host, pos, face, mode, "chemical")
+}
+
+/// `/mekanism side gas <face> <blocked|input> <pos>` (op, slice 44):
+/// set one face's gas-config on the separator/condensentrator.
+pub(crate) fn side_gas_set(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    face: &str,
+    mode: &str,
+) -> String {
+    side_set(host, pos, face, mode, "gas")
+}
+
+/// `/mekanism side item <face> <blocked|input> <pos>` (op, slice 45):
+/// set one face's item-config on the smelter at `pos`.
+pub(crate) fn side_item_set(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    face: &str,
+    mode: &str,
+) -> String {
+    side_set(host, pos, face, mode, "item")
+}
+
+/// A saved int written into a compound (`Tag` form).
+fn set_saved_int(saved: &mut Tag, key: &str, value: i32) {
+    if let Tag::Compound(compound) = saved {
+        compound.insert(key.into(), Tag::Int(value));
+    }
+}
+
+/// A redstone-configurable machine's saved mode (upstream's
+/// `control_type`; absent reads `DISABLED`, upstream's default).
+pub(crate) fn read_redstone_mode(saved: &Tag) -> RedstoneMode {
+    RedstoneMode::from_ordinal(int(saved, REDSTONE_MODE_KEY))
+}
+
+/// One tick's redstone read (slice 46): the neighbour signal at `pos`,
+/// the saved mode's verdict, and whether the signal changed since the
+/// previous tick. Refreshes the saved `redstone_last` memory either
+/// way (pulse mode's rising edge). Returns `(may_function,
+/// signal_changed)`; a held tick with an unchanged signal changes
+/// nothing and answers `Unchanged`, as the crystallizer's gate does.
+fn redstone_allows(host: &mut dyn ServerHost, saved: &mut Tag, pos: [i32; 3]) -> (bool, bool) {
+    let powered = host
+        .level(host.dimension())
+        .is_some_and(|level| level.has_neighbor_signal(&*host, pos));
+    let was_powered = int(saved, REDSTONE_LAST_KEY) != 0;
+    set_saved_int(saved, REDSTONE_LAST_KEY, i32::from(powered));
+    (
+        read_redstone_mode(saved).enabled(powered, was_powered),
+        was_powered != powered,
+    )
+}
+
+/// Append `, redstone <mode>` to an info line when a non-default mode
+/// is configured (slice 45); default lines stay byte-identical.
+fn with_redstone_mode(text: String, saved: &Tag) -> String {
+    let mode = read_redstone_mode(saved);
+    if mode == RedstoneMode::Disabled {
+        text
+    } else {
+        format!("{text}, redstone {}", mode.name())
+    }
+}
+
+/// `/mekanism redstone <mode> <pos>` (op, slices 45/46): set one
+/// redstone-configurable machine's control mode (the command fallback
+/// for upstream's GUI tab — no custom-screen surface at this pin).
+pub(crate) fn redstone_set(host: &mut dyn ServerHost, pos: [i32; 3], mode_name: &str) -> String {
+    let mode_name = mode_name.strip_prefix("minecraft:").unwrap_or(mode_name);
+    let Some(mode) = RedstoneMode::from_name(mode_name) else {
+        return format!("redstone: unknown mode {mode_name} (disabled, high, low, pulse)");
+    };
+    let Some(level) = host.level(host.dimension()) else {
+        return "No redstone-configurable machine there.".to_owned();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return "No redstone-configurable machine there.".to_owned();
+    };
+    if !is_redstone_configurable(&id) {
+        return "No redstone-configurable machine there.".to_owned();
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "No redstone-configurable machine there.".to_owned();
+    };
+    let patch = Compound::from([(REDSTONE_MODE_KEY.into(), Tag::Int(mode.ordinal()))]);
+    let _ = entity.merge_data(host, patch);
+    format!("redstone: mode set to {}", mode.name())
+}
+
+fn side_set(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    face: &str,
+    mode: &str,
+    transmission: &str,
+) -> String {
+    let face = face.strip_prefix("minecraft:").unwrap_or(face);
+    if !SIDE_FACES.contains(&face) {
+        return format!("side: unknown face {face} (down, up, north, south, west, east)");
+    }
+    // The dispatcher's `<mode:id>` argument also arrives
+    // `minecraft:`-namespaced (hosted run 49544121327 measured it).
+    let mode = mode.strip_prefix("minecraft:").unwrap_or(mode);
+    let blocked_mode = match mode {
+        "blocked" => true,
+        "input" => false,
+        _ => return format!("side: unknown mode {mode} (blocked, input)"),
+    };
+    let no_machine = || format!("No {transmission}-configurable machine there.");
+    let Some(level) = host.level(host.dimension()) else {
+        return no_machine();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return no_machine();
+    };
+    if side_transmission(&id) != Some(transmission) {
+        return no_machine();
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return no_machine();
+    };
+    let key = side_key(transmission);
+    let current = entity
+        .data(&*host)
+        .map(|saved| read_side_blocked_key(&Tag::Compound(saved), key))
+        .unwrap_or_default();
+    let next = side_set_blocked(&current, face, blocked_mode);
+    let patch = Compound::from([(
+        key.into(),
+        Tag::List(
+            next.iter()
+                .map(|entry| Tag::String(entry.as_str().into()))
+                .collect(),
+        ),
+    )]);
+    let _ = entity.merge_data(host, patch);
+    format!(
+        "side: {transmission} {face} {} ({} blocked: [{}])",
+        if blocked_mode { "blocked" } else { "input" },
+        next.len(),
+        next.join(", ")
+    )
+}
+
+/// The shared-core machines' item capability (slices 45/46): a per-BE handler asked
+/// ahead of the game's container provider (`block_entity_capability_
+/// before_game`) so external inserts/extracts respect the saved
+/// per-face item config, mirroring the static container's slot rights
+/// (insert into the input/energy slots, extract from the output slot;
+/// side=None internal always passes). The `ModContainer` declaration
+/// still owns the slots and the furnace menu.
+pub(crate) struct MachineItems {
+    side: BlockSide,
+}
+
+impl MachineItems {
+    fn held(&self, host: &mut dyn ServerHost, index: usize) -> Option<ItemStack> {
+        let entity = host.block_entity(self.side.level, self.side.pos)?;
+        entity
+            .item_slot(&*host, index as u32)
+            .ok()
+            .flatten()
+            .filter(|stack| stack.count() > 0)
+    }
+
+    fn face_blocked(&self, host: &mut dyn ServerHost) -> bool {
+        side_face_blocked(host, &self.side, SIDE_ITEM_BLOCKED_KEY)
+    }
+}
+
+impl ResourceHandler<ItemResource> for MachineItems {
+    fn size(&self, _: &mut dyn ServerHost) -> usize {
+        3
+    }
+
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<ItemResource> {
+        self.held(host, index).as_ref().map(ItemResource::of)
+    }
+
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        self.held(host, index).map_or(0, |stack| stack.count())
+    }
+
+    fn capacity(&self, host: &mut dyn ServerHost, index: usize, resource: &ItemResource) -> u32 {
+        if index >= 3 {
+            0
+        } else {
+            host.max_stack_size(resource.item())
+                .unwrap_or(DEFAULT_STACK_LIMIT)
+                .max(1)
+        }
+    }
+
+    fn insert(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &Transaction,
+        index: usize,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> u32 {
+        // The container's insert slots are the input and the energy slot.
+        if index > UNUSED_SLOT || self.face_blocked(host) {
+            return 0;
+        }
+        let existing = self.held(host, index);
+        if existing
+            .as_ref()
+            .is_some_and(|stack| !resource.matches(stack))
+        {
+            return 0;
+        }
+        let limit = host
+            .max_stack_size(resource.item())
+            .unwrap_or(DEFAULT_STACK_LIMIT)
+            .max(1);
+        let held_count = existing.as_ref().map_or(0, |stack| stack.count());
+        let went = amount.min(limit.saturating_sub(held_count));
+        if went == 0 {
+            return 0;
+        }
+        let after = match existing {
+            Some(mut stack) => {
+                if stack.set_count(held_count + went).is_err() {
+                    return 0;
+                }
+                stack
+            }
+            None => match resource.to_stack(went) {
+                Some(stack) => stack,
+                None => return 0,
+            },
+        };
+        let Some(entity) = host.block_entity(self.side.level, self.side.pos) else {
+            return 0;
+        };
+        match entity.set_item_slot(host, tx, index as u32, Some(after)) {
+            Ok(_) => went,
+            Err(_) => 0,
+        }
+    }
+
+    fn extract(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &Transaction,
+        index: usize,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> u32 {
+        // The container's one output slot, and only an open face reaches it.
+        if index != OUTPUT_SLOT || self.face_blocked(host) {
+            return 0;
+        }
+        let Some(mut stack) = self.held(host, index) else {
+            return 0;
+        };
+        if !resource.matches(&stack) {
+            return 0;
+        }
+        let took = amount.min(stack.count());
+        if took == 0 {
+            return 0;
+        }
+        let remaining = stack.count() - took;
+        let after = if remaining == 0 {
+            None
+        } else if stack.set_count(remaining).is_ok() {
+            Some(stack)
+        } else {
+            return 0;
+        };
+        let Some(entity) = host.block_entity(self.side.level, self.side.pos) else {
+            return 0;
+        };
+        match entity.set_item_slot(host, tx, index as u32, after) {
+            Ok(_) => took,
+            Err(_) => 0,
+        }
+    }
+}
+
+/// A factory's item capability (slice 47): the same before-game
+/// per-BE handler as [`MachineItems`], at a factory's process count —
+/// external inserts land in the process inputs and the energy slot,
+/// extracts leave from the process outputs, each only through an
+/// unblocked face (side=None internal always passes). The static
+/// `factory_container` declaration still owns the slots.
+pub(crate) struct FactoryItems {
+    side: BlockSide,
+    processes: usize,
+}
+
+impl FactoryItems {
+    fn held(&self, host: &mut dyn ServerHost, index: usize) -> Option<ItemStack> {
+        let entity = host.block_entity(self.side.level, self.side.pos)?;
+        entity
+            .item_slot(&*host, index as u32)
+            .ok()
+            .flatten()
+            .filter(|stack| stack.count() > 0)
+    }
+
+    fn face_blocked(&self, host: &mut dyn ServerHost) -> bool {
+        side_face_blocked(host, &self.side, SIDE_ITEM_BLOCKED_KEY)
+    }
+}
+
+impl ResourceHandler<ItemResource> for FactoryItems {
+    fn size(&self, _: &mut dyn ServerHost) -> usize {
+        self.processes * 2 + 1
+    }
+
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<ItemResource> {
+        self.held(host, index).as_ref().map(ItemResource::of)
+    }
+
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        self.held(host, index).map_or(0, |stack| stack.count())
+    }
+
+    fn capacity(&self, host: &mut dyn ServerHost, index: usize, resource: &ItemResource) -> u32 {
+        if index > self.processes * 2 {
+            0
+        } else {
+            host.max_stack_size(resource.item())
+                .unwrap_or(DEFAULT_STACK_LIMIT)
+                .max(1)
+        }
+    }
+
+    fn insert(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &Transaction,
+        index: usize,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> u32 {
+        if !factory_can_insert_slot(self.processes, index) || self.face_blocked(host) {
+            return 0;
+        }
+        let existing = self.held(host, index);
+        if existing
+            .as_ref()
+            .is_some_and(|stack| !resource.matches(stack))
+        {
+            return 0;
+        }
+        let limit = host
+            .max_stack_size(resource.item())
+            .unwrap_or(DEFAULT_STACK_LIMIT)
+            .max(1);
+        let held_count = existing.as_ref().map_or(0, |stack| stack.count());
+        let went = amount.min(limit.saturating_sub(held_count));
+        if went == 0 {
+            return 0;
+        }
+        let after = match existing {
+            Some(mut stack) => {
+                if stack.set_count(held_count + went).is_err() {
+                    return 0;
+                }
+                stack
+            }
+            None => match resource.to_stack(went) {
+                Some(stack) => stack,
+                None => return 0,
+            },
+        };
+        let Some(entity) = host.block_entity(self.side.level, self.side.pos) else {
+            return 0;
+        };
+        match entity.set_item_slot(host, tx, index as u32, Some(after)) {
+            Ok(_) => went,
+            Err(_) => 0,
+        }
+    }
+
+    fn extract(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &Transaction,
+        index: usize,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> u32 {
+        if !factory_can_extract_slot(self.processes, index) || self.face_blocked(host) {
+            return 0;
+        }
+        let Some(mut stack) = self.held(host, index) else {
+            return 0;
+        };
+        if !resource.matches(&stack) {
+            return 0;
+        }
+        let took = amount.min(stack.count());
+        if took == 0 {
+            return 0;
+        }
+        let remaining = stack.count() - took;
+        let after = if remaining == 0 {
+            None
+        } else if stack.set_count(remaining).is_ok() {
+            Some(stack)
+        } else {
+            return 0;
+        };
+        let Some(entity) = host.block_entity(self.side.level, self.side.pos) else {
+            return 0;
+        };
+        match entity.set_item_slot(host, tx, index as u32, after) {
+            Ok(_) => took,
+            Err(_) => 0,
+        }
+    }
+}
+
 /// The chemical capability for the Chemical Dissolution Chamber: its **two**
 /// tanks, tank 0 the sulfuric acid it takes (insert only, upstream's
 /// `BasicChemicalTank.inputModern`) and tank 1 the dirty slurry it makes (extract
@@ -4633,6 +5708,28 @@ impl BlockEntityPart for SeparatorPart {
         let mut machine = read_machine(&saved, SEPARATOR_CAPACITY);
         let mut water = read_washer_fluid(&saved);
         let (mut left, mut right) = read_separator_tanks(&saved);
+        // Slice 51: redstone control — the gate sits before the
+        // energy-slot drain, `process_separate_tick` (the fixed-usage
+        // spend: energy, water and both gas inserts) and both gas
+        // pushes, so while the saved mode says inactive the splitting
+        // holds: no spend, no gas made, no push, water and both gas
+        // tanks and every neighbour untouched. Upstream's usage
+        // recompute is recipe-change-driven (`onCachedRecipeChanged`),
+        // and this port's operation is a const, so no per-tick
+        // recompute sits between the saved reads and this gate.
+        let (may_function, signal_changed) = redstone_allows(host, &mut saved, event.pos);
+        if !may_function {
+            write_state(&mut saved, machine.energy, machine.progress);
+            write_washer_fluid(&mut saved, &water);
+            write_separator_tanks(&mut saved, &left, &right);
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && !signal_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         // Slice 38: the energy slot's tablet tops the buffer up before the
         // operation spend that tick (upstream's fill-before-process order in
         // the port's shape), gated on the operation being able to spend: a
@@ -4780,6 +5877,10 @@ impl ResourceHandler<Chemical> for SeparatorTanks {
         chemical: &Chemical,
         amount: u32,
     ) -> u32 {
+        // Slice 44: a blocked gas face refuses external drains.
+        if side_face_blocked(host, &self.side, SIDE_GAS_BLOCKED_KEY) {
+            return 0;
+        }
         let (mut left, mut right) = self.held(host);
         let target = match index {
             0 => &mut left,
@@ -4820,6 +5921,25 @@ impl BlockEntityPart for CondensentratorPart {
         let mut machine = read_machine(&saved, CONDENSENTRATOR_CAPACITY);
         let mut water = read_washer_fluid(&saved);
         let mut gas = read_tank(&saved);
+        // Slice 52: redstone control -- the gate sits before the
+        // energy-slot drain, the directional process tick
+        // (`process_condensentrate_tick`, either mode) and the gas push,
+        // so while the saved mode says inactive the condensentrating or
+        // decondensentrating holds: no spend, no product, no push, the
+        // neighbour tank and the energy tablet untouched.
+        let (may_function, signal_changed) = redstone_allows(host, &mut saved, event.pos);
+        if !may_function {
+            write_state(&mut saved, machine.energy, machine.progress);
+            write_washer_fluid(&mut saved, &water);
+            write_tank(&mut saved, &gas);
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && !signal_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         // Slice 39: the energy slot's tablet tops the buffer up before the
         // operation spend that tick (upstream's fill-before-process order in
         // the port's shape), gated on the operation being able to spend in
@@ -4952,6 +6072,10 @@ impl ResourceHandler<Chemical> for CondensentratorTanks {
         chemical: &Chemical,
         amount: u32,
     ) -> u32 {
+        // Slice 44: a blocked gas face refuses external fills.
+        if side_face_blocked(host, &self.side, SIDE_GAS_BLOCKED_KEY) {
+            return 0;
+        }
         if index != 0 || !may_insert_condensentrator_gas(self.mode(host), chemical.as_str()) {
             return 0; // the gas tank is an output in fluid → gas mode
         }
@@ -4973,6 +6097,10 @@ impl ResourceHandler<Chemical> for CondensentratorTanks {
         chemical: &Chemical,
         amount: u32,
     ) -> u32 {
+        // Slice 44: a blocked gas face refuses external drains.
+        if side_face_blocked(host, &self.side, SIDE_GAS_BLOCKED_KEY) {
+            return 0;
+        }
         if index != 0 || !may_extract_condensentrator_gas(self.mode(host)) {
             return 0;
         }
@@ -4987,13 +6115,19 @@ impl ResourceHandler<Chemical> for CondensentratorTanks {
 }
 
 /// The Digital Miner's saved keys (slice 42 subset): the whitelist as a
-/// string list, the radius, the attempt counter and the scan cursor —
-/// this port's recorded stand-in for upstream's filter-manager slots
-/// and thread searcher queue.
+/// string list (exact ids and, since slice 56, `#tag` entries), the radius,
+/// the attempt counter and the scan cursor - this port's recorded stand-in
+/// for upstream's filter-manager slots and thread searcher queue. Slice 55
+/// adds the replacement target (`miner_replace`, a block id), the eject
+/// switch and its delay; slice 56 the inverse switch (`miner_inverse`).
 const MINER_WHITELIST_KEY: &str = "miner_whitelist";
 const MINER_RADIUS_KEY: &str = "miner_radius";
 const MINER_COUNTER_KEY: &str = "miner_counter";
 const MINER_CURSOR_KEY: &str = "miner_cursor";
+const MINER_REPLACE_KEY: &str = "miner_replace";
+const MINER_EJECT_KEY: &str = "miner_eject";
+const MINER_EJECT_DELAY_KEY: &str = "miner_eject_delay";
+const MINER_INVERSE_KEY: &str = "miner_inverse";
 
 /// The miner's whitelist from its saved compound (empty when absent).
 pub(crate) fn read_miner_whitelist(saved: &Tag) -> Vec<String> {
@@ -5018,6 +6152,31 @@ pub(crate) fn read_miner_radius(saved: &Tag) -> i32 {
     })
 }
 
+/// The miner's replacement target block id from its saved compound (empty
+/// when absent: no replacement configured, the jar's default).
+pub(crate) fn read_miner_replace(saved: &Tag) -> String {
+    match saved.get(MINER_REPLACE_KEY) {
+        Some(Tag::String(id)) => id.to_string_lossy(),
+        _ => String::new(),
+    }
+}
+
+/// Whether the miner's eject route is on (upstream's `doEject`).
+fn read_miner_eject(saved: &Tag) -> bool {
+    matches!(saved.get(MINER_EJECT_KEY), Some(Tag::Byte(1)))
+}
+
+/// The eject delay left in the saved compound (0 when absent).
+fn read_miner_eject_delay(saved: &Tag) -> i32 {
+    int(saved, MINER_EJECT_DELAY_KEY).max(0)
+}
+
+/// Whether the miner's inverse mode is on (upstream's `inverse`): off by
+/// default, so every earlier slice's behaviour is the absent saved key.
+fn read_miner_inverse(saved: &Tag) -> bool {
+    matches!(saved.get(MINER_INVERSE_KEY), Some(Tag::Byte(1)))
+}
+
 /// Merge the miner's whitelist or radius into its saved compound.
 fn miner_patch(whitelist: Option<&[String]>, radius: Option<i32>) -> Compound {
     let mut patch = Compound::new();
@@ -5037,14 +6196,53 @@ fn miner_patch(whitelist: Option<&[String]>, radius: Option<i32>) -> Compound {
     patch
 }
 
+/// Merge the miner's replacement target ("" clears it) into its saved
+/// compound.
+fn miner_replace_patch(replace: &str) -> Compound {
+    Compound::from([(MINER_REPLACE_KEY.into(), Tag::String(replace.into()))])
+}
+
+/// Merge the miner's eject switch into its saved compound.
+fn miner_eject_patch(on: bool) -> Compound {
+    Compound::from([(MINER_EJECT_KEY.into(), Tag::Byte(if on { 1 } else { 0 }))])
+}
+
+/// Merge the miner's inverse switch into its saved compound.
+fn miner_inverse_patch(on: bool) -> Compound {
+    Compound::from([(MINER_INVERSE_KEY.into(), Tag::Byte(if on { 1 } else { 0 }))])
+}
+
+/// The merged tag names of a block, read through the pin's tag service
+/// (`Tags::block_tags` + `Tags::name`) - the miner's tag filter reads them
+/// exactly as upstream's `MinerTagFilter.canFilter` reads
+/// `state.getTags()`.
+fn miner_block_tag_names(host: &dyn Host, block_id: &str) -> Vec<String> {
+    let Some(key) = host.block_key(block_id) else {
+        return Vec::new();
+    };
+    let tags = host.tags();
+    tags.block_tags(key)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|tag| tags.name(*tag))
+        .map(|name| name.to_string())
+        .collect()
+}
+
 /// The Digital Miner (slice 42 subset): every 80 ticks it scans its
 /// cylinder (radius around the block, full level height) in the jar's
 /// index order from its saved cursor, previews the first whitelisted
 /// block's drops with a plain pickaxe tool, and — when the drops fit
 /// its nine slots and the buffer holds the per-block cost — breaks it
 /// and collects the drops into those slots. Upstream's thread
-/// searcher, chunk loader, eject/pull routes, replacement placement
-/// and silk-touch are not in this subset (gate verdict).
+/// searcher, chunk loader and silk-touch are not in this subset (gate
+/// verdict). Slice 54 adds its redstone control mode: while the saved
+/// mode says inactive the whole attempt holds, cadence included, as
+/// upstream's `delay` only moves inside its `canFunction()` branch.
+/// Slice 55 adds the replacement placement (a saved target is placed
+/// where a block was mined, from a stack in the main slots) and the
+/// eject route (output stacks pushed into the inventory on its back
+/// face every ten ticks).
 pub(crate) struct MinerPart;
 
 #[mod_api::horizon_part]
@@ -5065,7 +6263,50 @@ impl BlockEntityPart for MinerPart {
         let mut machine = read_machine(&saved, MINER_CAPACITY);
         let whitelist = read_miner_whitelist(&saved);
         let radius = read_miner_radius(&saved);
+        let inverse = read_miner_inverse(&saved);
+        let replace_target = read_miner_replace(&saved);
+        let eject = read_miner_eject(&saved);
+        let mut eject_delay = read_miner_eject_delay(&saved);
         let counter = int(&saved, MINER_COUNTER_KEY).max(0);
+        // Slice 55: the eject route, outside the redstone gate as upstream
+        // runs its `doEject` block outside `canFunction()`. At the delay's
+        // zero an attempt runs and reloads ten ticks; otherwise the delay
+        // counts down (it counts while eject is off too, as upstream's
+        // `delayTicks` does).
+        let mut eject_changed = false;
+        if eject {
+            let (attempt, next) = eject_delay_next(eject_delay);
+            if attempt {
+                eject_changed = eject_miner_outputs(host, &mut event.entity.items, event.pos);
+            }
+            eject_changed |= next != eject_delay;
+            eject_delay = next;
+        } else if eject_delay > 0 {
+            eject_delay -= 1;
+            eject_changed = true;
+        }
+        if (eject || eject_delay > 0)
+            && let Tag::Compound(nbt) = &mut saved
+        {
+            nbt.insert(MINER_EJECT_DELAY_KEY.into(), Tag::Int(eject_delay));
+        }
+        // Slice 54: redstone control. The gate sits after the saved reads
+        // and before the cadence branch, the scan, the energy check/spend
+        // and the mining action, so while the saved mode says inactive the
+        // miner holds: the attempt counter keeps its edge (upstream's
+        // `delay` only decrements inside its `canFunction()` branch), no
+        // block is scanned or mined, nothing is spent, and the buffer and
+        // output slots are untouched.
+        let (may_function, signal_changed) = redstone_allows(host, &mut saved, event.pos);
+        if !may_function {
+            if let Tag::Compound(nbt) = saved {
+                event.entity.nbt = nbt;
+            }
+            if !resized && !signal_changed && !eject_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
         if !miner_should_attempt(counter) {
             // Cadence tick: only the counter moves.
             let next = counter + 1;
@@ -5094,7 +6335,11 @@ impl BlockEntityPart for MinerPart {
             let volume = (diameter as u32) * (diameter as u32) * height as u32;
             let start = [pos[0] - radius, min_y, pos[2] - radius];
             let mut found: Option<(u32, [i32; 3])> = None;
-            if volume > 0 && !whitelist.is_empty() {
+            // Slice 56: inverse mode mines even with an empty filter list
+            // (upstream's `inverse == (matchingFilter == null)` accepts
+            // everything when no filter is enabled).
+            let has_tag_entry = whitelist.iter().any(|entry| miner_entry_is_tag(entry));
+            if volume > 0 && (!whitelist.is_empty() || inverse) {
                 let cursor = cursor.min(volume - 1);
                 for step in 0..volume {
                     let index = (cursor + step) % volume;
@@ -5104,7 +6349,19 @@ impl BlockEntityPart for MinerPart {
                         continue;
                     };
                     let id = state.id(&*host);
-                    if miner_matches(&whitelist, &id) {
+                    // Upstream skips air and the miner itself; inverse mode
+                    // would otherwise mine its own block and the empty volume.
+                    if id == "minecraft:air" || target == pos {
+                        continue;
+                    }
+                    let matched = if whitelist.is_empty() {
+                        false
+                    } else if has_tag_entry {
+                        miner_matches(&whitelist, &id, &miner_block_tag_names(&*host, &id))
+                    } else {
+                        miner_matches(&whitelist, &id, &[])
+                    };
+                    if miner_accepts(inverse, matched) {
                         found = Some((index, target));
                         break;
                     }
@@ -5129,7 +6386,14 @@ impl BlockEntityPart for MinerPart {
                         .iter()
                         .map(|stack| slot_stack(&*host, Some(stack)))
                         .collect();
-                    if miner_drops_fit(&slots, &preview_amounts)
+                    // Slice 55: a configured replacement needs its stack in
+                    // the main slots before the block is broken (upstream's
+                    // `requiresReplacement` refusal in `setReplace`); without
+                    // one nothing is mined or spent and the ore stands.
+                    let replace_ready = replace_target.is_empty()
+                        || miner_replace_slot(&slots, &replace_target).is_some();
+                    if replace_ready
+                        && miner_drops_fit(&slots, &preview_amounts)
                         && let Ok(Some(collected)) =
                             level.destroy_block(&mut *host, target, true, Some(&tool), true)
                     {
@@ -5139,6 +6403,14 @@ impl BlockEntityPart for MinerPart {
                             .map(|stack| slot_stack(&*host, Some(stack)))
                             .collect();
                         let leftovers = miner_insert_drops(&mut slots, &collected_amounts);
+                        // Slice 55: spend one replacement item and place the
+                        // target where the block stood (upstream's
+                        // `getReplace` shrink then `setBlockAndUpdate`).
+                        if !replace_target.is_empty()
+                            && miner_consume_replace(&mut slots, &replace_target)
+                        {
+                            let _placed = place_miner_replace(host, level, target, &replace_target);
+                        }
                         for (slot, value) in slots.iter().enumerate() {
                             set_slot(&*host, &mut event.entity.items, slot, value);
                         }
@@ -5186,17 +6458,102 @@ impl BlockEntityPart for MinerPart {
     }
 }
 
+/// The eject attempt (upstream's `doEject` block, which runs outside
+/// `canFunction()`): the item handler of the block on the miner's eject face
+/// takes every output stack it can hold. The eject face is the side opposite
+/// the miner's saved `facing`; upstream's exact geometry
+/// (`getBlockPos().above().relative(oppositeDirection)` for its own eject
+/// proxy, then one more block for the target) is a recorded deviation, since
+/// this port has no separate eject inventory to proxy. Answers whether any
+/// item moved.
+fn eject_miner_outputs(
+    host: &mut dyn ServerHost,
+    items: &mut [Option<ItemStack>],
+    pos: [i32; 3],
+) -> bool {
+    let Some(level) = host.level(host.dimension()) else {
+        return false;
+    };
+    let Some(facing) = level
+        .block_property(&*host, pos, "facing")
+        .as_deref()
+        .and_then(direction_from_name)
+    else {
+        return false;
+    };
+    let [dx, dy, dz] = facing.opposite().normal();
+    let target = [pos[0] + dx, pos[1] + dy, pos[2] + dz];
+    let Some(handler) = level.capability(host, &ITEMS, target, Some(facing)) else {
+        return false;
+    };
+    let mut moved = false;
+    for slot in items.iter_mut() {
+        let Some(stack) = slot.clone() else {
+            continue;
+        };
+        let count = stack.count();
+        let resource = ItemResource::of(&stack);
+        let went = host
+            .transaction(|host, tx| Ok::<u32, ()>(handler.insert_any(host, tx, &resource, count)))
+            .unwrap_or(0);
+        if went == 0 {
+            continue;
+        }
+        moved = true;
+        let left = count - went;
+        if left == 0 {
+            *slot = None;
+        } else if let Some(current) = slot.as_mut() {
+            let _ = current.set_count(left);
+        }
+    }
+    moved
+}
+
+/// Place the miner's replacement target at a mined position (upstream
+/// `setReplace`'s `level.setBlockAndUpdate`): the saved id resolves to its
+/// item, that item's block (as `BlockItem.getBlock` reads it) takes its
+/// default state, placed with a client update. There is no placement
+/// context or survival query at this pin (recorded
+/// `blocked(block-can-survive)`), so a property-sensitive block takes its
+/// default state. Answers whether the level changed.
+fn place_miner_replace(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    replace: &str,
+) -> bool {
+    let Some(item) = Identifier::parse(replace)
+        .ok()
+        .and_then(|id| host.item_key(&id))
+    else {
+        return false;
+    };
+    let Some(block) = host.item_block(item) else {
+        return false;
+    };
+    let Some(state) = host.block_state_default(block) else {
+        return false;
+    };
+    matches!(
+        level.set_block(host, pos, state, BlockUpdateFlags::CLIENTS),
+        Ok(true)
+    )
+}
+
 /// The `/mekanism info` line for the Digital Miner: its buffer, the
-/// attempt counter, radius, whitelist and first output stack.
+/// attempt counter, radius, whitelist and first output stack, and (slice
+/// 55) the replacement target and eject switch only when configured.
 pub(crate) fn miner_info_text(
     id: &str,
     machine: Machine,
-    radius: i32,
-    whitelist: &[String],
     counter: i32,
     output: &ItemAmount,
+    saved: &Tag,
 ) -> String {
-    format!(
+    let radius = read_miner_radius(saved);
+    let whitelist = read_miner_whitelist(saved);
+    let mut text = format!(
         "{id}: {}/{} FE, progress {}/{}, radius {}, whitelist {} [{}], output {} x{}",
         machine.energy,
         MINER_CAPACITY,
@@ -5207,7 +6564,18 @@ pub(crate) fn miner_info_text(
         whitelist.join(", "),
         stack_name(output),
         output.count
-    )
+    );
+    let replace = read_miner_replace(saved);
+    if !replace.is_empty() {
+        text.push_str(&format!(", replace {replace}"));
+    }
+    if read_miner_eject(saved) {
+        text.push_str(", eject");
+    }
+    if read_miner_inverse(saved) {
+        text.push_str(", inverse");
+    }
+    text
 }
 
 /// `/mekanism miner whitelist list <pos>`: the miner's config readback.
@@ -5313,6 +6681,103 @@ pub(crate) fn miner_radius_set(host: &mut dyn ServerHost, pos: [i32; 3], amount:
     let radius = miner_radius_clamped(amount);
     let _ = entity.merge_data(host, miner_patch(None, Some(radius)));
     format!("miner: radius set to {radius}")
+}
+
+/// `/mekanism miner replace <block> <pos>` (op): set the block a mined
+/// position is replaced with. The replacement stack is spent from the
+/// miner's main slots, as upstream spends it from `mainSlots`.
+pub(crate) fn miner_replace_set(host: &mut dyn ServerHost, pos: [i32; 3], block: &str) -> String {
+    let Some(item) = Identifier::parse(block)
+        .ok()
+        .and_then(|id| host.item_key(&id))
+    else {
+        return format!("miner: unknown item {block}");
+    };
+    if host.item_block(item).is_none() {
+        return format!("miner: {block} places no block");
+    }
+    let Some(level) = host.level(host.dimension()) else {
+        return "No digital miner there.".to_owned();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return "No digital miner there.".to_owned();
+    };
+    if !is_digital_miner(&id) {
+        return "No digital miner there.".to_owned();
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "No digital miner there.".to_owned();
+    };
+    let _ = entity.merge_data(host, miner_replace_patch(block));
+    format!("miner: replacement set to {block}")
+}
+
+/// `/mekanism miner replace clear <pos>` (op): drop the replacement target.
+pub(crate) fn miner_replace_clear(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
+    let Some(level) = host.level(host.dimension()) else {
+        return "No digital miner there.".to_owned();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return "No digital miner there.".to_owned();
+    };
+    if !is_digital_miner(&id) {
+        return "No digital miner there.".to_owned();
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "No digital miner there.".to_owned();
+    };
+    let _ = entity.merge_data(host, miner_replace_patch(""));
+    "miner: replacement cleared".to_owned()
+}
+
+/// `/mekanism miner eject on|off <pos>` (op): flip the eject route.
+pub(crate) fn miner_eject_set(host: &mut dyn ServerHost, pos: [i32; 3], mode: &str) -> String {
+    let mode = mode.strip_prefix("minecraft:").unwrap_or(mode);
+    let on = match mode {
+        "on" => true,
+        "off" => false,
+        _ => return format!("miner: unknown eject mode {mode} (on, off)"),
+    };
+    let Some(level) = host.level(host.dimension()) else {
+        return "No digital miner there.".to_owned();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return "No digital miner there.".to_owned();
+    };
+    if !is_digital_miner(&id) {
+        return "No digital miner there.".to_owned();
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "No digital miner there.".to_owned();
+    };
+    let _ = entity.merge_data(host, miner_eject_patch(on));
+    format!("miner: eject {}", if on { "on" } else { "off" })
+}
+
+/// `/mekanism miner inverse on|off <pos>` (op): flip the inverse mode
+/// (upstream's `toggleInverse` behind its GUI; the command is the
+/// fallback for the pin's missing custom-screen surface).
+pub(crate) fn miner_inverse_set(host: &mut dyn ServerHost, pos: [i32; 3], mode: &str) -> String {
+    let mode = mode.strip_prefix("minecraft:").unwrap_or(mode);
+    let on = match mode {
+        "on" => true,
+        "off" => false,
+        _ => return format!("miner: unknown inverse mode {mode} (on, off)"),
+    };
+    let Some(level) = host.level(host.dimension()) else {
+        return "No digital miner there.".to_owned();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return "No digital miner there.".to_owned();
+    };
+    if !is_digital_miner(&id) {
+        return "No digital miner there.".to_owned();
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "No digital miner there.".to_owned();
+    };
+    let _ = entity.merge_data(host, miner_inverse_patch(on));
+    format!("miner: inverse {}", if on { "on" } else { "off" })
 }
 
 /// The chemical capability for one block entity: its one tank, kept in the
@@ -5487,6 +6952,10 @@ impl ResourceHandler<Chemical> for CrystallizerTank {
         chemical: &Chemical,
         amount: u32,
     ) -> u32 {
+        // Slice 44: a blocked chemical face refuses external fills.
+        if side_face_blocked(host, &self.side, SIDE_CHEMICAL_BLOCKED_KEY) {
+            return 0;
+        }
         if index != 0 || !crystallizing::accepts(chemical.as_str()) {
             return 0;
         }
@@ -5695,13 +7164,39 @@ pub(crate) fn chemical_insert(
     id: &str,
     amount: u32,
 ) -> String {
+    chemical_insert_at(host, pos, id, amount, None)
+}
+
+/// `/mekanism chemical insert-side <face> <amount> <chemical> <pos>`
+/// (op, slice 44): insert through the handler as external automation
+/// on `face` would — the side the face gate reads.
+pub(crate) fn chemical_insert_side(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    face: &str,
+    id: &str,
+    amount: u32,
+) -> String {
+    match direction_from_name(face) {
+        Some(direction) => chemical_insert_at(host, pos, id, amount, Some(direction)),
+        None => format!("chemical: unknown face {face} (down, up, north, south, west, east)"),
+    }
+}
+
+fn chemical_insert_at(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    id: &str,
+    amount: u32,
+    side: Option<Direction>,
+) -> String {
     let Some(level) = host.level(host.dimension()) else {
         return format!("chemical: no level for {pos:?}");
     };
     let block = level
         .block(&*host, pos)
         .map_or_else(|| "nothing".to_owned(), |id| id.id(&*host));
-    let Some(handler) = level.capability(host, &CHEMICAL, pos, None) else {
+    let Some(handler) = level.capability(host, &CHEMICAL, pos, side) else {
         return format!(
             "chemical: no chemical handler at {} {} {}",
             pos[0], pos[1], pos[2]
@@ -5755,13 +7250,42 @@ fn drain_tank_into_dropper(
     tank: usize,
     amount: u32,
 ) -> String {
+    drain_tank_into_dropper_at(host, source, pos, tank, amount, None)
+}
+
+/// `/mekanism chemical drain-side <face> <amount> <pos>` (op, slice
+/// 44): drain tank 0 into the dropper through the handler as external
+/// automation on `face` would.
+pub(crate) fn chemical_drain_side(
+    host: &mut dyn ServerHost,
+    source: &CommandSource,
+    pos: [i32; 3],
+    face: &str,
+    amount: u32,
+) -> String {
+    match direction_from_name(face) {
+        Some(direction) => {
+            drain_tank_into_dropper_at(host, source, pos, 0, amount, Some(direction))
+        }
+        None => format!("chemical: unknown face {face} (down, up, north, south, west, east)"),
+    }
+}
+
+fn drain_tank_into_dropper_at(
+    host: &mut dyn ServerHost,
+    source: &CommandSource,
+    pos: [i32; 3],
+    tank: usize,
+    amount: u32,
+    side: Option<Direction>,
+) -> String {
     let CommandSource::Player { player, .. } = source else {
         return "chemical: draining needs a player holding the gauge dropper".to_owned();
     };
     let Some(level) = host.level(host.dimension()) else {
         return format!("chemical: no level for {pos:?}");
     };
-    let Some(handler) = level.capability(host, &CHEMICAL, pos, None) else {
+    let Some(handler) = level.capability(host, &CHEMICAL, pos, side) else {
         return format!(
             "chemical: no chemical handler at {} {} {}",
             pos[0], pos[1], pos[2]
@@ -5777,20 +7301,37 @@ fn drain_tank_into_dropper(
     let Some(item) = place.capability(host, &ITEM_CHEMICAL) else {
         return "chemical: no gauge dropper in the main hand".to_owned();
     };
-    let asked = dropper_move(amount);
-    let moved = host.transaction(|host, tx| {
-        let came = handler.extract(host, tx, tank, &held, asked);
-        if came == 0 {
-            return Ok::<u32, ()>(0);
-        }
-        let went = item.insert(host, tx, 0, &held, came);
-        // What the dropper would not take goes back: never lose a chemical to a
-        // refused insert.
-        if went < came {
-            let _ = handler.insert(host, tx, tank, &held, came - went);
-        }
-        Ok(went)
-    });
+    // Never extract more than the dropper can take. Hosted run 49560148358
+    // measured the loss this prevents: a dropper holding hydrogen refused
+    // water vapour, the extract had already moved 250 units, and the
+    // put-back insert below is refused by the tank's own mode gate — the
+    // chemical vanished. Room for `held` is 0 when the dropper holds a
+    // different chemical, so the drain then moves exactly nothing.
+    let room = match item.resource(host, 0) {
+        Some(other) if other.as_str() != held.as_str() => 0,
+        _ => item
+            .capacity(host, 0, &held)
+            .saturating_sub(item.amount(host, 0)),
+    };
+    let asked = dropper_move(amount).min(room);
+    let moved = if asked == 0 {
+        Ok(0)
+    } else {
+        host.transaction(|host, tx| {
+            let came = handler.extract(host, tx, tank, &held, asked);
+            if came == 0 {
+                return Ok::<u32, ()>(0);
+            }
+            let went = item.insert(host, tx, 0, &held, came);
+            // What the dropper would not take goes back: never lose a
+            // chemical to a refused insert. (The room pre-check above
+            // makes this unreachable in practice today.)
+            if went < came {
+                let _ = handler.insert(host, tx, tank, &held, came - went);
+            }
+            Ok(went)
+        })
+    };
     let moved = moved.unwrap_or(0);
     let held_amount = handler.amount(host, tank);
     let tank_capacity = handler.capacity(host, tank, &held);
@@ -6094,13 +7635,79 @@ pub(crate) fn fluid_read(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
 /// and nothing else), so a block with no fluid tank, or one that refuses the
 /// fluid, moves nothing.
 pub(crate) fn fluid_insert(host: &mut dyn ServerHost, pos: [i32; 3], amount: u32) -> String {
+    fluid_insert_at(host, pos, amount, None)
+}
+
+/// `/mekanism fluid insert-side <face> <amount> <pos>` (op, slice 43):
+/// insert water through the handler as external automation on `face`
+/// would — the side the slice-43 face gate reads.
+pub(crate) fn fluid_insert_side(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    face: &str,
+    amount: u32,
+) -> String {
+    match direction_from_name(face) {
+        Some(direction) => fluid_insert_at(host, pos, amount, Some(direction)),
+        None => format!("fluid: unknown face {face} (down, up, north, south, west, east)"),
+    }
+}
+
+/// `/mekanism item insert-side <face> <amount> <item> <pos>` (op,
+/// slice 45): insert into the input slot through the item handler as
+/// external automation on `face` would — the side the face gate reads.
+pub(crate) fn item_insert_side(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    face: &str,
+    item: &str,
+    amount: u32,
+) -> String {
+    let Some(direction) = direction_from_name(face) else {
+        return format!("item: unknown face {face} (down, up, north, south, west, east)");
+    };
+    let Some(level) = host.level(host.dimension()) else {
+        return format!("item: no level for {pos:?}");
+    };
+    let block = level
+        .block(&*host, pos)
+        .map_or_else(|| "nothing".to_owned(), |id| id.id(&*host));
+    let Some(handler) = level.capability(host, &ITEMS, pos, Some(direction)) else {
+        return format!("item: no item handler at {} {} {}", pos[0], pos[1], pos[2]);
+    };
+    let Some(key) = Identifier::parse(item)
+        .ok()
+        .and_then(|id| host.item_key(&id))
+    else {
+        return format!("item: unknown item {item}");
+    };
+    let Some(probe) = ItemStack::new(key, 1) else {
+        return format!("item: unknown item {item}");
+    };
+    let resource = ItemResource::of(&probe);
+    let went = host
+        .transaction(|host, tx| {
+            Ok::<u32, ()>(handler.insert(host, tx, INPUT_SLOT, &resource, amount))
+        })
+        .unwrap_or(0);
+    let held = handler.amount(host, INPUT_SLOT);
+    let capacity = handler.capacity(host, INPUT_SLOT, &resource);
+    format!("item: inserted {went} {item} into {block} ({held}/{capacity})")
+}
+
+fn fluid_insert_at(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    amount: u32,
+    side: Option<Direction>,
+) -> String {
     let Some(level) = host.level(host.dimension()) else {
         return format!("fluid: no level for {pos:?}");
     };
     let block = level
         .block(&*host, pos)
         .map_or_else(|| "nothing".to_owned(), |id| id.id(&*host));
-    let Some(handler) = level.capability(host, &FLUIDS, pos, None) else {
+    let Some(handler) = level.capability(host, &FLUIDS, pos, side) else {
         return format!(
             "fluid: no fluid handler at {} {} {}",
             pos[0], pos[1], pos[2]
@@ -6152,12 +7759,24 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         // its processes' ticks, as they report here.
         let counts = read_upgrades(&saved);
         let effective = counts.upgraded_capacity(capacity);
-        return Some(factory_info_text(
-            &id,
-            effective,
-            read_energy(&saved, effective),
-            &processes,
-            counts,
+        // Slice 47: blocked item faces and a non-default redstone mode
+        // append only when configured, as on the single machines.
+        return Some(with_redstone_mode(
+            with_eject(
+                with_side_blocked(
+                    factory_info_text(
+                        &id,
+                        effective,
+                        read_energy(&saved, effective),
+                        &processes,
+                        counts,
+                    ),
+                    &saved,
+                    "item",
+                ),
+                &saved,
+            ),
+            &saved,
         ));
     }
     if is_digital_miner(&id) {
@@ -6174,25 +7793,39 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
             })
             .find(|stack| !stack.is_empty())
             .unwrap_or_default();
-        return Some(miner_info_text(
-            &id,
-            read_machine(&saved, capacity),
-            read_miner_radius(&saved),
-            &read_miner_whitelist(&saved),
-            int(&saved, MINER_COUNTER_KEY).max(0),
-            &output,
+        // Slice 54: a non-default redstone mode appends only when
+        // configured, as on the other gated machines.
+        return Some(with_redstone_mode(
+            miner_info_text(
+                &id,
+                read_machine(&saved, capacity),
+                int(&saved, MINER_COUNTER_KEY).max(0),
+                &output,
+                &saved,
+            ),
+            &saved,
         ));
     }
     if is_washer(&id) {
         let (input, output) = read_washer_tanks(&saved);
-        return Some(washer_info_text(
+        let text = washer_info_text(
             &id,
             capacity,
             read_machine(&saved, capacity),
             &read_washer_fluid(&saved),
             &input,
             &output,
-        ));
+        );
+        // Slice 43: blocked fluid faces append only when configured, so
+        // an unconfigured washer's line is byte-identical to before.
+        // Slice 46: a non-default redstone mode appends the same way.
+        let blocked = read_side_blocked(&saved);
+        let text = if blocked.is_empty() {
+            text
+        } else {
+            format!("{text}, side-fluid blocked [{}]", blocked.join(", "))
+        };
+        return Some(with_redstone_mode(with_eject(text, &saved), &saved));
     }
     if is_crystallizer(&id) {
         let output = slot_stack(
@@ -6206,14 +7839,26 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         // Slice 40: upgraded buffer/ticks like the shared core.
         let counts = read_upgrades(&saved);
         let effective = counts.upgraded_capacity(capacity);
-        return Some(crystallizer_info_text(
-            &id,
-            effective,
-            counts.upgraded_ticks(CRYSTALLIZER_TICKS),
-            counts,
-            read_machine(&saved, effective),
-            &read_tank(&saved),
-            &output,
+        // Slice 44: blocked chemical faces append only when configured.
+        // Slice 45: a non-default redstone mode appends the same way.
+        return Some(with_redstone_mode(
+            with_eject(
+                with_side_blocked(
+                    crystallizer_info_text(
+                        &id,
+                        effective,
+                        counts.upgraded_ticks(CRYSTALLIZER_TICKS),
+                        counts,
+                        read_machine(&saved, effective),
+                        &read_tank(&saved),
+                        &output,
+                    ),
+                    &saved,
+                    "chemical",
+                ),
+                &saved,
+            ),
+            &saved,
         ));
     }
     if is_dissolution(&id) {
@@ -6225,13 +7870,18 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 .flatten()
                 .as_ref(),
         );
-        return Some(dissolution_info_text(
-            &id,
-            capacity,
-            read_machine(&saved, capacity),
-            &read_prefixed_tank(&saved, "acid"),
-            &read_prefixed_tank(&saved, "output"),
-            &input,
+        // Slice 48: a non-default redstone mode appends only when
+        // configured, as on the other gated machines.
+        return Some(with_redstone_mode(
+            dissolution_info_text(
+                &id,
+                capacity,
+                read_machine(&saved, capacity),
+                &read_prefixed_tank(&saved, "acid"),
+                &read_prefixed_tank(&saved, "output"),
+                &input,
+            ),
+            &saved,
         ));
     }
     if is_oxidizer(&id) {
@@ -6246,24 +7896,34 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         // Slice 40: upgraded buffer/ticks like the shared core.
         let counts = read_upgrades(&saved);
         let effective = counts.upgraded_capacity(capacity);
-        return Some(oxidizer_info_text(
-            &id,
-            effective,
-            counts.upgraded_ticks(OXIDIZER_TICKS),
-            counts,
-            read_machine(&saved, effective),
-            &input,
-            &read_tank(&saved),
+        // Slice 49: a non-default redstone mode appends only when
+        // configured, as on the other gated machines.
+        return Some(with_redstone_mode(
+            oxidizer_info_text(
+                &id,
+                effective,
+                counts.upgraded_ticks(OXIDIZER_TICKS),
+                counts,
+                read_machine(&saved, effective),
+                &input,
+                &read_tank(&saved),
+            ),
+            &saved,
         ));
     }
     if is_infuser(&id) {
-        return Some(infuser_info_text(
-            &id,
-            capacity,
-            read_machine(&saved, capacity),
-            &read_prefixed_tank(&saved, "left"),
-            &read_prefixed_tank(&saved, "right"),
-            &read_prefixed_tank(&saved, "center"),
+        // Slice 50: a non-default redstone mode appends only when
+        // configured, as on the other gated machines.
+        return Some(with_redstone_mode(
+            infuser_info_text(
+                &id,
+                capacity,
+                read_machine(&saved, capacity),
+                &read_prefixed_tank(&saved, "left"),
+                &read_prefixed_tank(&saved, "right"),
+                &read_prefixed_tank(&saved, "center"),
+            ),
+            &saved,
         ));
     }
     if is_metallurgic_infuser(&id) {
@@ -6283,34 +7943,59 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 .flatten()
                 .as_ref(),
         );
-        return Some(metallurgic_info_text(
-            &id,
-            capacity,
-            read_machine(&saved, capacity),
-            &input,
-            &read_tank(&saved),
-            &output,
+        // Slice 53: a non-default redstone mode appends only when
+        // configured, as on the other gated machines.
+        return Some(with_redstone_mode(
+            with_eject(
+                metallurgic_info_text(
+                    &id,
+                    capacity,
+                    read_machine(&saved, capacity),
+                    &input,
+                    &read_tank(&saved),
+                    &output,
+                ),
+                &saved,
+            ),
+            &saved,
         ));
     }
     if is_separator(&id) {
         let (left, right) = read_separator_tanks(&saved);
-        return Some(separator_info_text(
-            &id,
-            capacity,
-            read_machine(&saved, capacity),
-            &read_washer_fluid(&saved),
-            &left,
-            &right,
+        // Slice 44: blocked gas faces append only when configured.
+        // Slice 51: a non-default redstone mode appends only when
+        // configured, as on the other gated machines.
+        return Some(with_redstone_mode(
+            with_side_blocked(
+                separator_info_text(
+                    &id,
+                    capacity,
+                    read_machine(&saved, capacity),
+                    &read_washer_fluid(&saved),
+                    &left,
+                    &right,
+                ),
+                &saved,
+                "gas",
+            ),
+            &saved,
         ));
     }
     if is_condensentrator(&id) {
-        return Some(condensentrator_info_text(
-            &id,
-            capacity,
-            read_machine(&saved, capacity),
-            &read_washer_fluid(&saved),
-            &read_tank(&saved),
-            read_condensentrator_mode(&saved),
+        return Some(with_redstone_mode(
+            with_side_blocked(
+                condensentrator_info_text(
+                    &id,
+                    capacity,
+                    read_machine(&saved, capacity),
+                    &read_washer_fluid(&saved),
+                    &read_tank(&saved),
+                    read_condensentrator_mode(&saved),
+                ),
+                &saved,
+                "gas",
+            ),
+            &saved,
         ));
     }
     let input = slot_stack(
@@ -6337,14 +8022,27 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         UpgradeCounts::default()
     };
     let effective = counts.upgraded_capacity(capacity);
-    Some(info_text(
-        &id,
-        effective,
-        counts.upgraded_ticks(machine_ticks(&id).unwrap_or(0)),
-        read_machine(&saved, effective),
-        &input,
-        &output,
-        counts,
+    // Slice 46: blocked item faces and a non-default redstone mode
+    // append only when configured, so default lines stay identical.
+    // Slice 57: the eject route appends the same way.
+    Some(with_redstone_mode(
+        with_eject(
+            with_side_blocked(
+                info_text(
+                    &id,
+                    effective,
+                    counts.upgraded_ticks(machine_ticks(&id).unwrap_or(0)),
+                    read_machine(&saved, effective),
+                    &input,
+                    &output,
+                    counts,
+                ),
+                &saved,
+                "item",
+            ),
+            &saved,
+        ),
+        &saved,
     ))
 }
 
@@ -7173,6 +8871,80 @@ mod factory_support_tests {
         assert!(machine_capacity(CHEMICAL_TANK).is_none());
     }
 
+    /// Slice 44's gate verdict in code: which blocks carry a
+    /// side-configurable transmission today (washer fluid, crystallizer
+    /// chemical, separator/condensentrator gas).
+    #[test]
+    fn side_config_transmissions_are_the_gated_parts() {
+        assert_eq!(side_transmission(WASHER), Some("fluid"));
+        assert_eq!(side_transmission(CRYSTALLIZER), Some("chemical"));
+        assert_eq!(side_transmission(SEPARATOR), Some("gas"));
+        assert_eq!(side_transmission(CONDENSENTRATOR), Some("gas"));
+        assert_eq!(side_transmission(SMELTER), Some("item"));
+        assert_eq!(side_transmission(CHAMBER), Some("item"));
+        assert_eq!(side_transmission(CRUSHER), Some("item"));
+        assert_eq!(side_transmission(SMELTING_FACTORY), Some("item"));
+        assert_eq!(side_transmission(INJECTING_FACTORY), Some("item"));
+        assert_eq!(side_transmission(DIGITAL_MINER), None);
+    }
+
+    /// Slices 47/54's gate verdicts in code: redstone modes reach the
+    /// crystallizer (slice 45), the washer and the shared machine core
+    /// (slice 46), the gas machines and every factory (slice 47), the
+    /// dissolution chamber, oxidizer, chemical infuser, separator,
+    /// condensentrator and metallurgic infuser (slices 48-53) and now
+    /// the Digital Miner (slice 54, the last redstone-gated Part).
+    /// Blocks without a redstone control stay out.
+    #[test]
+    fn redstone_configurable_blocks_are_the_gated_parts() {
+        for id in [
+            CRYSTALLIZER,
+            WASHER,
+            SMELTER,
+            CHAMBER,
+            CRUSHER,
+            INJECTION,
+            PURIFICATION,
+            SMELTING_FACTORY,
+            INJECTING_FACTORY,
+            ADVANCED_SMELTING_FACTORY,
+            ULTIMATE_PURIFYING_FACTORY,
+            DISSOLUTION,
+            OXIDIZER,
+            INFUSER,
+            SEPARATOR,
+            CONDENSENTRATOR,
+            METALLURGIC_INFUSER,
+            DIGITAL_MINER,
+        ] {
+            assert!(is_redstone_configurable(id), "{id} should be configurable");
+        }
+        let id = "mekanism:basic_universal_cable";
+        assert!(
+            !is_redstone_configurable(id),
+            "{id} carries no redstone control"
+        );
+    }
+
+    /// Slice 47: a factory's item handler mirrors its container's slot
+    /// rights — inserts land in the process inputs and the energy slot,
+    /// extracts only from the process outputs.
+    #[test]
+    fn factory_item_handler_mirrors_the_container_slot_rights() {
+        assert!(factory_can_insert_slot(3, 0));
+        assert!(factory_can_insert_slot(3, 2));
+        assert!(factory_can_insert_slot(3, 6), "the energy slot takes items");
+        assert!(!factory_can_insert_slot(3, 3), "an output slot takes none");
+        assert!(
+            !factory_can_insert_slot(3, 7),
+            "past the container takes none"
+        );
+        assert!(factory_can_extract_slot(3, 3));
+        assert!(factory_can_extract_slot(3, 5));
+        assert!(!factory_can_extract_slot(3, 0));
+        assert!(!factory_can_extract_slot(3, 6));
+    }
+
     /// Slice 33: the washer's container is the one energy slot this port
     /// draws for it (upstream's fourth slot; the three before it are
     /// container conveniences over the same tanks), declared an input so
@@ -7953,5 +9725,861 @@ mod metallurgic_glue_tests {
              input minecraft:copper_ingot x1, infuse mekanism:redstone 10/1000, \
              output empty x0"
         );
+    }
+}
+
+#[cfg(test)]
+mod miner_glue_tests {
+    use super::*;
+
+    /// Slice 56: the inverse switch and a `#tag` whitelist entry read back
+    /// from the saved compound (upstream's filter list holds both kinds).
+    #[test]
+    fn the_miner_inverse_switch_and_tag_entries_read_back() {
+        let saved = Tag::Compound(Compound::from([
+            (MINER_INVERSE_KEY.into(), Tag::Byte(1)),
+            (
+                MINER_WHITELIST_KEY.into(),
+                Tag::List(vec![Tag::String("#c:ores/iron".into())]),
+            ),
+        ]));
+        assert!(read_miner_inverse(&saved));
+        assert_eq!(
+            read_miner_whitelist(&saved),
+            vec!["#c:ores/iron".to_owned()]
+        );
+        assert!(
+            !read_miner_inverse(&Tag::Compound(Compound::new())),
+            "absent means off, upstream's default"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Slice 57: the machine core's ejector route (upstream IEjector)
+// ---------------------------------------------------------------------------
+
+/// Slice 57: the shared core's eject switch, side and delay (this port's
+/// saved stand-ins for upstream's `TileComponentEjector` state). Slice 61
+/// adds the per-side map; the single side key stays readable as its legacy
+/// shape.
+const MACHINE_EJECT_KEY: &str = "machine_eject";
+const MACHINE_EJECT_SIDE_KEY: &str = "machine_eject_side";
+const MACHINE_EJECT_SIDES_KEY: &str = "machine_eject_sides";
+const MACHINE_EJECT_DELAY_KEY: &str = "machine_eject_delay";
+
+/// Whether the machine's eject route is on (off when absent, upstream's
+/// default ejector mode).
+fn read_machine_eject(saved: &Tag) -> bool {
+    matches!(saved.get(MACHINE_EJECT_KEY), Some(Tag::Byte(1)))
+}
+
+/// The machine's saved eject face (None when unset: the back face).
+fn read_machine_eject_side(saved: &Tag) -> Option<String> {
+    match saved.get(MACHINE_EJECT_SIDE_KEY) {
+        Some(Tag::String(face)) => Some(face.to_string_lossy()),
+        _ => None,
+    }
+}
+
+/// The machine's saved per-side eject map (empty when never configured),
+/// one entry per face whose saved mode parses.
+fn read_machine_eject_sides(saved: &Tag) -> Vec<(String, EjectSideMode)> {
+    match saved.get(MACHINE_EJECT_SIDES_KEY) {
+        Some(Tag::Compound(map)) => map
+            .iter()
+            .filter_map(|(face, tag)| match tag {
+                Tag::String(mode) => EjectSideMode::parse(&mode.to_string_lossy())
+                    .map(|mode| (face.to_string_lossy(), mode)),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The saved per-side eject map with the pre-slice-61 single face read as
+/// that face set to output (an old machine keeps ejecting where it did).
+fn read_eject_sides(saved: &Tag) -> Vec<(String, EjectSideMode)> {
+    let sides = read_machine_eject_sides(saved);
+    if !sides.is_empty() {
+        return sides;
+    }
+    match read_machine_eject_side(saved) {
+        Some(face) => vec![(face, EjectSideMode::Output)],
+        None => Vec::new(),
+    }
+}
+
+/// Merge the machine's eject switch into its saved compound.
+fn machine_eject_patch(on: bool) -> Compound {
+    Compound::from([(MACHINE_EJECT_KEY.into(), Tag::Byte(if on { 1 } else { 0 }))])
+}
+
+/// Merge one face's mode into the saved per-side eject map: the host merges
+/// compounds deeply, so every other face keeps its mode.
+fn machine_eject_sides_patch(face: &str, mode: EjectSideMode) -> Compound {
+    Compound::from([(
+        MACHINE_EJECT_SIDES_KEY.into(),
+        Tag::Compound(Compound::from([(
+            face.into(),
+            Tag::String(mode.as_str().into()),
+        )])),
+    )])
+}
+
+/// Every block with an eject route. Slice 62: the Configurator's side click
+/// reaches exactly these (the saved map and switch it writes are the ones the
+/// eject route reads). The shared core, the item factories, the gas
+/// factories, and - slice 60 - the remaining Parts that expose an item output
+/// (the crystallizer, the injection and purification chambers, the metallurgic
+/// infuser) or a chemical output tank the eject can push (the washer). The
+/// no-item-output machines are the recorded next gap.
+const EJECTOR_BLOCKS: &[&str] = &[
+    SMELTER,
+    CHAMBER,
+    CRUSHER,
+    SMELTING_FACTORY,
+    ENRICHING_FACTORY,
+    CRUSHING_FACTORY,
+    ADVANCED_SMELTING_FACTORY,
+    ADVANCED_ENRICHING_FACTORY,
+    ADVANCED_CRUSHING_FACTORY,
+    ELITE_SMELTING_FACTORY,
+    ELITE_ENRICHING_FACTORY,
+    ELITE_CRUSHING_FACTORY,
+    ULTIMATE_SMELTING_FACTORY,
+    ULTIMATE_ENRICHING_FACTORY,
+    ULTIMATE_CRUSHING_FACTORY,
+    INJECTING_FACTORY,
+    PURIFYING_FACTORY,
+    ADVANCED_INJECTING_FACTORY,
+    ADVANCED_PURIFYING_FACTORY,
+    ELITE_INJECTING_FACTORY,
+    ELITE_PURIFYING_FACTORY,
+    ULTIMATE_INJECTING_FACTORY,
+    ULTIMATE_PURIFYING_FACTORY,
+    CRYSTALLIZER,
+    WASHER,
+    INJECTION,
+    PURIFICATION,
+    METALLURGIC_INFUSER,
+];
+
+/// Whether this machine id runs an eject route (and so takes the
+/// Configurator's side click).
+fn machine_has_ejector(id: &str) -> bool {
+    EJECTOR_BLOCKS.contains(&id)
+}
+
+/// Append `, eject` (and the saved output sides when any is configured) to an
+/// info line when the eject route is on (slice 57); off lines stay identical.
+fn with_eject(text: String, saved: &Tag) -> String {
+    if !read_machine_eject(saved) {
+        return text;
+    }
+    let sides = read_eject_sides(saved);
+    if sides.is_empty() {
+        return format!("{text}, eject");
+    }
+    let faces = eject_output_faces(&sides, None);
+    if faces.is_empty() {
+        format!("{text}, eject")
+    } else {
+        format!("{text}, eject {}", faces.join(","))
+    }
+}
+
+/// The machine's eject attempt for one tick (upstream
+/// `TileComponentEjector.tickServer`'s ITEM branch: while ejecting, at the
+/// delay's zero the output slot goes into the inventory on the eject face and
+/// the delay reloads to ten ticks; otherwise it only counts down). Saved keys
+/// `machine_eject` / `machine_eject_side` / `machine_eject_delay`. Answers
+/// whether anything (an item or the delay) changed.
+fn machine_eject_tick(
+    host: &mut dyn ServerHost,
+    items: &mut [Option<ItemStack>],
+    pos: [i32; 3],
+    saved: &mut Tag,
+) -> bool {
+    eject_route_tick(host, items, [OUTPUT_SLOT], None, pos, saved)
+}
+
+/// A factory's eject attempt for one tick (slice 58): the same route over
+/// every process output slot, as upstream's ejector drains every exposed
+/// output slot of the factory's inventory.
+fn factory_eject_tick(
+    host: &mut dyn ServerHost,
+    items: &mut [Option<ItemStack>],
+    processes: usize,
+    pos: [i32; 3],
+    saved: &mut Tag,
+) -> bool {
+    eject_route_tick(
+        host,
+        items,
+        factory_eject_slots(processes),
+        None,
+        pos,
+        saved,
+    )
+}
+
+/// The shared ejector tick: the saved switch gates it, the delay reloads
+/// after an attempt, and each `slots` entry (with `tank`, when the machine has
+/// a chemical output) is offered to the eject face.
+fn eject_route_tick(
+    host: &mut dyn ServerHost,
+    items: &mut [Option<ItemStack>],
+    slots: impl IntoIterator<Item = usize>,
+    tank: Option<(&mut Tank, u32)>,
+    pos: [i32; 3],
+    saved: &mut Tag,
+) -> bool {
+    if !read_machine_eject(saved) {
+        return false;
+    }
+    let delay = int(saved, MACHINE_EJECT_DELAY_KEY).max(0);
+    let (attempt, next) = eject_delay_next(delay);
+    let mut moved = false;
+    if attempt {
+        moved |= eject_machine_outputs(host, items, slots, pos, saved);
+        if let Some((tank, capacity)) = tank {
+            moved |= eject_machine_tank(host, tank, capacity, pos, saved);
+        }
+    }
+    if next != delay {
+        set_saved_int(saved, MACHINE_EJECT_DELAY_KEY, next);
+    }
+    moved || next != delay
+}
+
+/// The eject targets for one attempt: every saved output side's neighbour
+/// position and the direction a capability is asked from (the face itself, as
+/// upstream's `outputItems` asks with `side.getOpposite()`). An empty saved
+/// map is the machine's one default face (its back face).
+fn eject_targets(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    saved: &Tag,
+) -> Vec<([i32; 3], Direction)> {
+    let facing = host
+        .level(host.dimension())
+        .and_then(|level| level.block_property(&*host, pos, "facing"));
+    eject_output_faces(&read_eject_sides(saved), facing.as_deref())
+        .into_iter()
+        .filter_map(|face| {
+            let [dx, dy, dz] = face_offset(&face)?;
+            let direction = direction_from_name(&face)?;
+            Some(([pos[0] + dx, pos[1] + dy, pos[2] + dz], direction))
+        })
+        .collect()
+}
+
+/// The eject attempt's transfer (upstream `outputItems`): the item handler of
+/// every block on a saved output side takes each stack in `slots`, through the
+/// side's capability (`side.getOpposite()`, as upstream asks for the handler).
+/// A stack the first side cannot take whole is offered to the next. Answers
+/// whether any item moved.
+fn eject_machine_outputs(
+    host: &mut dyn ServerHost,
+    items: &mut [Option<ItemStack>],
+    slots: impl IntoIterator<Item = usize>,
+    pos: [i32; 3],
+    saved: &Tag,
+) -> bool {
+    let slots: Vec<usize> = slots.into_iter().collect();
+    let mut moved = false;
+    for (target, direction) in eject_targets(host, pos, saved) {
+        let Some(level) = host.level(host.dimension()) else {
+            continue;
+        };
+        let Some(handler) = level.capability(host, &ITEMS, target, Some(direction.opposite()))
+        else {
+            continue;
+        };
+        for &slot in &slots {
+            let Some(stack) = items.get(slot).cloned().flatten() else {
+                continue;
+            };
+            let count = stack.count();
+            let resource = ItemResource::of(&stack);
+            let went = host
+                .transaction(|host, tx| {
+                    Ok::<u32, ()>(handler.insert_any(host, tx, &resource, count))
+                })
+                .unwrap_or(0);
+            if went == 0 {
+                continue;
+            }
+            let left = count - went;
+            if left == 0 {
+                items[slot] = None;
+            } else if let Some(current) = items[slot].as_mut() {
+                let _ = current.set_count(left);
+            }
+            moved = true;
+        }
+    }
+    moved
+}
+
+/// The eject attempt's chemical transfer (upstream's CHEMICAL transmission on
+/// the same ejector, e.g. the washer's output tank): the chemical handler on
+/// every saved output side takes what the tank holds, capped by `capacity`.
+/// Answers whether any chemical moved.
+fn eject_machine_tank(
+    host: &mut dyn ServerHost,
+    tank: &mut Tank,
+    capacity: u32,
+    pos: [i32; 3],
+    saved: &Tag,
+) -> bool {
+    let mut moved = false;
+    for (target, direction) in eject_targets(host, pos, saved) {
+        let Some((id, held)) = tank.held() else {
+            break;
+        };
+        let Some(chemical) = Chemical::new(id) else {
+            break;
+        };
+        let Some(level) = host.level(host.dimension()) else {
+            continue;
+        };
+        let Some(handler) = level.capability(host, &CHEMICAL, target, Some(direction.opposite()))
+        else {
+            continue;
+        };
+        let want = tank_eject_amount(held, capacity);
+        let gave = host
+            .transaction(move |host, tx| {
+                let mut gave = 0u32;
+                for index in 0..handler.size(host) {
+                    if gave >= want {
+                        break;
+                    }
+                    let added = handler.insert(host, tx, index, &chemical, want - gave);
+                    gave = gave.saturating_add(added);
+                }
+                Ok::<u32, ()>(gave)
+            })
+            .unwrap_or(0);
+        tank.spend(gave);
+        moved |= gave > 0;
+    }
+    moved
+}
+
+/// `/mekanism eject on|off <pos>` (op): flip the shared machine core's eject
+/// route (upstream's ejector toggle behind its GUI; the command is the
+/// fallback at this pin's missing custom-screen surface).
+pub(crate) fn machine_eject_set(host: &mut dyn ServerHost, pos: [i32; 3], mode: &str) -> String {
+    let mode = mode.strip_prefix("minecraft:").unwrap_or(mode);
+    let on = match mode {
+        "on" => true,
+        "off" => false,
+        _ => return format!("eject: unknown mode {mode} (on, off)"),
+    };
+    let Some(level) = host.level(host.dimension()) else {
+        return "No ejectable machine there.".to_owned();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return "No ejectable machine there.".to_owned();
+    };
+    if !machine_has_ejector(&id) {
+        return "No ejectable machine there.".to_owned();
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "No ejectable machine there.".to_owned();
+    };
+    let _ = entity.merge_data(host, machine_eject_patch(on));
+    format!("eject: {}", if on { "on" } else { "off" })
+}
+
+/// `/mekanism eject side <face> [<mode>] <pos>` (op): set one side's ejector
+/// mode (upstream's per-side ejector config; the command is the fallback at
+/// this pin's missing custom-screen surface). Without a mode the face is set
+/// to output, the pre-slice-61 form.
+pub(crate) fn machine_eject_side_set(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    face: &str,
+    mode: Option<&str>,
+) -> String {
+    let face = face.strip_prefix("minecraft:").unwrap_or(face);
+    if !SIDE_FACES.contains(&face) {
+        return format!("eject: unknown face {face} (down, up, north, south, west, east)");
+    }
+    let mode = match mode {
+        None => EjectSideMode::Output,
+        Some(text) => {
+            let text = text.strip_prefix("minecraft:").unwrap_or(text);
+            match EjectSideMode::parse(text) {
+                Some(mode) => mode,
+                None => return format!("eject: unknown mode {text} (input, output, none)"),
+            }
+        }
+    };
+    let Some(level) = host.level(host.dimension()) else {
+        return "No ejectable machine there.".to_owned();
+    };
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return "No ejectable machine there.".to_owned();
+    };
+    if !machine_has_ejector(&id) {
+        return "No ejectable machine there.".to_owned();
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return "No ejectable machine there.".to_owned();
+    };
+    let _ = entity.merge_data(host, machine_eject_sides_patch(face, mode));
+    format!("eject: side {face} {}", mode.as_str())
+}
+
+// ---------------------------------------------------------------------------
+// Slices 62-63: the Configurator item's clicks
+// (upstream ItemConfigurator.useOn: the side-config branch, then ROTATE)
+// ---------------------------------------------------------------------------
+
+/// The component the Configurator's saved mode lives in (upstream's
+/// `MekanismDataComponents.CONFIGURATOR_MODE`): a string naming a
+/// [`ConfiguratorMode`], absent on a fresh item (the default mode).
+const CONFIGURATOR_MODE_COMPONENT: &str = "mekanism:configurator_mode";
+
+/// The Configurator mode a stack's component patch saves: absent or an
+/// unknown name is the default (items) mode, so a pre-slice-63 stack keeps
+/// the slice 62 click.
+fn configurator_mode_of(patch: Option<&Compound>) -> ConfiguratorMode {
+    patch
+        .and_then(|patch| patch.get(&CONFIGURATOR_MODE_COMPONENT.into()))
+        .and_then(|tag| match tag {
+            Tag::String(text) => Some(text.to_string_lossy()),
+            _ => None,
+        })
+        .and_then(|text| ConfiguratorMode::parse(&text))
+        .unwrap_or_else(ConfiguratorMode::default_mode)
+}
+
+/// The mode the held Configurator stack acts in.
+fn held_configurator_mode(stack: &ItemStack) -> ConfiguratorMode {
+    configurator_mode_of(stack.components().map(|patch| patch.as_nbt()))
+}
+
+/// The patch one Configurator click writes: the pure rule's action as the
+/// saved-map or switch compound (the host merges it deeply, so every other
+/// side keeps its mode).
+fn configurator_patch(saved: &Tag, face: &str, sneaking: bool) -> Option<Compound> {
+    let sides = read_eject_sides(saved);
+    let ejecting = read_machine_eject(saved);
+    match configurator_click(face, sneaking, &sides, ejecting)? {
+        ConfiguratorAction::SetSide { face, mode } => Some(machine_eject_sides_patch(&face, mode)),
+        ConfiguratorAction::SetEject { on } => Some(machine_eject_patch(on)),
+    }
+}
+
+/// One Configurator click on the machine at `pos`: the pure rule's action is
+/// written into the block entity's saved ejector state. Answers whether the
+/// click acted (an ejector block was clicked and the patch written).
+fn configurator_apply(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    face: &str,
+    sneaking: bool,
+) -> bool {
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return false;
+    };
+    if !machine_has_ejector(&id) {
+        return false;
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return false;
+    };
+    let saved = entity
+        .data(&*host)
+        .map(Tag::Compound)
+        .unwrap_or_else(|| Tag::Compound(Compound::new()));
+    let Some(patch) = configurator_patch(&saved, face, sneaking) else {
+        return false;
+    };
+    entity.merge_data(&mut *host, patch).is_ok()
+}
+
+/// One Configurator ROTATE click on the machine at `pos` (upstream's ROTATE
+/// branch): the facing property takes the clicked side, or its opposite while
+/// sneaking, through the pin's `set_block_property` (`Level.setBlock` with
+/// UPDATE_ALL; the block entity stays). The machines it reaches are the ones
+/// carrying the Configurator click Part ([`EJECTOR_BLOCKS`]) - the port subset
+/// recorded in `notes.md`. Answers whether the block changed.
+fn configurator_rotate(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    face: &str,
+    sneaking: bool,
+) -> bool {
+    let Some(id) = level.block(&*host, pos).map(|block| block.id(&*host)) else {
+        return false;
+    };
+    if !machine_has_ejector(&id) {
+        return false;
+    }
+    let Some(target) = rotate_facing(face, sneaking) else {
+        return false;
+    };
+    host.set_block_property(pos, "facing", target)
+}
+
+/// One Configurator EMPTY click on the machine at `pos` (upstream's EMPTY
+/// branch): every non-empty internal item slot is dropped one block out on
+/// the clicked side and cleared. The slots are the block entity's own, read and
+/// written through the holder API (`block_entity_item_slot`), not the
+/// automation handler, whose per-face policy would hide the input and energy
+/// slots upstream empties. Answers whether the click acted - upstream answers
+/// SUCCESS for any machine inventory, even an empty one.
+fn configurator_empty(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    face: &str,
+) -> bool {
+    let Some(offset) = face_offset(face) else {
+        return false;
+    };
+    let Some(entity) = host.block_entity(level, pos) else {
+        return false;
+    };
+    let mut contents = Vec::new();
+    let mut slot = 0;
+    while let Ok(held) = entity.item_slot(&*host, slot) {
+        let amount = slot_stack(&*host, held.as_ref());
+        contents.push((!amount.is_empty()).then_some(amount));
+        slot += 1;
+    }
+    if contents.is_empty() {
+        return false;
+    }
+    let plan = configurator_empty_slots(&contents);
+    if plan.is_empty() {
+        return true;
+    }
+    let target = [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]];
+    // One transaction per slot, as upstream drops one slot at a time:
+    // `pop_resource` is `Block.popResource` (it keeps the doTileDrops rule)
+    // and its entity join waits for the root commit, so a slot's drop and its
+    // clear commit together - a failed clear drops nothing - and a later slot's
+    // failure cannot undo an earlier slot's drop (measured: two spawns held in
+    // one transaction lost the second item).
+    let mut acted = false;
+    for (slot, stack) in &plan {
+        let Some(item) = Identifier::parse(&stack.item)
+            .ok()
+            .and_then(|id| host.item_key(&id))
+            .and_then(|key| ItemStack::new(key, stack.count))
+        else {
+            continue;
+        };
+        let Ok(slot) = u32::try_from(*slot) else {
+            continue;
+        };
+        let dropped = host.transaction(|host, tx| {
+            level.pop_resource(host, target, item).map_err(|_| ())?;
+            if entity.set_item_slot(host, tx, slot, None).unwrap_or(false) {
+                Ok(())
+            } else {
+                Err(())
+            }
+        });
+        acted |= dropped.is_ok();
+    }
+    acted
+}
+
+/// `/mekanism configurator mode <mode>`: set the held Configurator's saved
+/// mode, the harness stand-in for upstream's radial menu (no screen surface
+/// at this pin). Answers the new mode.
+pub(crate) fn set_configurator_mode(
+    host: &mut dyn ServerHost,
+    source: &CommandSource,
+    mode: &str,
+) -> String {
+    let CommandSource::Player { player, .. } = source else {
+        return "configurator: the mode is set on a player's held item.".to_owned();
+    };
+    let mode = mode.strip_prefix("minecraft:").unwrap_or(mode);
+    let Some(mode) = ConfiguratorMode::parse(mode) else {
+        return format!("configurator: unknown mode {mode} (items, rotate, empty)");
+    };
+    let place = ItemPlace::PlayerHand {
+        player: player.uuid(),
+        hand: Hand::Main,
+    };
+    let Some(stack) = place.stack(host) else {
+        return "configurator: no item in the main hand.".to_owned();
+    };
+    if stack.item().id(&*host) != CONFIGURATOR {
+        return "configurator: no configurator in the main hand.".to_owned();
+    }
+    let mut patch = stack
+        .components()
+        .map_or_else(Compound::new, |patch| patch.as_nbt().clone());
+    patch.insert(
+        CONFIGURATOR_MODE_COMPONENT.into(),
+        Tag::String(mode.as_str().into()),
+    );
+    let written = host.transaction(|host, tx| {
+        Ok::<bool, ()>(place.edit(host, tx, |stack| {
+            let _ = stack.set_components(patch);
+        }))
+    });
+    if written == Ok(true) {
+        format!("configurator: mode {}", mode.as_str())
+    } else {
+        "configurator: the mode could not be written.".to_owned()
+    }
+}
+
+/// Slices 62-63: the Configurator's plain click on a machine (upstream
+/// `ItemConfigurator.useOn`): in the items mode it cycles the clicked side's
+/// saved mode or flips the eject switch while sneaking; in the rotate mode it
+/// points the machine at the clicked side. Any other held item answers `None`,
+/// so the machine's container opens as before.
+pub(crate) struct ConfiguratorClick;
+
+#[mod_api::horizon_part]
+impl BlockPart for ConfiguratorClick {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let click = event.click;
+        let stack = click.stack?;
+        if stack.item().id(&*host) != CONFIGURATOR {
+            return None;
+        }
+        let level = host.level(click.dimension.key().id())?;
+        let sneaking = host
+            .player(click.player)
+            .and_then(|player| player.entity().is_shift_key_down(&*host))
+            .unwrap_or(false);
+        let face = face_of_normal(click.hit.face)?;
+        let acted = match held_configurator_mode(stack) {
+            ConfiguratorMode::Rotate => configurator_rotate(host, level, click.pos, face, sneaking),
+            ConfiguratorMode::Items => configurator_apply(host, level, click.pos, face, sneaking),
+            ConfiguratorMode::Empty => configurator_empty(host, level, click.pos, face),
+            // Slice 65 RED scaffold: the side-configurating modes dispatch
+            // nowhere until their glue lands.
+            ConfiguratorMode::Fluids | ConfiguratorMode::Chemicals | ConfiguratorMode::Energy => {
+                false
+            }
+        };
+        acted.then_some(InteractionResult::Success)
+    }
+}
+
+/// Slices 62-63: the Configurator's sneak click. Sneaking with a held item
+/// makes the block skip its own use behaviour (vanilla's `isSecondaryUseActive`
+/// gate), so the click the block Part cannot see lands here, on the item's
+/// `use_on`: the eject switch flip (items mode) or the opposite-facing rotate
+/// (upstream's `side.getOpposite()` while shift is down).
+pub(crate) struct ConfiguratorItem;
+
+#[mod_api::horizon_part]
+impl ItemPart for ConfiguratorItem {
+    fn use_on(&self, host: HostSide<'_>, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else {
+            return None;
+        };
+        if event.stack.item().id(&*host) != CONFIGURATOR {
+            return None;
+        }
+        let player = host.player(event.player)?;
+        if !player.entity().is_shift_key_down(&*host).unwrap_or(false) {
+            return None;
+        }
+        let level = player.level(&*host)?;
+        let face = face_of_normal(event.face)?;
+        let acted = match held_configurator_mode(event.stack) {
+            ConfiguratorMode::Rotate => configurator_rotate(host, level, event.pos, face, true),
+            ConfiguratorMode::Items => configurator_apply(host, level, event.pos, face, true),
+            ConfiguratorMode::Empty => configurator_empty(host, level, event.pos, face),
+            // Slice 65 RED scaffold: see the plain click's arm.
+            ConfiguratorMode::Fluids | ConfiguratorMode::Chemicals | ConfiguratorMode::Energy => {
+                false
+            }
+        };
+        acted.then_some(InteractionResult::Success)
+    }
+}
+
+#[cfg(test)]
+mod ejector_glue_tests {
+    use super::*;
+
+    /// Slice 57: the saved eject shape round-trips (off and unset by
+    /// default, upstream's default ejector config).
+    #[test]
+    fn the_saved_eject_shape_round_trips() {
+        let empty = Tag::Compound(Compound::new());
+        assert!(!read_machine_eject(&empty));
+        assert_eq!(read_machine_eject_side(&empty), None);
+
+        let on = Tag::Compound(machine_eject_patch(true));
+        assert!(read_machine_eject(&on));
+        assert!(!read_machine_eject(&Tag::Compound(machine_eject_patch(
+            false
+        ))));
+
+        let saved = Tag::Compound(Compound::from([
+            (MACHINE_EJECT_KEY.into(), Tag::Byte(1)),
+            (MACHINE_EJECT_SIDE_KEY.into(), Tag::String("east".into())),
+        ]));
+        assert!(read_machine_eject(&saved));
+        assert_eq!(read_machine_eject_side(&saved), Some("east".to_owned()));
+    }
+
+    /// Slice 58: the item factories run the same eject route the shared core
+    /// proved.
+    #[test]
+    fn the_item_factories_run_the_eject_route() {
+        for id in [
+            SMELTING_FACTORY,
+            ENRICHING_FACTORY,
+            CRUSHING_FACTORY,
+            ADVANCED_SMELTING_FACTORY,
+            ADVANCED_ENRICHING_FACTORY,
+            ADVANCED_CRUSHING_FACTORY,
+            ELITE_SMELTING_FACTORY,
+            ELITE_ENRICHING_FACTORY,
+            ELITE_CRUSHING_FACTORY,
+            ULTIMATE_SMELTING_FACTORY,
+            ULTIMATE_ENRICHING_FACTORY,
+            ULTIMATE_CRUSHING_FACTORY,
+        ] {
+            assert!(machine_has_ejector(id), "{id} runs the eject route");
+        }
+        assert!(machine_has_ejector(SMELTER));
+    }
+
+    /// Slice 59: the gas factories run the same eject route the item
+    /// factories proved; the other Parts' ejectors are the recorded next gap.
+    #[test]
+    fn the_gas_factories_run_the_eject_route() {
+        for id in [
+            INJECTING_FACTORY,
+            PURIFYING_FACTORY,
+            ADVANCED_INJECTING_FACTORY,
+            ADVANCED_PURIFYING_FACTORY,
+            ELITE_INJECTING_FACTORY,
+            ELITE_PURIFYING_FACTORY,
+            ULTIMATE_INJECTING_FACTORY,
+            ULTIMATE_PURIFYING_FACTORY,
+        ] {
+            assert!(machine_has_ejector(id), "{id} runs the eject route");
+        }
+        assert!(
+            machine_has_ejector(WASHER),
+            "the washer's eject route landed in slice 60"
+        );
+    }
+
+    /// Slice 60: the remaining Parts with an item output or an output tank
+    /// run the eject route the core, the item factories and the gas
+    /// factories proved; the no-output machines are the recorded next gap.
+    #[test]
+    fn the_remaining_parts_run_the_eject_route() {
+        for id in [
+            CRYSTALLIZER,
+            WASHER,
+            INJECTION,
+            PURIFICATION,
+            METALLURGIC_INFUSER,
+        ] {
+            assert!(machine_has_ejector(id), "{id} runs the eject route");
+        }
+    }
+
+    /// Slice 61: the saved per-side map round-trips, and a pre-slice-61
+    /// single saved face reads as that one output side, so an old machine
+    /// keeps ejecting where it did.
+    #[test]
+    fn the_saved_eject_side_map_round_trips() {
+        let empty = Tag::Compound(Compound::new());
+        assert!(read_eject_sides(&empty).is_empty());
+
+        let saved = Tag::Compound(machine_eject_sides_patch("south", EjectSideMode::Output));
+        assert_eq!(
+            read_eject_sides(&saved),
+            vec![("south".to_owned(), EjectSideMode::Output)]
+        );
+
+        let mixed = Tag::Compound(Compound::from([(
+            MACHINE_EJECT_SIDES_KEY.into(),
+            Tag::Compound(Compound::from([
+                ("north".into(), Tag::String("none".into())),
+                ("south".into(), Tag::String("output".into())),
+            ])),
+        )]));
+        assert_eq!(
+            eject_output_faces(&read_eject_sides(&mixed), Some("north")),
+            vec!["south".to_owned()]
+        );
+
+        let legacy = Tag::Compound(Compound::from([(
+            MACHINE_EJECT_SIDE_KEY.into(),
+            Tag::String("east".into()),
+        )]));
+        assert_eq!(
+            eject_output_faces(&read_eject_sides(&legacy), Some("north")),
+            vec!["east".to_owned()],
+            "a pre-slice-61 saved face keeps ejecting where it did"
+        );
+    }
+
+    /// Slice 62: one Configurator click patches the saved ejector state: the
+    /// first click sets the side output, the second clears it to none, and a
+    /// sneak click flips the switch - each read back through the saved shape.
+    #[test]
+    fn a_configurator_click_patches_read_back() {
+        let empty = Tag::Compound(Compound::new());
+        let first = configurator_patch(&empty, "south", false).expect("a side click acts");
+        let saved = Tag::Compound(first);
+        assert_eq!(
+            read_eject_sides(&saved),
+            vec![("south".to_owned(), EjectSideMode::Output)]
+        );
+
+        let second = configurator_patch(&saved, "south", false).expect("a second click acts");
+        let merged = Tag::Compound(second);
+        assert_eq!(
+            read_eject_sides(&merged),
+            vec![("south".to_owned(), EjectSideMode::None)]
+        );
+
+        let toggle = configurator_patch(&saved, "south", true).expect("a sneak click acts");
+        assert!(
+            read_machine_eject(&Tag::Compound(toggle)),
+            "the sneak click turns the eject switch on"
+        );
+    }
+
+    /// Slice 63: the saved Configurator mode reads back from the stack's
+    /// component patch: absent is the items mode (the slice 62 behaviour), a
+    /// saved name is that mode, and an unknown name falls back to items.
+    #[test]
+    fn the_saved_configurator_mode_reads_back() {
+        assert_eq!(configurator_mode_of(None).as_str(), "items");
+        let rotate = Compound::from([(
+            CONFIGURATOR_MODE_COMPONENT.into(),
+            Tag::String("rotate".into()),
+        )]);
+        assert_eq!(configurator_mode_of(Some(&rotate)).as_str(), "rotate");
+        let bogus = Compound::from([(
+            CONFIGURATOR_MODE_COMPONENT.into(),
+            Tag::String("bogus".into()),
+        )]);
+        assert_eq!(configurator_mode_of(Some(&bogus)).as_str(), "items");
     }
 }

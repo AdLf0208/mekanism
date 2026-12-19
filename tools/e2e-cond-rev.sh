@@ -4,7 +4,7 @@
 # The full `tools/e2e.sh` re-proves every family from slices 1-19 on every run;
 # this leg launches the same launcher-built game and runs only the new family's
 # control + one-operation assertion, with the same mode-aware handler gate and
-# a `SELFTEST=condensentrating` flip. It uses the env block `launcher-game.sh env
+# a `SELFTEST=condensentrating` flip. It uses the env block `hosted workflow env (gh-slice.sh)
 # mekanism` exports (GAME, CTL, SOCK, E2E_TMP, RES) and ends with the
 # `EXIT:<status>` line the log gate reads.
 set -euo pipefail
