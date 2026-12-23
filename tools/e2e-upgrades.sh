@@ -11,7 +11,7 @@
 # SELFTEST=upgrades inverts the tick-149 expectation (the upgraded smelter
 # must still be working then), so the leg fails there: FAIL + EXIT:1.
 #
-# Uses the env block `launcher-game.sh env mekanism` exports (GAME, CTL,
+# Uses the env block `hosted workflow env (gh-slice.sh) mekanism` exports (GAME, CTL,
 # SOCK, E2E_TMP, RES).
 set -euo pipefail
 exec 1>&2

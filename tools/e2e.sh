@@ -10,7 +10,7 @@
 # second content file any more (0.1.0 shipped a `.hmod` beside an `.hnmod`; the
 # logs of those runs in ../../_shared/evidence/mekanism/ are historical).
 #
-#   ports/tools/launcher-game.sh run mekanism
+#   ports/tools/gh-slice.sh (hosted) mekanism
 #
 # The leg launches `--offscreen` (not `--headless`): `click-slot`, which the
 # crafting phase needs, requires a renderer.
@@ -197,8 +197,8 @@ export LC_ALL=C
 # is killed still leaves its transcript in the log.
 exec 1>&2
 
-CLONE=${CAMPAIGN_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}
-PORT=$CLONE/ports/mekanism
+CLONE=${CLONE:-$(cd "$(dirname "$0")/.." && pwd)}
+PORT=${PORT:-$CLONE}
 # A launcher-built game and its own control client: there is no staged build of
 # this package to fall back to, so GAME has no default.
 GAME=${GAME:-}

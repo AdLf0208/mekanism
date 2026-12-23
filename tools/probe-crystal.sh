@@ -3,7 +3,7 @@
 # 1,000 clean iron beside a Chemical Crystallizer with a full 160,000 FE buffer,
 # read every 100 game ticks, so a stall shows its tick.
 #
-#   eval "$(ports/tools/launcher-game.sh env mekanism)"
+#   eval "$(ports/tools/hosted workflow env (gh-slice.sh) mekanism)"
 #   ports/tools/build-slot.sh run --job probe-mekanism --port ports/mekanism \
 #       --step e2e -- bash ports/mekanism/tools/probe-crystal.sh
 set -euo pipefail
@@ -11,7 +11,7 @@ export LC_ALL=C
 exec 1>&2
 
 CLONE=${CAMPAIGN_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}
-GAME=${GAME:?set GAME (launcher-game.sh env)}
+GAME=${GAME:?set GAME (hosted workflow env (gh-slice.sh))}
 CTL=${CTL:?set CTL}
 RES=${RES:-${HORIZON_RES:-}}
 TMP_ROOT=${E2E_TMP:-/tmp/opencode}

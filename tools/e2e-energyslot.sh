@@ -20,7 +20,7 @@
 # SELFTEST=energy-slot flips S4's assertion (expects the empty tablet to
 # smelt): FAIL + EXIT:1.
 #
-# Uses the env block `launcher-game.sh env mekanism` exports (GAME, CTL,
+# Uses the env block `hosted workflow env (gh-slice.sh) mekanism` exports (GAME, CTL,
 # SOCK, E2E_TMP, RES).
 set -euo pipefail
 exec 1>&2

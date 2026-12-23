@@ -5,7 +5,7 @@
 # under a loaded slot queue its older timing assertions can trip before phase
 # V3 is reached. This leg launches the same launcher-built game and runs only
 # the new family's control + 12 rows, with the same fail-capable deepslate flip.
-# It uses the same env block as `launcher-game.sh env mekanism` (GAME, CTL,
+# It uses the same env block as `hosted workflow env (gh-slice.sh) mekanism` (GAME, CTL,
 # SOCK, E2E_TMP, RES) and prints the last `EXIT:<status>` line the log gate
 # reads.
 set -euo pipefail
