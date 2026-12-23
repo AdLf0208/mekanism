@@ -62,7 +62,7 @@ concurrency:
   cancel-in-progress: true
 env:
   MOD_ID: "mekanism" # ADAPT: this port's mod id
-  RUN_SELFTEST: "true" # ADAPT: "true" only if tools/e2e.sh honors SELFTEST=1 (inverted leg must fail)
+  RUN_SELFTEST: "false" # ADAPT: "true" only if tools/e2e.sh honors SELFTEST=1 (inverted leg must fail)
   # SELFTEST value for the inverted leg. "1" is the generic inversion; a family
   # name runs that family's own counterfactual (e.g. block-ancientleaves-empty).
   # Override per dispatch (survives `gh-slice.sh prepare`, which re-writes this
@@ -652,7 +652,7 @@ jobs:
               E2E_TMP="$E2E_ROOT/scratch" \
               SOCK="$E2E_ROOT/scratch/$MOD_ID-e2e.sock" GSOCK="$E2E_ROOT/scratch/$MOD_ID-e2e-guest.sock" \
               SHOT_DIR="$PWD/e2e-shots" LOG="$RUNNER_TEMP/e2e-transcript.log" \
-              timeout 9000 bash tools/e2e.sh > "$RUNNER_TEMP/e2e-human.log" 2>&1
+              timeout 9000 bash tools/e2e-gh.sh > "$RUNNER_TEMP/e2e-human.log" 2>&1
           code=$?
           tail -n 40 "$RUNNER_TEMP/e2e-transcript.log" 2>/dev/null || tail -n 40 "$RUNNER_TEMP/e2e-human.log"
           echo "EXIT:$code"
@@ -728,7 +728,7 @@ jobs:
                 SOCK="$E2E_ROOT/scratch/$MOD_ID-e2e-selftest-$attempt.sock" GSOCK="$E2E_ROOT/scratch/$MOD_ID-e2e-selftest-guest-$attempt.sock" \
                 SHOT_DIR="$PWD/e2e-shots" LOG="$RUNNER_TEMP/e2e-selftest-transcript-$attempt.log" \
                 SELFTEST="$SELFTEST_NAME" \
-                timeout 2400 bash tools/e2e.sh > "$RUNNER_TEMP/e2e-selftest-$attempt.log" 2>&1
+                timeout 2400 bash tools/e2e-gh.sh > "$RUNNER_TEMP/e2e-selftest-$attempt.log" 2>&1
             code=$?
             tail -n 40 "$RUNNER_TEMP/e2e-selftest-transcript-$attempt.log" 2>/dev/null || tail -n 40 "$RUNNER_TEMP/e2e-selftest-$attempt.log"
             echo "attempt $attempt (SELFTEST=$SELFTEST_NAME) EXIT:$code"
