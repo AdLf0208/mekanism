@@ -10,7 +10,7 @@
 # second content file any more (0.1.0 shipped a `.hmod` beside an `.hnmod`; the
 # logs of those runs in ../../_shared/evidence/mekanism/ are historical).
 #
-#   ports/tools/launcher-game.sh run mekanism
+#   ports/tools/gh-slice.sh (hosted) mekanism
 #
 # The leg launches `--offscreen` (not `--headless`): `click-slot`, which the
 # crafting phase needs, requires a renderer.

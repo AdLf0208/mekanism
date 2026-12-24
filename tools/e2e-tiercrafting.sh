@@ -13,7 +13,7 @@
 # the advanced smelting factory recipe (inside craft_check.py), so that craft
 # makes nothing where one is asserted: FAIL + EXIT:1.
 #
-# Uses the env block `launcher-game.sh env mekanism` exports (GAME, CTL,
+# Uses the env block `hosted workflow env (gh-slice.sh) mekanism` exports (GAME, CTL,
 # SOCK, E2E_TMP, RES).
 set -euo pipefail
 exec 1>&2

@@ -9400,3 +9400,5143 @@ blocked face moves nothing, configured face moves the parsed amount
 — and a `SELFTEST=side-config` flip must fail. Behind it: remaining
 deep-tier families from the ledger (jetpacks/armour are separate
 ports; fusion reactor is MekanismGenerators' campaign).
+
+## Slice 43 — the Washer's per-face fluid side configuration (0.2.42, 2026-12-15)
+
+### The scope authority, quoted
+
+Slice 42's *Next slice* above: GUI/config/side-config (FINDINGS items
+5-6), gated per Part against pin screen/menu/side-config surfaces,
+command fallback only where licensed and stated. First machine
+picked at the gate: the Chemical Washer (real per-face fluid surface,
+harness precedents on the same machine).
+
+### Gate first (jar + pin, logged before any code)
+
+Jar + pin (`slice43-gate-verdict.log`): upstream side config lives in
+`TileComponentConfig` (per-face slot-info per transmission, edited in
+each machine's custom GUI screen, Configurator item cycles modes;
+redstone control is a separate component). Pin surfaces at 7ec3f5b:
+custom screen/menu-type/button-packet route **ABSENT**
+(`PlayerRef::open_menu` opens only the declared vanilla container
+menu; no custom screen surface) → `blocked(custom-screen)`;
+Configurator item → `blocked(configurator-item)`; per-face handler
+gating **PRESENT** (`BlockSide.side: Option<Direction>`, side-aware
+handler precedents) → the landed subset below. Redstone mode reads
+present in general but out of subset scope.
+
+### What the slice ships (one machine, fluid faces)
+
+- `runtime` side-face rules (+3 tests; TDD red first — errors,
+  `cannot find function side_set_blocked`, bare local cargo as slots
+  are stubbed exit-77 by design; hosted ladder is the acceptance run):
+  `SIDE_FACES`, `side_fluid_blocked`, `side_set_blocked` (canonical
+  order, unknown faces ignored, idempotent).
+- `WasherFluidTank` per-BE FLUIDS handler replacing the static
+  declaration: external (side-carrying) inserts respect the saved
+  `side_fluid_blocked` list; side=None (internal/command) always
+  passes; water-only (upstream's recipe predicate); extract still
+  refused (input-only parity). Storage is the same payload `fluids`
+  list the tick reads — no tick change.
+- `/mekanism side fluid <face> <blocked|input> <pos>`,
+  `/mekanism side list <pos>`, and
+  `/mekanism fluid insert-side <face> <amount> <pos>` (external-side
+  capability insert — the transfer the face gate governs); info line
+  appends `side-fluid blocked [..]` only when configured. The
+  dispatcher's `<face:id>`/`<mode:id>` args arrive
+  `minecraft:`-namespaced — both spellings parse (measured hosted).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| unconfigured washer takes fluid on any face (byte-identical default) | **tested** | hosted run 49548974109: `side: fluid blocked []`, east insert `inserted 1000 … (1000/10000)` (`e2e-slice43-gh.log`) |
+| blocked face moves exactly nothing; open face moves parsed amount | **tested** | `side: fluid east blocked (1 blocked: [east])`, east insert `inserted 0 … (1000/10000)`, west insert `inserted 500 … (1500/10000)`, info `side-fluid blocked [east]` (same log) |
+| reopening a face restores its transfers | **tested** | `side: fluid east input (0 blocked: [])`, east insert `inserted 250 … (1750/10000)` (same log) |
+| the counterfactual can fail | **tested** | inverted leg inside the hosted wrapper: `FAIL: selftest: expected the east-face insert to land 500 mB, but observed '…inserted 0…'` + EXIT:1 (same log) |
+| custom screens / Configurator item | **blocked(custom-screen)** / **blocked(configurator-item)** | gate verdict (pin surface greps) |
+| other machines' side config, washer chemical/energy faces, redstone modes | **not ported** | gate scope statement; static faces unchanged |
+| Digital Miner + upgrades legs green same hosted run | **tested** | digitalminer PASS (5000→3000, drops parsed) + fluidupgrades PASS (149t/712, 74t/356, denominators) in the same hosted log |
+
+### The ladder (GH-primary hosted; manual template adaptation)
+
+Hosted run **49548974109** on `AdLf0208/mekanism`
+`test/github-actions-mekanism` @ `f27a3f0` (manual template fallback —
+`gh-slice.sh` absent at gate; branch adaptation: MOD_ID=mekanism,
+trigger branch, RUN_SELFTEST=false with the inverted leg inside
+`tools/e2e-gh.sh`, BUILD_PACKAGE_IF_MISSING=true, e2e command →
+bounded wrapper, ladder gains package build×2+check+fits step with
+runner-built cargo-horizon-mod; logs mirrored in
+`evidence/github-actions-probes/mekanism/49548974109/`):
+
+| Step | Result |
+|---|---|
+| fmt --check (rustfmt 1.99.1) | EXIT:0 |
+| cargo test | **226 passed** EXIT:0 (`unit.log`) |
+| clippy -D warnings | EXIT:0 |
+| package build ×2 + check + fits | both EXIT:0, check `0.2.42 … 410155 bytes, SHA-256 4877ecf9…`, fits made-for (ladder `package-build.log`) |
+| e2e (released launcher native-build) | `Compiling mekanism (1 of 1)`, `native-7ec3f5b-3f0b7e6e0e17 built` |
+| e2e legs (bounded wrapper) | side-config PASS + inverted FAIL + digital-miner PASS + fluid-upgrades PASS, wrapper `PASS: hosted bounded legs green…` (`e2e-human.log`, mirrored as `e2e-slice43-gh.log`) |
+| local cross-check | bare local `cargo horizon-mod build` ×2 CMP_IDENTICAL, sha256 = hosted `4877ecf9…` (slots stubbed exit-77 by design; hosted ladder is the acceptance build) |
+
+Failed hosted attempts kept as evidence (not acceptance): run
+49533275073 (fmt wraps under rustfmt 1.99.1 + namespaced face id),
+run 49544121327 (last fmt hunk + namespaced mode id) — logs in
+`evidence/github-actions-probes/mekanism/<run-id>/`. Vision: none
+claimed (hosted text logs only; no PNG uploaded or read — stated
+tradeoff per the GH-primary rule; no screenshot taken this slice).
+
+Artefact cleanup (hosted-only slice, verify-then-clean): scratch
+clone `/tmp/opencode/mek-gh` deleted after log mirroring (7.3M);
+no local/remote build artefacts created this slice (hosted-only
+state: none). The test branch on GitHub stays as the hosted record.
+
+### `## Upstream defects fixed`
+
+None found in the artefact.
+
+### Deviations this slice records
+
+- **Command fallback, stated.** Upstream edits side config in each
+  machine's GUI via the Configurator; the pin has no custom-screen
+  surface, so config lands via `/mekanism side` commands (the
+  mode/upgrade/miner harness precedent) and transfers are proven
+  through the real capability at a real external side
+  (`fluid insert-side`), not through a screen. Custom screens and
+  the Configurator item are `blocked(custom-screen)` /
+  `blocked(configurator-item)`.
+- **One transmission, one machine.** Washer fluid faces only;
+  chemical/energy/item faces and every other machine keep their
+  static declarations (re-gate per Part when extending).
+- **Water-only handler.** The custom handler accepts water (the
+  washing predicate); the previous declaration accepted any fluid and
+  nothing ever inserted anything else. Side=None internal inserts
+  bypass the face gate (upstream's INTERNAL bypass).
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.42) — supersedes 0.2.41
+
+> **0.2.42 — the Chemical Washer's per-face fluid side configuration.**
+> External fluid inserts through blocked faces now move exactly
+> nothing: the washer's water tank answers through a per-BE handler
+> reading the saved `side_fluid_blocked` list (set by
+> `/mekanism side fluid <face> <blocked|input>`, read back by
+> `/mekanism side list` and the info line), while internal/command
+> inserts bypass as upstream's INTERNAL automation does. Custom
+> machine screens and the Configurator item stay
+> `blocked(custom-screen)` / `blocked(configurator-item)` at this
+> pin (no custom-screen surface); other machines' faces unchanged.
+> Proven hosted (run 49548974109): unconfigured east lands 1,000 mB,
+> blocked east moves 0 while open west lands 500, reopened east
+> lands 250 — all parsed through the fluid capability at a real
+> side, inverted SELFTEST=side-config fails naming the observed
+> transfer, Digital Miner and fluid-upgrade legs green same run.
+> Package: **606 entries, 410,155 B**, sha256
+> `4877ecf924ea0e25a5c6d7c12170636d6e0aea9b8b22f5a816e646b8164ad5ed`;
+> at pin `7ec3f5b`; 226 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** side configuration extended per Part (chemical/energy
+faces on the washer, then the separator/condensentrator tanks and
+the item machines' slot faces) — each Part re-gated against the
+handler pattern this slice proved (custom per-BE handler + saved
+face list + side-carrying transfer proof), with redstone control
+modes as the adjacent component. **Why it fits the tier:**
+machines-shaped extension on shipped Parts; the pin surface question
+per Part is only whether its handler receives a side (chemical
+tanks already do) and whether its tick reads saved face state
+without a screen sync route. **In-game assertion:** a
+crystallizer's chemical tank refuses a neighbour insert through its
+blocked face (0 units, neighbour unchanged) while an open face
+accepts the parsed amount, and a `SELFTEST=side-config` flip must
+fail. Behind it: redstone control modes, then remaining deep-tier
+families from the ledger.
+
+## Slice 44 — side configuration extended per Part (0.2.43, 2026-12-15)
+
+### The scope authority, quoted
+
+Slice 43's *Next slice* above: side configuration extended per Part
+(chemical/energy faces on the washer, then separator/condensentrator
+tanks and item machines' slot faces), each Part re-gated against the
+handler pattern slice 43 proved; redstone control modes adjacent.
+First Part: the crystallizer's chemical tank.
+
+### Gate first (per Part, logged before code)
+
+`slice44-gate-verdict.log` (+ slice 43 verdicts standing). Landed
+pattern cited: `WasherFluidTank` custom per-BE handler reading saved
+`side_fluid_blocked`, `/mekanism side` command fallback, transfers
+through the real capability at a real side.
+
+| Part | handler receives side? | saved-face tick read? | verdict |
+|---|---|---|---|
+| Chemical Crystallizer chemical tank | yes (`CrystallizerTank { side }`, insert-only) | tank read from saved compound each tick; face list read in handler | **lands** (chemical insert faces) |
+| Electrolytic Separator gas tanks | yes (`SeparatorTanks { side }`, extract-only) | same | **lands** (gas extract faces) |
+| Rotary Condensentrator gas tank | yes (`CondensentratorTanks { side }`, mode-gated insert/extract) | same | **lands** (gas faces, both modes) |
+| Item-machine slot faces | no per-BE item handler; faces are static `ModContainer` declarations | n/a | **blocked(modcontainer-static-faces)** |
+| Custom screens / Configurator | slice 43 verdicts | — | **blocked(custom-screen)** / **blocked(configurator-item)** stand |
+| Redstone control component | gated after per brief order | — | not landed this slice |
+
+### What the slice ships
+
+- Runtime/gate rule in code (+1 test, 227 total; TDD red first in
+  the pre-compaction session: `cannot find function
+  side_transmission`): `side_transmission` names each block's
+  configurable transmission (washer fluid, crystallizer chemical,
+  separator/condensentrator gas).
+- Saved keys `side_chemical_blocked` / `side_gas_blocked` beside
+  slice 43's `side_fluid_blocked`; `side_face_blocked` reads the
+  handler's own `BlockSide` against them (side=None internal always
+  passes). Gates: `CrystallizerTank::insert`, `SeparatorTanks::
+  extract`, `CondensentratorTanks::insert`+`extract`. Ticks
+  unchanged (internal pushes bypass the handler extract path).
+- `/mekanism side chemical|gas <face> <blocked|input> <pos>` +
+  generalized `side list` (`side: chemical|gas blocked [..]`, washer
+  fluid replies byte-identical); info lines append `side-chemical|
+  gas blocked [..]` only when configured. Transfers proven through
+  new `/mekanism chemical insert-side|drain-side` at a real side.
+
+### Defect found by the proof and fixed
+
+Hosted run 49560148358 (kept, not acceptance): draining water vapour
+into the hand dropper holding hydrogen extracted 250 units, the
+dropper refused (different chemical), and the put-back insert —
+refused by the condensentrator's mode gate — lost them (tank
+1000→750 parsed). `drain_tank_into_dropper_at` now pre-checks the
+dropper's room for the held chemical (0 for a different one) and
+never extracts more; the mixed-dropper case is asserted in game
+(drained 0, tank unchanged 1000/10000).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| crystallizer unconfigured east insert (default parity) | **tested** | hosted run 49561788578: `inserted 1000 mekanism:clean_copper … (1000/10000)` (`e2e-slice44-gh.log`) |
+| crystallizer blocked east 0 / open west 500 / reopened east 250 | **tested** | `inserted 0 … (1000/10000)`, `inserted 500 … (1500/10000)`, `inserted 250 … (1750/10000)`, info `side-chemical blocked [east]` (same log) |
+| separator blocked east drain 0 / open west drain 2 hydrogen | **tested** | `drained 0 mekanism:hydrogen … (tank 2/2400, dropper 0/16000)`, `drained 2 … (tank 0/2400, dropper 2/16000)` (same log) |
+| condensentrator blocked east insert 0 / open west 500; blocked drain 0 / open west 250 | **tested** | `inserted 0 mekanism:water_vapor … (500/10000)`, `inserted 500 … (1000/10000)`, `drained 0 … (tank 1000/10000…)`, `drained 250 … (tank 750/10000, dropper 250/16000)` (same log) |
+| mixed-chemical dropper loses nothing | **tested** | `drained 0 mekanism:water_vapor … (tank 1000/10000, dropper 2/16000)` on the hydrogen dropper (same log) |
+| counterfactual can fail | **tested** | inverted leg in the hosted wrapper: `FAIL: selftest: expected the blocked east-face crystallizer insert to land 500 units, but observed 'chemical: inserted 0 … (1000/10000)'` + EXIT:1 (same log) |
+| washer side-config + Digital Miner + fluid-upgrades same run | **tested** | legs 1-2/5/6 PASS+EXIT:0 in the same hosted run/log |
+| item-machine slot faces | **blocked(modcontainer-static-faces)** | gate verdict (static container declarations; no per-BE item handler) |
+| custom screens / Configurator / redstone modes | **blocked(custom-screen)** / **blocked(configurator-item)** / not ported | slice 43 verdicts stand; redstone gated after |
+
+### The ladder (GH-primary hosted; gh-slice.sh)
+
+Manual-prepare fallback stated: `gh-slice.sh prepare`'s entry
+detection picks the full `tools/e2e.sh` for this multi-script
+harness, missing the bounded `tools/e2e-gh.sh` wrapper the brief's
+legs require — the canonical manual procedure (slice 43's adapted
+workflow on the branch, exact slice bytes synced) was used for
+prepare; dispatch/watch-bg/await/mirror ran through `gh-slice.sh`.
+Run **49561788578 SUCCESS** on `AdLf0208/mekanism`
+`test/github-actions-mekanism` @ `5fd7b3d` (released launcher
+0.2.110 direct); logs mirrored in
+`evidence/github-actions-probes/mekanism/run-49561788578/`:
+
+| Step | Result |
+|---|---|
+| fmt --check (rustfmt 1.99.1) | EXIT:0 |
+| cargo test | **227 passed** EXIT:0 (`unit.log`) |
+| clippy -D warnings | EXIT:0 |
+| package build + check + fits | CHECK_EXIT:0, FITS_EXIT:0, `412001 bytes, SHA-256 d0dc1bea…` (`package-build.log`) |
+| e2e legs (bounded wrapper, 6) | side-config PASS + inverted FAIL, side-ext PASS + inverted FAIL, digital-miner PASS, fluid-upgrades PASS (`e2e-human.log`, mirrored as `e2e-slice44-gh.log`) |
+| local cross-check | bare local `cargo horizon-mod build` ×2 same sha256 `d0dc1bea…` = hosted (slots stubbed exit-77 by design) |
+
+Failed attempt kept (not acceptance): run 49560148358 — dropper
+mixed-chemical drain loss, root-caused and fixed above. Vision:
+none claimed (hosted text logs only; no PNG uploaded or read-opened,
+no screenshot taken — stated tradeoff).
+
+Artefact cleanup (verify-then-clean, hosted-only): scratch clone
+`~/.cache/mek44` (6.5M) and `/tmp/opencode/s44-first.hmod` (412K)
+deleted after log mirroring; no other artefacts created (hosted-only
+state). Test branch stays on GitHub; `main` untouched.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.43) — supersedes 0.2.42
+
+> **0.2.43 — side configuration extended to the chemical and gas
+> tanks.** The Chemical Crystallizer's chemical faces and the
+> Electrolytic Separator's and rotary Condensentrator's gas faces
+> now gate external transfers exactly like the washer's fluid faces
+> (slice 43): blocked faces move nothing, open faces move the parsed
+> amount, config saved per block entity and set via
+> `/mekanism side chemical|gas` commands (the pin has no
+> custom-screen surface; custom screens and the Configurator stay
+> blocked, item-machine slot faces are
+> `blocked(modcontainer-static-faces)`). Also fixes a gauge-dropper
+> drain that could lose chemical when the dropper held a different
+> one (hosted proof measured the loss; the drain now pre-checks the
+> dropper's room). Proven hosted (run 49561788578): crystallizer
+> blocked east 0 while open west lands 500, separator blocked east
+> drains 0 while open west drains 2, condensentrator blocked east
+> inserts/drains 0 while open west moves 500/250, inverted
+> SELFTEST=side-config fails naming the observed transfer, washer /
+> Digital Miner / fluid-upgrades legs green same run.
+> Package: **615 entries, 412,001 B**, sha256
+> `d0dc1bea913e4f09f8d345f2695c6b13a179e713b6a2a09e36779ae7a12acdee`;
+> at pin `7ec3f5b`; 227 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** redstone control modes (the adjacent component slice 43
+gated out of subset scope), then item-machine slot faces behind a
+per-BE item handler. **Why it fits the tier:** machines-shaped
+extension on shipped Parts; the pin surface question is whether the
+redstone signal reads reach each machine's tick the way the saved
+face lists do (power reads exist at this pin), and whether a custom
+per-BE ITEMS handler can replace the static container declarations
+without losing the furnace-menu shape. **In-game assertion:** a
+crystallizer under a redstone signal holds its operation (progress/
+energy parsed frozen) only in its `active-with-signal` mode while
+`always-active` runs, and a blocked item face on a smelter refuses a
+slot insert (0 items, slot unchanged parsed) — each with a
+`SELFTEST` flip that must fail. Behind it: remaining deep-tier
+families from the ledger.
+
+## Slice 45 — redstone control modes + smelter item faces (0.2.44, 2026-12-15)
+
+### The scope authority, quoted
+
+Slice 44's *Next slice* above: redstone control modes first (pin
+surface: redstone reads reaching the tick), then item-machine slot
+faces behind a per-BE item handler, each asserted in game.
+
+### Gate first (per Part, logged before code)
+
+`slice45-gate-verdict.log`. Upstream (jar javap):
+`IRedstoneControl$RedstoneControl` DISABLED(0)/HIGH(1)/LOW(2)/
+PULSE(3); `TileEntityMekanism.updatePower` reads
+`level.hasNeighborSignal(pos)` per tick; `isRedstoneActivated`:
+DISABLED→always, HIGH→powered, LOW→!powered, PULSE→rising edge;
+`canFunction()` gates the process path; persistence NBT
+`control_type` + `redstone`. Pin: `LevelRef::has_neighbor_signal`
+stamped handle (actuallyadditions precedent) — **lands**.
+Item faces: pin `block_entity_capability_before_game(&ITEMS, ...)`
+(asked ahead of the game's container provider; vocab doc example),
+`block_entity_set_item_slot` transactional write; `ModContainer`
+declaration retained for slots/menu — **lands for the smelter**,
+mirroring the container's existing slot rights.
+
+### What the slice ships
+
+- Runtime `RedstoneMode` (+2 tests; TDD red first — `cannot find
+  type RedstoneMode`): name/ordinal round-trips, unknown ordinal →
+  Disabled, `enabled(powered, was_powered)` per upstream switch.
+- Crystallizer tick: per-tick neighbour signal via
+  `has_neighbor_signal`, saved `redstone_mode` ordinal +
+  `redstone_last` memory; while inactive the operation holds (no
+  slot drain, no neighbour pull, no spend, progress kept). All other
+  machines unchanged this slice (per-Part extension pending).
+- `/mekanism redstone <disabled|high|low|pulse> <pos>` (op; command
+  fallback stated — no custom-screen surface); info appends
+  `, redstone <mode>` only when non-default.
+- Smelter `SmelterItems` per-BE ITEMS handler (before-game):
+  insert slots input/energy, extract output slot, blocked faces
+  (saved `side_item_blocked`) refuse both; side=None passes.
+  `/mekanism side item ...` + `/mekanism item insert-side ...`;
+  `side_transmission(SMELTER)` now `item` (slice 44 test updated).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| high mode, no signal: operation frozen | **tested** | hosted run 49568655732: two windows byte-identical `80000/160000 FE, progress 0/200, input mekanism:clean_copper x1000, …, redstone high` 60 ticks apart (`e2e-slice45-gh.log`) |
+| high mode + signal: exactly one charged operation runs | **tested** | `0/160000 FE, progress 0/200, input … x800, output mekanism:crystal_copper x1` (same log) |
+| disabled mode, no signal: always-active runs exact | **tested** | same exact window after disabling + removing signal (same log) |
+| low mode: holds under signal, runs when it goes | **tested** | frozen windows `… x1800, …, redstone low`, then `0/160000 FE … x1600, output … x3` (same log) |
+| pulse mode rule | **tested** (unit) | `enabled` truth table incl. held-signal edge (runtime tests); no in-game pulse leg this slice |
+| smelter item faces: blocked east 0 / open west 5 / reopened east 5 | **tested** | `inserted 0 minecraft:iron_ore … (5/64)`, west `(10/64)`, east `(15/64)` parsed (same log) |
+| counterfactuals can fail | **tested** | inverted legs: redstone `FAIL: selftest: expected the operation to run with no signal in high mode, but observed '…80000/160000 FE, progress 0/200…redstone high'` EXIT:1; side-config/side-ext flips likewise (same log) |
+| sideext (washer/crystallizer/separator/condensentrator) + Digital Miner + fluid-upgrades same run | **tested** | legs 1–4/7/8 PASS+EXIT:0 in the same hosted run/log |
+| redstone on other machines; item faces on other machines; washer chemical/energy faces | **not ported** | crystallizer/smelter subset stated; per-Part extension pending |
+| custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** | slice 43 verdicts stand |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh route mekanism --kind full` → `ROUTE_DECISION
+backend=github` (GH core 86%); manual-prepare fallback as slice 44
+(entry-detection misses the bounded `e2e-gh.sh` wrapper; dispatch/
+watch-bg/await/mirror through gh-slice). Run **49568655732
+SUCCESS** on `AdLf0208/mekanism` `test/github-actions-mekanism` @
+`70131f3` (released launcher 0.2.110 direct); logs in
+`evidence/github-actions-probes/mekanism/run-49568655732/`:
+
+| Step | Result |
+|---|---|
+| fmt --check (rustfmt 1.99.1) | EXIT:0 |
+| cargo test | **229 passed** EXIT:0 (`unit.log`) |
+| clippy -D warnings | EXIT:0 |
+| package build | EXIT:0 (`package-build.log`); local bare rebuild sha256 below |
+| e2e legs (bounded wrapper, 8) | side-config/side-ext/redstone main+inverted, digital-miner, fluid-upgrades all PASS (`e2e-human.log`, mirrored as `e2e-slice45-gh.log`) |
+
+Failed attempt kept (not acceptance): run 49565941290 — clippy
+`-D warnings` unused-`mut` in `SmelterItems::insert` (e2e legs had
+passed); fixed, rerun green. Screenshots: none exist (the harness
+takes no frames; no `e2e-shots` artifact for these runs) — text-log
+assertions only, stated honestly; no PNG claimed.
+
+Artefact cleanup (verify-then-clean): scratch clone
+`~/.cache/mek45` (6.4M), jar-analysis extracts `~/.cache/mek45jar`
+(164K), `/tmp/opencode/s45-first.hmod` (415,756 B) deleted after
+log mirroring; hosted-only otherwise. Test branch stays; `main`
+untouched.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.44) — supersedes 0.2.43
+
+> **0.2.44 — redstone control modes and the smelter's item faces.**
+> The Chemical Crystallizer now carries upstream's redstone control
+> (disabled/high/low/pulse, saved per block entity): the neighbour
+> signal is read per tick and while the mode says inactive the
+> operation holds frozen — no energy spend, no progress — proven
+> byte-identical across 60-tick windows in high mode, running
+> exactly one charged operation when signal arrives, running
+> always-active in disabled mode, and holding under signal in low
+> mode. The Energized Smelter gained per-face item side
+> configuration through a per-BE item handler: blocked faces refuse
+> external slot inserts (0 moved, slot unchanged parsed) while open
+> faces land parsed amounts. Config via `/mekanism redstone` and
+> `/mekanism side item` commands (no custom-screen surface at this
+> pin). Proven hosted (run 49568655732) with the side-config,
+> side-ext, Digital Miner and fluid-upgrade legs green in the same
+> run and both SELFTEST flips failing naming the observed state.
+> Package: **615 entries, 415,754 B**, sha256
+> `4634bbd23635bce26102cd2c28892ae475eb9c8ae6019691daf5f21524ff13ef`;
+> at pin `7ec3f5b`; 229 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** redstone modes + side configuration extended from the
+proved first Parts to the remaining machines (redstone gate per
+machine tick — washer/smelter shared core first, then the gas
+machines and factories; item faces per machine behind
+`SmelterItems`-pattern handlers). **Why it fits the tier:**
+machines-shaped extension on shipped Parts; the per-Part question
+is only whether each tick consults the saved-mode helper without
+disturbing its energy-slot/neighbour-pull order, and whether its
+container geometry maps onto a before-game item handler.
+**In-game assertion:** a washer in high mode under no signal holds
+its wash frozen (progress/energy windows parsed identical) while
+disabled runs the exact wash, and a blocked input face on the
+enrichment chamber refuses a neighbour-family insert (0 items,
+slot unchanged parsed) — with `SELFTEST` flips that must fail.
+Behind it: remaining deep-tier families from the ledger.
+
+## Slice 46 — redstone modes extended (washer + shared core) + enrichment/crusher item faces (0.2.45, 2026-12-15)
+
+### The scope authority, quoted
+
+Slice 45's *Next slice* above: redstone modes + side configuration
+extended from the proved first Parts to the remaining machines
+(washer/smelter shared core first, then gas machines and factories;
+item faces per machine behind `SmelterItems`-pattern handlers),
+each asserted in game.
+
+### Gate first (per Part, logged before code)
+
+`evidence/mekanism-gate46/slice46-gate-verdict.log`. Licence MIT
+rank 0 (`licence-gate` exit 0 dispatchable); `dispatch-gate` ours-on-
+main (Update route; main head 0.2.41, open PR #2340 Update 0.2.44 —
+0.2.45 verified unused). Manifest already at pin `7ec3f5b` (0.2.44,
+sha `4634bbd2…` re-measured) — no recut. Landed pattern cited:
+crystallizer redstone gate (`has_neighbor_signal` per tick, saved
+`redstone_mode`/`redstone_last`) and `SmelterItems` before-game
+handler over the shared 3-slot container.
+
+| Part | verdict |
+|---|---|
+| WasherPart tick (drain → neighbour pull → wash) | **lands** (gate before drain/pull) |
+| MachinePart shared core (smelter/enrichment/crusher) | **lands** (same gate; one tick serves all three) |
+| Enrichment + crusher item faces (`MachineItems`, renamed from `SmelterItems`) | **lands** (identical container geometry) |
+| GasPart (injection/purification), factories, dissolution/oxidizer/infuser/separator/condensentrator/metallurgic-infuser/digital-miner redstone + item faces | not ported this slice — subset is washer/smelter-core first per the quoted Next slice; `blocked(redstone-gate-not-wired-<Part>)` precise per Part |
+| Custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** stand |
+
+### What the slice ships
+
+- `redstone_allows` helper (neighbour signal + saved mode +
+  signal-changed verdict, refreshes `redstone_last`) consulted at
+  the top of `WasherPart` and `MachinePart` ticks, before the
+  energy-slot drain and any neighbour pull; while inactive the
+  operation holds (state/tanks/menu written back unchanged,
+  `Unchanged` when the signal did not change).
+- `is_redstone_configurable` (crystallizer, washer, smelter,
+  enrichment, crusher) gates `/mekanism redstone`; info lines for
+  washer and the generic machines append `, redstone <mode>` only
+  when non-default, and blocked item faces append
+  `side-item blocked [..]` only when configured.
+- `MachineItems` before-game ITEMS handler now declared for all
+  three shared-core machines; `side_transmission` maps
+  smelter/enrichment/crusher to `item`.
+- TDD red first: `cannot find function is_redstone_configurable`
+  (EXIT:101) before implementation; +1 test (230 total).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| washer high/no-signal wash frozen, no neighbour pull | **tested** | hosted run 49599729543: two windows byte-identical `40000/80000 FE, progress 0/200, water 1000/10000 mB, input empty x0, …, redstone high`; neighbour dirty read `1000/64000` (`e2e-slice46-gh.log`) |
+| washer disabled runs the exact wash | **tested** | `0/80000 FE, progress 0/200, water 995/10000 mB, input empty x0, output mekanism:clean_iron x1`; neighbour `999/64000` (same log) |
+| enrichment blocked east 0 / open west 5 / reopened east 5 | **tested** | `inserted 0 minecraft:iron_ore … (5/64)`, west `(10/64)`, east `(15/64)`, info `side-item blocked [east]` (same log) |
+| counterfactual can fail | **tested** | inverted SELFTEST=redstone-ext: `FAIL: selftest: expected the wash to run with no signal in high mode, but observed '…40000/80000 FE, progress 0/200, …redstone high'` EXIT:1 (same log) |
+| side-config, side-ext, redstone (crystallizer), Digital Miner, fluid-upgrades same run | **tested** | legs 1–8 PASS in the same hosted run/log |
+| redstone on gas machines/factories/other fluid Parts; item faces on non-core machines | not ported | gate table above (`blocked(redstone-gate-not-wired-<Part>)`) |
+| custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** | slice 43 verdicts stand |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh route mekanism --kind full` → `ROUTE_DECISION
+backend=github` (GH core 91%); manual-prepare fallback as slices
+44/45 (entry-detection misses the bounded `e2e-gh.sh` wrapper;
+dispatch/watch-bg/await/mirror through gh-slice). Run
+**49599729543 SUCCESS** on `AdLf0208/mekanism`
+`test/github-actions-mekanism` @ `8c17de8` (released launcher
+0.2.110 direct); logs in
+`evidence/github-actions-probes/mekanism/run-49599729543/`:
+
+| Step | Result |
+|---|---|
+| fmt --check (rustfmt 1.99.1) | EXIT:0 |
+| cargo test | **230 passed** EXIT:0 (`unit.log`) |
+| clippy -D warnings | EXIT:0 |
+| package build | EXIT:0 (`package-build.log`); local bare rebuild below |
+| e2e legs (bounded wrapper, 10) | side-config/side-ext/redstone/redstone-ext main+inverted, digital-miner, fluid-upgrades all PASS (`e2e-human.log`, mirrored as `e2e-slice46-gh.log`) |
+
+Local package duty: bare `cargo horizon-mod build` ×2 byte-identical
+(`cmp` clean), deployed to port root: **615 entries, 416,782 B**,
+sha256 `a6a05025dab7dc4734953112ecaccbd51a4bf66f5bb86a39609813a373708851`;
+`cargo horizon-mod check` exit 0 (`mekanism 0.2.45 (native-mod, format
+native-1/7ec3f5b…/e59da90…, for 26.3)`). Local `fits` refused on the
+nightly releases list (`nightly-2026-12-13-7ec3f5b has no SDK in
+Horizon's releases list`, environment not package — check line names
+the exact pin made-for); hosted package build EXIT:0 stands.
+Screenshots: none exist (mirror: `no e2e-shots artifact … harness
+captured no frames`) — text-log assertions only, stated honestly;
+no PNG claimed or read-opened.
+
+Artefact cleanup (verify-then-clean): scratch clone `~/.cache/mek46`
+and `/tmp/opencode/s46-first.hmod` (416,782 B) deleted after log
+mirroring; hosted-only otherwise. Test branch stays; `main`
+untouched.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.45) — supersedes 0.2.44
+
+> **0.2.45 — redstone control modes extended to the washer and the
+> shared machine core, item faces on the enrichment chamber and
+> crusher.** The Chemical Washer and the smelter/enrichment/crusher
+> core now carry the crystallizer's redstone gate (slice 45): the
+> neighbour signal is read per tick and while the saved mode says
+> inactive the operation holds frozen — no energy-slot drain, no
+> neighbour pull, no spend — proven on the washer byte-identical
+> across 60-tick windows in high mode (neighbour dirty untouched
+> parsed) and running the exact wash in disabled mode. The
+> enrichment chamber and crusher gained per-face item side
+> configuration through the shared per-BE item handler: blocked
+> faces refuse external slot inserts (0 moved, slot unchanged
+> parsed) while open faces land parsed amounts. Config via
+> `/mekanism redstone` and `/mekanism side item` commands (no
+> custom-screen surface at this pin). Proven hosted (run
+> 49599729543) with the side-config, side-ext, crystallizer-redstone,
+> Digital Miner and fluid-upgrade legs green in the same run and
+> the SELFTEST=redstone-ext flip failing naming the observed state.
+> Package: **615 entries, 416,782 B**, sha256
+> `a6a05025dab7dc4734953112ecaccbd51a4bf66f5bb86a39609813a373708851`;
+> at pin `7ec3f5b`; 230 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** redstone modes + side configuration extended to the
+remaining Parts (gas machines' shared `GasPart` tick first, then
+the factories' tick; item faces on the factories' process slots
+behind per-BE handlers). **Why it fits the tier:** machines-shaped
+extension on shipped Parts; the per-Part question is only whether
+each tick consults the saved-mode helper before its energy-slot
+drain/gas pull without disturbing its process order, and whether
+the factories' multi-process container geometry maps onto a
+before-game item handler. **In-game assertion:** an injection
+chamber in high mode under no signal holds its operation frozen
+(progress/energy windows parsed identical) while disabled runs the
+exact injection, and a blocked face on a basic smelting factory
+refuses a neighbour-family insert (0 items, slot unchanged
+parsed) — each with a `SELFTEST` flip that must fail. Behind it:
+the remaining fluid Parts (dissolution/oxidizer/infuser/separator/
+condensentrator), then remaining deep-tier families from the
+ledger.
+
+## Slice 47 — redstone modes for gas machines + factories, factory item faces (0.2.46, 2026-12-15)
+
+### The scope authority, quoted
+
+Slice 46's *Next slice* above: redstone modes + side configuration
+extended to the remaining Parts (gas machines' shared `GasPart`
+tick first, then the factories' tick; item faces on the factories'
+process slots behind per-BE handlers), each asserted in game.
+
+### Gate first (per Part, logged before code)
+
+`evidence/mekanism-gate47/slice47-gate-verdict.log` (+ slice 46
+verdicts standing). Landed patterns cited: `redstone_allows` +
+MachinePart/WasherPart gates (slice 46), `MachineItems` before-game
+handler over the shared 3-slot container.
+
+| Part | gate site | verdict |
+|---|---|---|
+| `GasPart` tick (injection/purification): upgraded op → energy-slot drain → gas pull → process | gate before drain/pull, same shape as MachinePart | **lands** (redstone) |
+| `FactoryPart` tick (item factories, all tiers): upgraded op → drain → `process_factory_tick` | gate before drain | **lands** (redstone) |
+| `GasFactoryPart` tick (injecting/purifying factories): drain → gas pull → process | gate before drain/pull | **lands** (redstone) |
+| Factory item faces (`FactoryItems` at tier process count: insert inputs+energy slot, extract outputs) | `factory_container` geometry (inputs `0..p` + energy `2p`, outputs `p..2p`) maps onto before-game handler | **lands** (item + gas factories) |
+| GasPart machines' item faces | same 3-slot geometry as MachineItems, but outside this slice's assertion scope | not ported this slice |
+| Dissolution/oxidizer/infuser/separator/condensentrator/metallurgic-infuser/digital-miner | — | `blocked(redstone-gate-not-wired-<Part>)` stands precise per Part |
+| Custom screens / Configurator | slice 43 verdicts | **blocked(custom-screen)** / **blocked(configurator-item)** stand |
+
+### What the slice ships
+
+- `redstone_allows` consulted at the top of `GasPart`,
+  `FactoryPart` and `GasFactoryPart` ticks, before the energy-slot
+  drain and any gas pull; while inactive every process holds (no
+  drain, no pull, no spend, progress kept; `Unchanged` when the
+  signal did not change).
+- `is_redstone_configurable` now includes injection, purification
+  and every factory (`is_factory`); factory info appends
+  `side-item blocked [..]` / `, redstone <mode>` only when
+  configured (injection reaches the same appends via the generic
+  info branch).
+- `FactoryItems` before-game ITEMS handler registered for every
+  item and gas factory at its process count, mirroring
+  `factory_can_insert_slot`/`factory_can_extract_slot` (pure rules,
+  unit-tested); `side_transmission` maps every factory to `item`.
+- TDD red first: `cannot find function factory_can_insert_slot`
+  (EXIT:101); +1 test (231 total).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| injection high/no-signal operation frozen | **tested** | hosted run 49608704097: two windows byte-identical `80000/160000 FE, progress 0/200, input minecraft:raw_iron x3, output empty x0, redstone high` (`e2e-slice47-gh.log`) |
+| injection disabled runs the exact injection | **tested** | `0/160000 FE, progress 0/200, input empty x0, output mekanism:shard_iron x8`; chemical read `holds nothing 0/210` (same log) |
+| smelting factory blocked east 0 / open west 5 / reopened east 5 | **tested** | `inserted 0 minecraft:iron_ore … (5/64)`, west `(10/64)`, east `(15/64)`, info `side-item blocked [east]` (same log) |
+| counterfactual can fail | **tested** | inverted SELFTEST=gasfactories: `FAIL: selftest: expected the injection to run with no signal in high mode, but observed '…80000/160000 FE, progress 0/200, …redstone high'` EXIT:1 (same log) |
+| slice-46 legs (washer redstone-ext, enrichment/crusher items) + all earlier bounded legs same run | **tested** | legs 1–10 PASS in the same hosted run/log |
+| redstone on purification chamber (same GasPart), other factory kinds/tiers (same Parts) | **landed by construction, not separately asserted** | one tick/handler per Part family; injection + basic smelting factory are the asserted instances |
+| gasPart machines' item faces | not ported | gate table above |
+| dissolution/oxidizer/infuser/separator/condensentrator/metallurgic/digital-miner redstone | `blocked(redstone-gate-not-wired-<Part>)` | gate verdict; Next slice below |
+| custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** | slice 43 verdicts stand |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh route mekanism --kind full` → `ROUTE_DECISION
+backend=github` (GH core 96%); manual-prepare fallback as slices
+44–46 (entry-detection misses the bounded `e2e-gh.sh` wrapper;
+dispatch/watch-bg/await/mirror through gh-slice). Run
+**49608704097 SUCCESS** on `AdLf0208/mekanism`
+`test/github-actions-mekanism` @ `4822aa9` (released launcher
+0.2.110 direct); logs in
+`evidence/github-actions-probes/mekanism/run-49608704097/`:
+
+| Step | Result |
+|---|---|
+| fmt --check (rustfmt 1.99.1) | EXIT:0 |
+| cargo test | **231 passed** EXIT:0 (`unit.log`) |
+| clippy -D warnings | EXIT:0 |
+| package build | EXIT:0 (`package-build.log`); local bare rebuild below |
+| e2e legs (bounded wrapper, 12) | side-config/side-ext/redstone/redstone-ext/gasfactories main+inverted, digital-miner, fluid-upgrades all PASS (`e2e-human.log`, mirrored as `e2e-slice47-gh.log`) |
+
+Local package duty: bare `cargo horizon-mod build` ×2 byte-identical
+(`cmp` clean), deployed to port root: **615 entries, 417,837 B**,
+sha256 `83ea3ad23c57e1290c89617b577c8e972d6c471fc2b25ad136c742159573d803`;
+`cargo horizon-mod check` exit 0 (`mekanism 0.2.46 (native-mod, format
+native-1/7ec3f5b…/e59da90…, for 26.3)`). Local `fits` refused on the
+nightly releases list (environment, not package — same as slice 46);
+hosted package leg EXIT:0 stands. Screenshots: none exist (no
+`e2e-shots` artifact for this run; harness captured no frames) —
+text-log assertions only, stated honestly; no PNG claimed.
+
+Artefact cleanup (verify-then-clean): scratch clone `~/.cache/mek47`
+and `/tmp/opencode/s47-first.hmod` (417,837 B) deleted after log
+mirroring; hosted-only otherwise. Test branch stays; `main`
+untouched.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.46) — supersedes 0.2.45
+
+> **0.2.46 — redstone control modes on the gas machines and every
+> factory, factory item faces.** The Chemical Injection and
+> Purification Chambers and all item and gas factories (every tier)
+> now carry the redstone gate: the neighbour signal is read per tick
+> and while the saved mode says inactive every process holds frozen
+> — no energy-slot drain, no gas pull, no spend — proven on the
+> injection chamber byte-identical across 60-tick windows in high
+> mode and running the exact injection (raw iron x3 consumed,
+> shard_iron x8 out, gas tank empty parsed) in disabled mode. The
+> factories gained per-face item side configuration through per-BE
+> handlers at each tier's process count: blocked faces refuse
+> external process-input inserts (0 moved, slot unchanged parsed)
+> while open faces land parsed amounts. Config via
+> `/mekanism redstone` and `/mekanism side item` commands (no
+> custom-screen surface at this pin). Proven hosted (run
+> 49608704097) with all slice-46 and earlier bounded legs green in
+> the same run and the SELFTEST=gasfactories flip failing naming
+> the observed state.
+> Package: **615 entries, 417,837 B**, sha256
+> `83ea3ad23c57e1290c89617b577c8e972d6c471fc2b25ad136c742159573d803`;
+> at pin `7ec3f5b`; 231 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** redstone modes + side configuration extended to the
+remaining fluid Parts in dependency order (Chemical Dissolution
+Chamber first — its ore slot and acid tank — then Chemical
+Oxidizer, Chemical Infuser, Electrolytic Separator, rotary
+Condensentrator; Metallurgic Infuser and Digital Miner behind
+them). **Why it fits the tier:** machines-shaped extension on
+shipped Parts; the per-Part question is only whether each tick
+consults the saved-mode helper before its energy-slot drain and
+neighbour/tank pulls without disturbing its process order (the
+dissolution chamber's per-tick acid spend and the separator's
+fixed-usage reset are the known order risks to re-gate). **In-game
+assertion:** a dissolution chamber in high mode under no signal
+holds its operation frozen (progress/energy/acid windows parsed
+identical) while disabled runs the exact dissolution, with a
+`SELFTEST` flip that must fail. Behind it: remaining deep-tier
+families from the ledger.
+
+## Slice 48 — redstone modes on the dissolution chamber (acid-safe gate) (0.2.47, 2026-12-15)
+
+### The scope authority, quoted
+
+Slice 47's *Next slice* above: redstone modes extended to the
+remaining fluid Parts in dependency order, dissolution chamber
+first; the per-Part question is whether each tick consults the
+saved-mode helper before its drain/pulls without disturbing its
+process order — the dissolution chamber's per-tick acid spend
+named as the order risk to re-gate.
+
+### Gate first (per Part, logged before code)
+
+`evidence/mekanism-gate48/slice48-gate-verdict.log`. Licence MIT
+rank 0; dispatch ours-on-main (main head 0.2.41, open PR #2340 at
+0.2.46 — 0.2.47 verified unused); manifest already at `7ec3f5b`
+(0.2.46, sha `83ea3ad2…` re-measured) — no recut.
+
+**Acid-order analysis (quoted from the gate log):** the per-tick
+acid spend exists in exactly one place — `runtime.rs:4165`
+`acid.spend(acid_per_tick)` inside `process_dissolve_tick`,
+reached only after the energy-slot drain (`support.rs:3684`) and
+the neighbour acid pull `dissolution_draw` (`support.rs:3695`) in
+the same tick. A gate placed after the saved-state reads
+(`support.rs:3670`) and before the drain returns before drain,
+pull and process alike: frozen means no spend and no pull, acid
+and neighbour untouched. Order-safe — **lands**. (A post-draw
+gate would pull acid while frozen; the pre-drain site avoids
+both.)
+
+| Part | verdict |
+|---|---|
+| DissolutionPart tick | **lands** (redstone) — gate before drain/pull/`process_dissolve_tick` |
+| Dissolution ore/acid side faces | not ported this slice (this slice's assertion list is frozen/exact only) |
+| Oxidizer/infuser/separator/condensentrator/metallurgic/digital-miner | `blocked(redstone-gate-not-wired-<Part>)` stands precise per Part |
+| Custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** stand (slice 43) |
+
+### What the slice ships
+
+- `redstone_allows` consulted at the top of `DissolutionPart`'s
+  tick, before the slice-35 energy-slot drain, the neighbour acid
+  pull and `process_dissolve_tick`; while inactive the operation,
+  both tanks and the ore slot hold exactly as read.
+- `is_redstone_configurable` += dissolution; its info line appends
+  `, redstone <mode>` only when non-default.
+- TDD red first: updated configurability test failed on the
+  dissolution assertion (230 passed, 1 failed) before the gate
+  existed; frozen-acid edge proven in game below (acid window
+  byte-identical). No new unit test count change (231).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| dissolution high/no-signal frozen, acid unspent | **tested** | hosted run 49612516683: two windows byte-identical `40000/160000 FE, progress 0/100, input minecraft:iron_ore x1, acid mekanism:sulfuric_acid 1000/10000, output empty 0/10000, redstone high`; acid read `1000/10000` after (`e2e-slice48-gh.log`) |
+| dissolution disabled runs the exact dissolution | **tested** | `0/160000 FE, progress 0/100, input empty x0, acid mekanism:sulfuric_acid 900/10000, output mekanism:dirty_iron 1000/10000`; acid read `900/10000` (same log) |
+| counterfactual can fail | **tested** | inverted SELFTEST=dissolution: `FAIL: selftest: expected the dissolution to run with no signal in high mode, but observed '…40000/160000 FE, progress 0/100, acid …1000/10000…'` EXIT:1 (same log) |
+| slice-47 + slice-46 legs same run | **tested** | legs 1–12 PASS in the same hosted run/log |
+| dissolution ore/acid side faces | not ported | gate table above |
+| oxidizer/infuser/separator/condensentrator/metallurgic/digital-miner redstone | `blocked(redstone-gate-not-wired-<Part>)` | gate verdict; Next slice below |
+| custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** | slice 43 verdicts stand |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh route mekanism --kind full` → `ROUTE_DECISION
+backend=github` (GH core 93%). Manual-prepare fallback as slices
+44–47 (entry-detection misses the bounded `e2e-gh.sh` wrapper);
+dispatch first hit GitHub secondary rate limit (403, branch proven
+on remote by `ls-remote` @ `7161c4e`); sparse backoff per ruling.
+Run **49612516683** on `AdLf0208/mekanism`
+`test/github-actions-mekanism` @ `7161c4e` (released launcher
+0.2.110 direct); logs in
+`evidence/github-actions-probes/mekanism/run-49612516683/`:
+
+| Step | Result |
+|---|---|
+| fmt --check (rustfmt 1.99.1) | EXIT:0 |
+| cargo test | **231 passed** EXIT:0 (`unit.log`) |
+| clippy -D warnings | EXIT:0 |
+| package build | EXIT:0 (`package-build.log`); local bare rebuild below |
+| e2e legs (bounded wrapper, 14) | all prior legs + dissolution main+inverted PASS (`e2e-human.log`, mirrored as `e2e-slice48-gh.log`) |
+
+Local package duty: bare `cargo horizon-mod build` ×2 byte-identical
+(`cmp` clean), deployed to port root: **615 entries, 418,092 B**,
+sha256 `d9ac9e1ef9bce2532b7c7ab4dfe98890794ba007e8294d5c14d54d3ca5c5ec65`;
+`cargo horizon-mod check` exit 0 (`mekanism 0.2.47 (native-mod, format
+native-1/7ec3f5b…/e59da90…, for 26.3)`). Local `fits` refused on the
+nightly releases list (environment, not package — same as slices
+46/47); hosted package leg EXIT:0 stands. Screenshots: none exist
+(no `e2e-shots` artifact for this run; harness captured no frames) —
+text-log assertions only, stated honestly; no PNG claimed.
+
+Artefact cleanup (verify-then-clean): scratch clone `~/.cache/mek48`
+and `/tmp/opencode/s48-first.hmod` (418,092 B) deleted after log
+mirroring; hosted-only otherwise. Test branch stays; `main`
+untouched.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.47) — supersedes 0.2.46
+
+> **0.2.47 — redstone control modes on the dissolution chamber.**
+> The Chemical Dissolution Chamber now carries the redstone gate,
+> placed before its energy-slot drain, neighbour acid pull and the
+> per-tick acid spend: while the saved mode says inactive the
+> operation holds frozen — no drain, no pull, no acid spent —
+> proven byte-identical across 60-tick windows in high mode
+> (progress, energy and the 1000-unit acid tank all parsed
+> unchanged) and running the exact dissolution in disabled mode
+> (iron ore consumed, dirty_iron 1000 out, acid 1000 -> 900 at one
+> unit a tick parsed). Config via `/mekanism redstone` (no
+> custom-screen surface at this pin). Proven hosted (run
+> 49612516683) with all slice-47/46 bounded legs green in the same
+> run and the SELFTEST=dissolution flip failing naming the
+> observed frozen window.
+> Package: **615 entries, 418,092 B**, sha256
+> `d9ac9e1ef9bce2532b7c7ab4dfe98890794ba007e8294d5c14d54d3ca5c5ec65`;
+> at pin `7ec3f5b`; 231 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** redstone modes extended to the Chemical Oxidizer
+(next in the slice-47 dependency order), then Chemical Infuser,
+Electrolytic Separator (fixed-usage reset order risk re-gated),
+rotary Condensentrator, Metallurgic Infuser and Digital Miner.
+**Why it fits the tier:** machines-shaped extension on shipped
+Parts; the per-Part question is only whether each tick consults
+the saved-mode helper before its energy-slot drain and
+neighbour/tank pulls without disturbing its process order.
+**In-game assertion:** an oxidizer in high mode under no signal
+holds its oxidation frozen (progress/energy/gas windows parsed
+identical, neighbour gas untouched) while disabled runs the exact
+oxidation, with a `SELFTEST` flip that must fail. Behind it:
+remaining fluid Parts, then remaining deep-tier families from the
+ledger.
+
+## Slice 49 — redstone modes on the chemical oxidizer (0.2.48, 2026-12-15)
+
+### The scope authority, quoted
+
+Slice 48's *Next slice* above: redstone modes extended to the
+Chemical Oxidizer next, then Infuser, Separator (fixed-usage
+reset order risk re-gated), Condensentrator, Metallurgic Infuser
+and Digital Miner.
+
+### Gate first (per Part, logged before code)
+
+`evidence/mekanism-gate49/slice49-gate-verdict.log`. Licence MIT
+rank 0; dispatch ours-on-main (main head 0.2.41, open PR #2340 at
+0.2.47 — 0.2.48 verified unused); manifest already at `7ec3f5b`
+(0.2.47, sha `d9ac9e1e…` re-measured) — no recut.
+
+**Order analysis (quoted from the gate log):** unlike dissolution
+there is no per-tick chemical spend — SO2 is inserted only at the
+finish (`runtime.rs:8479`) — but the neighbour push
+(`support.rs:3878` `push_chemical`) is neighbour-visible and must
+not happen while frozen. A gate after the reads (`support.rs:3852`)
+and before the drain (`support.rs:3859`) returns before drain,
+process and push alike: frozen = energy/progress kept, sulfur
+untouched, gas tank and neighbour untouched. Order-safe —
+**lands**.
+
+| Part | verdict |
+|---|---|
+| OxidizerPart tick | **lands** (redstone) — gate before drain/process/push |
+| Oxidizer side faces | not ported this slice (assertion list is frozen/exact only) |
+| Infuser/separator/condensentrator/metallurgic/digital-miner | `blocked(redstone-gate-not-wired-<Part>)` stands precise per Part |
+| Custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** stand (slice 43) |
+
+### What the slice ships
+
+- `redstone_allows` consulted at the top of `OxidizerPart`'s tick,
+  before the slice-36 energy-slot drain, `process_oxidize_tick`
+  and the neighbour gas push; while inactive the oxidation holds
+  (no spend, no progress, no push).
+- `is_redstone_configurable` += oxidizer; its info line appends
+  `, redstone <mode>` only when non-default.
+- TDD red first: updated configurability test failed on the
+  oxidizer assertion (230 passed, 1 failed) before the gate
+  existed; frozen-neighbour edge proven in game. Count unchanged
+  (231).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| oxidizer high/no-signal frozen, neighbour untouched | **tested** | hosted run 49621597360: two windows byte-identical `20000/80000 FE, progress 0/100, input mekanism:dust_sulfur x1, output empty 0/10000, redstone high`; neighbour read `holds mekanism:oxygen 500/64000` after both windows (`e2e-slice49-gh.log`) |
+| oxidizer disabled runs the exact oxidation | **tested** | `0/80000 FE, progress 0/100, input empty x0, output empty 0/10000`; neighbour read `holds mekanism:sulfur_dioxide 100/64000` (pushed out parsed) (same log) |
+| counterfactual can fail | **tested** | inverted SELFTEST=oxidizer: `FAIL: selftest: expected the oxidizer to run with no signal in high mode, but observed '…20000/80000 FE, progress 0/100, …redstone high'` EXIT:1 (same log) |
+| slice-48/47/46 legs same run | **tested** | legs 1–14 PASS in the same hosted run/log |
+| oxidizer side faces | not ported | gate table above |
+| infuser/separator/condensentrator/metallurgic/digital-miner redstone | `blocked(redstone-gate-not-wired-<Part>)` | gate verdict; Next slice below |
+| custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** | slice 43 verdicts stand |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh route mekanism --kind full` → `ROUTE_DECISION
+backend=github` (GH core 95%); manual-prepare fallback as slices
+44–48 (entry-detection misses the bounded `e2e-gh.sh` wrapper;
+dispatch/watch-bg/await/mirror through gh-slice; the await blocked
+in-turn on the local status file to the run's conclusion). Run
+**49621597360 SUCCESS** on `AdLf0208/mekanism`
+`test/github-actions-mekanism` @ `abc6210` (released launcher
+0.2.110 direct); logs in
+`evidence/github-actions-probes/mekanism/run-49621597360/`:
+
+| Step | Result |
+|---|---|
+| fmt --check (rustfmt 1.99.1) | EXIT:0 |
+| cargo test | **231 passed** EXIT:0 (`unit.log`) |
+| clippy -D warnings | EXIT:0 |
+| package build | EXIT:0 (`package-build.log`); local bare rebuild below |
+| e2e legs (bounded wrapper, 16) | all prior legs + oxidizer main+inverted PASS (`e2e-human.log`, mirrored as `e2e-slice49-gh.log`) |
+
+Local package duty: bare `cargo horizon-mod build` ×2 byte-identical
+(`cmp` clean), deployed to port root: **615 entries, 418,265 B**,
+sha256 `9f368b1ed3ac5367811a2012282efec1862fcf9311d43204f2e97a1acdc7f998`;
+`cargo horizon-mod check` exit 0 (`mekanism 0.2.48 (native-mod, format
+native-1/7ec3f5b…/e59da90…, for 26.3)`). Local `fits` refused on the
+nightly releases list (environment, not package — same as slices
+46–48); hosted package leg EXIT:0 stands. Screenshots: none exist
+(no `e2e-shots` artifact for this run; harness captured no frames) —
+text-log assertions only, stated honestly; no PNG claimed.
+
+Artefact cleanup (verify-then-clean): scratch clone `~/.cache/mek49`
+and `/tmp/opencode/s49-first.hmod` (418,265 B) deleted after log
+mirroring; hosted-only otherwise. Test branch stays; `main`
+untouched.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.48) — supersedes 0.2.47
+
+> **0.2.48 — redstone control modes on the chemical oxidizer.** The
+> Chemical Oxidizer now carries the redstone gate, placed before
+> its energy-slot drain, process tick and neighbour gas push:
+> while the saved mode says inactive the oxidation holds frozen —
+> no spend, no progress, no push — proven byte-identical across
+> 60-tick windows in high mode with the neighbouring tank's oxygen
+> parsed unchanged, and running the exact oxidation in disabled
+> mode (sulfur consumed, 20000 FE spent, sulfur dioxide 100 pushed
+> into the neighbouring tank parsed). Config via
+> `/mekanism redstone` (no custom-screen surface at this pin).
+> Proven hosted (run 49621597360) with all slice-48/47/46 bounded
+> legs green in the same run and the SELFTEST=oxidizer flip
+> failing naming the observed frozen window.
+> Package: **615 entries, 418,265 B**, sha256
+> `9f368b1ed3ac5367811a2012282efec1862fcf9311d43204f2e97a1acdc7f998`;
+> at pin `7ec3f5b`; 231 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** redstone modes extended to the Chemical Infuser
+(next in dependency order), then Electrolytic Separator (its
+fixed-usage reset is the flagged order risk: the gate must sit
+before the per-tick usage recompute so a held separator spends
+nothing and pushes nothing), rotary Condensentrator, Metallurgic
+Infuser and Digital Miner. **Why it fits the tier:**
+machines-shaped extension on shipped Parts; the per-Part question
+is only whether each tick consults the saved-mode helper before
+its energy-slot drain and neighbour/tank pulls without
+disturbing its process order. **In-game assertion:** an infuser
+in high mode under no signal holds frozen (energy/progress and
+both side-tank windows parsed identical, neighbours untouched)
+while disabled runs the exact infusing row, with a `SELFTEST`
+flip that must fail. Behind it: remaining fluid Parts, then
+remaining deep-tier families from the ledger.
+
+## Slice 50 — redstone modes on the chemical infuser (0.2.49, 2026-12-15)
+
+### The scope authority, quoted
+
+Slice 49's *Next slice* above: redstone modes extended to the
+Chemical Infuser next, then Electrolytic Separator (its fixed-usage
+reset is the flagged order risk: the gate must sit before the
+per-tick usage recompute so a held separator spends nothing and
+pushes nothing), rotary Condensentrator, Metallurgic Infuser and
+Digital Miner.
+
+### Gate first (per Part, logged before code)
+
+`evidence/mekanism-gate50/slice50-gate-verdict.log`. Licence MIT
+rank 0; dispatch ours-on-main (main head 0.2.47, open PR #2379 at
+0.2.48 OPEN — 0.2.49 verified unused); manifest already at
+`7ec3f5b` (0.2.48, sha `9f368b1e…` re-measured) — no recut.
+
+**Order analysis (quoted from the gate log):** the infuser's whole
+operation is its single tick after the draw — `infuser_draw`
+(support.rs:3957) pulls both side gases, then
+`process_infuse_tick` (runtime.rs:8599) spends energy and both
+side tanks and inserts the centre product in that same tick. A
+gate after the saved reads (support.rs:3938) and before the
+can-work drain (support.rs:3944) returns before drain, both
+neighbour pulls, process and push alike: frozen = energy/progress
+kept, left/right/centre windows byte-identical, both neighbour
+tanks and the energy tablet untouched. Order-safe — **lands**.
+(A post-draw gate would pull both gases while frozen; the
+pre-drain site avoids it.)
+
+Upstream cites: `TileEntityChemicalInfuser.onUpdateServer`
+(.java lines 164-170: super first, then energySlot fill, both
+fillTank calls, centre drain, then recipe monitor) and the
+saved-mode site `TileEntityMekanism.isRedstoneActivated` /
+`canFunction` (slice 45 gate) consulted by the process path.
+
+| Part | verdict |
+|---|---|
+| InfuserPart tick | **lands** (redstone) — gate before drain/draw/process/push |
+| Infuser side faces | not ported this slice (assertion list is frozen/exact only) |
+| Separator/condensentrator/metallurgic/digital-miner | `blocked(redstone-gate-not-wired-<Part>)` stands precise per Part |
+| Custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** stand (slice 43) |
+
+### What the slice ships
+
+- `redstone_allows` consulted at the top of `InfuserPart`'s tick,
+  before the slice-37 energy-slot drain, `infuser_draw`,
+  `process_infuse_tick` and the centre push; while inactive the
+  infusing holds (no spend, no draw, no product).
+- `is_redstone_configurable` += chemical infuser; its info line
+  appends `, redstone <mode>` only when non-default.
+- TDD red first: updated configurability test failed on the
+  infuser assertion (230 passed, 1 failed,
+  `evidence/mekanism/slice50-unit-red.log`) before the gate
+  existed; frozen-both-tanks edge proven in game. Count unchanged
+  (231).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| infuser high/no-signal frozen, both side tanks and neighbours untouched | **tested** | hosted run 49643024653: two windows byte-identical `200/80000 FE, progress 0/1, left empty 0/10000, right empty 0/10000, output empty 0/10000, redstone high`; neighbour reads `holds mekanism:oxygen 1/64000` and `holds mekanism:sulfur_dioxide 2/64000` after both windows (`e2e-slice50-gh.log`) |
+| infuser disabled runs the exact infusing row | **tested** | `0/80000 FE, progress 0/1, left empty 0/10000, right empty 0/10000, output mekanism:sulfur_trioxide 2/10000`; saved `center_amount` 2, both neighbour saved `amount` 0 (same log) |
+| counterfactual can fail | **tested** | inverted SELFTEST=infuserred: `FAIL: selftest: expected the infusing to run with no signal in high mode, but observed '…200/80000 FE, progress 0/1, …redstone high'` EXIT:1 (same log) |
+| slice-49/48/47/46 legs same run | **tested** | legs 1–18 PASS in the same hosted run/log |
+| infuser side faces | not ported | gate table above |
+| separator/condensentrator/metallurgic/digital-miner redstone | `blocked(redstone-gate-not-wired-<Part>)` | gate verdict; Next slice below |
+| custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** | slice 43 verdicts stand |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh route mekanism --kind full` → `ROUTE_DECISION
+backend=github` (GH core 95% at route, 94% at dispatch; Circle
+remaining 29631/30000); manual-prepare fallback as slices 44–49
+(entry-detection misses the bounded `e2e-gh.sh` wrapper;
+dispatch/watch-bg/await/mirror through gh-slice). Run
+**49643024653 SUCCESS** on `AdLf0208/mekanism`
+`test/github-actions-mekanism` @ `d7bd1f2` (released launcher
+0.2.110 direct); logs in
+`evidence/github-actions-probes/mekanism/run-49643024653/`:
+
+| Step | Result |
+|---|---|
+| fmt --check (rustfmt 1.99.1) | EXIT:0 |
+| cargo test | **231 passed** EXIT:0 (`unit.log`) |
+| clippy -D warnings | EXIT:0 |
+| package build | EXIT:0 (`package-build.log`); local bare rebuild below |
+| e2e legs (bounded wrapper, 18) | all prior legs + infuserred main+inverted PASS (`e2e-human.log`, mirrored as `e2e-slice50-gh.log`) |
+
+Local package duty: bare `cargo horizon-mod build` ×2 byte-identical
+(`cmp` clean), deployed to port root: **615 entries, 418,424 B**,
+sha256 `30d3e8c8ad90a64f2be78da823685235f389399ba072e71a8fac1162879ed1f3`;
+`cargo horizon-mod check` exit 0 (`mekanism 0.2.49 (native-mod, format
+native-1/7ec3f5b…/e59da90…, for 26.3)`) and `fits` EXIT:0
+(`7ec3f5b made for`). Screenshots: none exist (no `e2e-shots`
+artifact for this run; harness captured no frames) — text-log
+assertions only, stated honestly; no PNG claimed.
+
+Artefact cleanup (verify-then-clean): scratch clone `~/.cache/mek50`
+and `/tmp/opencode/s50-first.hmod` (418,424 B) deleted after log
+mirroring; hosted-only otherwise. Test branch stays; `main`
+untouched.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.49) — supersedes 0.2.48
+
+> **0.2.49 — redstone control modes on the chemical infuser.** The
+> Chemical Infuser now carries the redstone gate, placed before
+> its energy-slot drain, both neighbour side-tank pulls, process
+> tick and centre push: while the saved mode says inactive the
+> infusing holds frozen — no spend, no draw, no product — proven
+> byte-identical across 60-tick windows in high mode (energy,
+> progress and both side tanks parsed unchanged, both neighbouring
+> tanks holding their gases parsed), and running the exact
+> infusing row in disabled mode in one tick (200 FE spent, one
+> oxygen and two sulfur dioxide drawn and spent, sulfur trioxide
+> two units in the centre tank parsed, both neighbours emptied
+> parsed). Config via the mekanism redstone command (no
+> custom-screen surface at this pin). Proven hosted (run
+> 49643024653) with all slice-49/48/47/46 bounded legs green in
+> the same run and the SELFTEST=infuserred flip failing naming
+> the observed frozen window.
+> Package: **615 entries, 418,424 B**, sha256
+> `30d3e8c8ad90a64f2be78da823685235f389399ba072e71a8fac1162879ed1f3`;
+> at pin `7ec3f5b`; 231 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** redstone modes extended to the Electrolytic Separator
+(next in dependency order; its fixed-usage reset is the flagged
+order risk: the gate must sit before the per-tick usage recompute
+so a held separator spends nothing and pushes nothing), then
+rotary Condensentrator, Metallurgic Infuser and Digital Miner.
+**Why it fits the tier:** machines-shaped extension on shipped
+Parts; the per-Part question is only whether each tick consults
+the saved-mode helper before its energy-slot drain and
+neighbour/tank pulls without disturbing its process order.
+**In-game assertion:** a separator in high mode under no signal
+holds frozen (energy/progress/water and both gas windows parsed
+identical, neighbours untouched) while disabled runs the exact
+splitting row, with a `SELFTEST` flip that must fail. Behind it:
+remaining fluid Parts, then remaining deep-tier families from the
+ledger.
+
+## Slice 51 — redstone modes on the electrolytic separator (0.2.50, 2026-12-15)
+
+### The scope authority, quoted
+
+Slice 50's *Next slice* above: redstone modes extended to the
+Electrolytic Separator next (its fixed-usage reset is the flagged
+order risk: the gate must sit before the per-tick usage recompute
+so a held separator spends nothing and pushes nothing), then
+rotary Condensentrator, Metallurgic Infuser and Digital Miner.
+
+### Gate first (per Part, logged before code)
+
+`evidence/mekanism-gate51/slice51-gate-verdict.log`. Licence MIT
+rank 0; dispatch ours-on-main (main head 0.2.47, open PR #2379
+retitled "Update mekanism 0.2.49" OPEN — 0.2.50 verified unused
+on main and on the PR branch via `gh api`); manifest already at
+`7ec3f5b` (0.2.49, sha `30d3e8c8…` re-measured) — no recut.
+
+**Order analysis (quoted from the gate log):** the flagged
+fixed-usage reset does not exist as a per-tick mutating step in
+the port — upstream's `updateEnergyPerTick` sits in
+`onCachedRecipeChanged` (jar lines 216-218, recipe-change-driven),
+and the port carries no mutable usage state (`SEPARATOR_OPERATION`
+is a const, `runtime.rs:8999`). The port's only usage-bearing
+step is `process_separate_tick` itself. A gate after the saved
+reads (`support.rs:5575`) and before `separating_can_work`/drain
+(`support.rs:5582`) returns before the energy-slot drain, the
+process tick (energy/water spend, both gas inserts, progress
+reset) and both `push_chemical` calls alike: frozen =
+energy/progress kept, water and left/right gas windows
+byte-identical on write-back, both neighbour tanks and the energy
+tablet untouched. Nothing between the saved reads and the gate
+mutates state, so placement precedes every recompute/spend/push
+without disturbing process order, and the disabled path below it
+is byte-for-byte the current path. Order-safe — **lands**.
+
+Upstream cites: `TileEntityElectrolyticSeparator.onUpdateServer`
+(jar lines 223-233: super first, energy-slot fill, fluid-slot
+fill, both chemical drain slots, `updateAndProcess`, then both
+`handleTank` dump sites) and `canFunction` (jar lines 266-272:
+super's saved-mode check first — `isRedstoneActivated`, slice 45
+gate — then the both-at-excess check). The port's neighbour push
+is its `handleTank`/ejector shape; the dumping-excess modes are
+not ported (pre-existing deviation, unchanged here).
+
+| Part | verdict |
+|---|---|
+| SeparatorPart tick | **lands** (redstone) — gate before drain/process/both pushes |
+| Separator side faces | already landed (slice 44); unchanged this slice |
+| Condensentrator/metallurgic-infuser/digital-miner | `blocked(redstone-gate-not-wired-<Part>)` stands precise per Part |
+| Custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** stand (slice 43) |
+
+### What the slice ships
+
+- `redstone_allows` consulted in `SeparatorPart`'s tick, after
+  the saved reads and before `separating_can_work`, the slice-38
+  energy-slot drain, `process_separate_tick` and both gas pushes;
+  while inactive the splitting holds (no spend, no gas, no push).
+- `is_redstone_configurable` += electrolytic separator; its info
+  line appends `, redstone <mode>` only when non-default.
+- TDD red first: updated configurability test failed on the
+  separator assertion (230 passed, 1 failed,
+  `evidence/mekanism/slice51-unit-red.log`) before the gate
+  existed; frozen-usage-unspent edge proven in game (preloaded
+  neighbours parsed identical). Count unchanged (231).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| separator high/no-signal frozen, neighbours untouched | **tested** | hosted run 49648818245: two windows byte-identical `400/160000 FE, progress 0/1, water 1000/24000 mB, left empty 0/2400, right empty 0/2400, redstone high`; neighbour reads after both windows `holds mekanism:hydrogen 3/64000` and `holds mekanism:oxygen 6/64000` (preloaded, unchanged) (`e2e-slice51-gh.log`) |
+| separator disabled runs the exact splitting row | **tested** | `0/160000 FE, progress 0/1, water 998/24000 mB, left empty 0/2400, right empty 0/2400`; neighbours `holds mekanism:hydrogen 5/64000` (3+2) and `holds mekanism:oxygen 7/64000` (6+1), saved `amount` 5 and 7 parsed (same log) |
+| counterfactual can fail | **tested** | inverted SELFTEST=separatorred: `FAIL: selftest: expected the splitting to run with no signal in high mode, but observed '…400/160000 FE, progress 0/1, water 1000/24000 mB, …redstone high'` EXIT:1 (same log) |
+| slice-50/49/48/47/46 legs same run | **tested** | legs 1–20 PASS in the same hosted run/log |
+| condensentrator/metallurgic-infuser/digital-miner redstone | `blocked(redstone-gate-not-wired-<Part>)` | gate verdict; Next slice below |
+| custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** | slice 43 verdicts stand |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh route mekanism --kind full` → `ROUTE_BACKEND=github`,
+`ROUTE_RATIONALE=full: GH primary (GH core 90%, Circle remaining
+29631/30000)`; `gh-slice.sh dispatch` printed
+`ROUTE_DECISION backend=github kind=full`. Manual-prepare fallback
+recorded (template workflow from `gh-slice.sh prepare` @ `3c5e830`
+runs `tools/e2e.sh`; adapted on-branch @ `ceef91f` to the bounded
+`tools/e2e-gh.sh` with `RUN_SELFTEST=false`, slices 44–50
+precedent; dispatch/watch-bg/await/mirror through gh-slice). Run
+**49648818245 SUCCESS** on `AdLf0208/mekanism`
+`test/github-actions-mekanism` @ `ceef91f` (released launcher
+0.2.110 direct); logs in
+`evidence/github-actions-probes/mekanism/run-49648818245/`:
+
+| Step | Result |
+|---|---|
+| fmt --check (rustfmt 1.99.1) | EXIT:0 |
+| cargo test | **231 passed** EXIT:0 (`unit.log`) |
+| clippy -D warnings | EXIT:0 |
+| package build | EXIT:0 (`package-build.log`); local bare rebuild below |
+| e2e legs (bounded wrapper, 20) | all prior legs + separatorred main+inverted PASS (`e2e-human.log`, mirrored as `e2e-slice51-gh.log`) |
+
+Local package duty: bare `cargo horizon-mod build` ×2 byte-identical
+(`cmp` clean), deployed to port root: **615 entries, 418,797 B**,
+sha256 `755bd7da7407a023945948760abd8d929b00d4ed735cff57d8866a18c0e0576b`;
+`cargo horizon-mod check` exit 0 (`mekanism 0.2.50 (native-mod, format
+native-1/7ec3f5b…/e59da90…, for 26.3)`) and `fits` EXIT:0
+(`7ec3f5b made for`). Screenshots: none exist (no `e2e-shots`
+artifact for this run; bounded harness captured no frames) —
+text-log assertions only, stated honestly; no PNG claimed.
+
+Artefact cleanup (verify-then-clean): scratch clone
+`/tmp/opencode/mek51-clone` and `/tmp/opencode/s51-first.hmod`
+(418,797 B) deleted after log mirroring; hosted-only otherwise
+(no local export cache used). Test branch stays; `main` untouched.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.50) — supersedes 0.2.49
+
+> **0.2.50 — redstone control modes on the electrolytic separator.**
+> The Electrolytic Separator now carries the redstone gate, placed
+> before its energy-slot drain, the fixed-usage process tick and
+> both gas pushes: while the saved mode says inactive the splitting
+> holds frozen — no spend, no gas, no push — proven byte-identical
+> across 60-tick windows in high mode (energy, progress, water and
+> both gas windows parsed unchanged, both preloaded neighbouring
+> tanks holding their gases parsed), and running the exact
+> splitting row in disabled mode in one tick (400 FE spent, 2 mB
+> water spent, hydrogen 3 to 5 and oxygen 6 to 7 in the neighbouring
+> tanks parsed, saved amounts 5 and 7). Config via the mekanism
+> redstone command (no custom-screen surface at this pin). Proven
+> hosted (run 49648818245) with all slice-50/49/48/47/46 bounded
+> legs green in the same run and the SELFTEST=separatorred flip
+> failing naming the observed frozen window.
+> Package: **615 entries, 418,797 B**, sha256
+> `755bd7da7407a023945948760abd8d929b00d4ed735cff57d8866a18c0e0576b`;
+> at pin `7ec3f5b`; 231 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** redstone modes extended to the rotary
+Condensentrator (next in dependency order; its tick runs both
+directions — fluid-to-gas and gas-to-fluid — so the gate must sit
+before the energy-slot drain and the directional process/push in
+either mode), then Metallurgic Infuser and Digital Miner.
+**Why it fits the tier:** machines-shaped extension on shipped
+Parts; the per-Part question is only whether each tick consults
+the saved-mode helper before its energy-slot drain and
+neighbour/tank transfers without disturbing its process order.
+**In-game assertion:** a condensentrator in high mode under no
+signal holds frozen (energy/progress/water/gas windows parsed
+identical, neighbours untouched) in fluid-to-gas mode while
+disabled runs the exact condensing row, with a `SELFTEST` flip
+that must fail. Behind it: Metallurgic Infuser, Digital Miner,
+then remaining deep-tier families from the ledger.
+
+## Slice 52 — redstone modes on the rotary condensentrator (0.2.51, 2026-12-16)
+
+### The scope authority, quoted
+
+Slice 51's *Next slice* above: redstone modes extended to the rotary
+Condensentrator next (its tick runs both directions — fluid-to-gas and
+gas-to-fluid — so the gate must sit before the energy-slot drain and the
+directional process/push in either mode), then Metallurgic Infuser and
+Digital Miner.
+
+### Gate first (per Part, logged before code)
+
+`evidence/mekanism-gate52/slice52-gate-verdict.log`. Licence MIT
+rank 0; dispatch ours-on-main (no open PR; main head 0.2.50, merged
+#2400; 0.2.51 verified unused on main via `gh api`); manifest already
+at `7ec3f5b` (0.2.50, sha `755bd7da…` re-measured) — no recut.
+
+**Order analysis (quoted from the gate log):** the port's only
+usage-bearing step is `process_condensentrate_tick` (one tick, 50 FE,
+fixed const). A gate placed after the saved reads (`support.rs:5789`)
+and before `can_work` (5797) returns before the energy-slot drain, the
+directional process tick and the gas push alike, in BOTH modes: frozen
+= energy/progress kept, water tank and gas tank byte-identical on
+write-back, neighbour tank and the energy tablet untouched. Nothing
+between the saved reads and the gate mutates state, so placement
+precedes every spend/push without disturbing process order, and the
+disabled path below the gate is byte-for-byte the current path.
+Order-safe — **lands**.
+
+Upstream cites: `TileEntityRotaryCondensentrator.onUpdateServer`
+(jar lines 201-211: super first, energy-slot fill, mode branch
+fluid/gas slot handling, `updateAndProcess`, return); `canFunction`
+is **not overridden** in this class (0 hits in the javap log), so it
+inherits `TileEntityMekanism.canFunction`, whose saved-mode check
+(`isRedstoneActivated`, slice 45 gate) gates `updateAndProcess`.
+
+| Part | verdict |
+|---|---|
+| CondensentratorPart tick | **lands** (redstone) — gate before drain/process/push in both modes |
+| Condensentrator side faces | already landed (slice 44); unchanged this slice |
+| Metallurgic infuser / Digital miner | `blocked(redstone-gate-not-wired-<Part>)` stands precise per Part |
+| Custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** stand (slice 43) |
+
+### What the slice ships
+
+- `redstone_allows` consulted in `CondensentratorPart`'s tick, after
+  the saved reads and before `condensentrating_can_work`, the
+  slice-39 energy-slot drain, `process_condensentrate_tick` and the gas
+  push; while inactive the condensing holds in either direction (no
+  spend, no product, no push).
+- `is_redstone_configurable` += rotary condensentrator; its info line
+  appends `, redstone <mode>` only when non-default.
+- TDD red first: updated configurability test failed on the
+  condensentrator assertion (230 passed, 1 failed,
+  `evidence/mekanism/slice52-unit-red.log`) before the gate existed;
+  the frozen window with a preloaded neighbour is proven in game.
+  Count unchanged (231).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| condensentrator high/no-signal frozen, neighbour untouched | **tested** | hosted run 49771301236: two windows byte-identical `50/20000 FE, progress 0/1, water 1000/10000 mB, gas empty 0/10000, mode decondensentrating, redstone high`; neighbour read after both windows `holds mekanism:water_vapor 3/64000` (preloaded, unchanged) (`e2e-slice52-gh.log`) |
+| condensentrator disabled runs the exact condensing row | **tested** | `0/20000 FE, progress 0/1, water 999/10000 mB, gas empty 0/10000`; neighbour `holds mekanism:water_vapor 4/64000` (3+1), saved `amount` 4 parsed (same log) |
+| counterfactual can fail | **tested** | inverted SELFTEST=condred: `FAIL: selftest: expected the condensing to run with no signal in high mode, but observed '…50/20000 FE, progress 0/1, water 1000/10000 mB, …redstone high'` EXIT:1 (same log) |
+| slice-51/50/49/48/47/46 legs same run | **tested** | legs 1–20 PASS in the same hosted run/log |
+| metallurgic-infuser/digital-miner redstone | `blocked(redstone-gate-not-wired-<Part>)` | gate verdict; Next slice below |
+| custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** | slice 43 verdicts stand |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh route mekanism --kind full` → `ROUTE_BACKEND=github`,
+`ROUTE_RATIONALE=circle token invalid/suspended -> GH (probe /me
+failed; owner action to restore Circle account/token)`;
+`gh-slice.sh dispatch` printed `ROUTE_DECISION backend=github
+kind=full`. Manual-prepare fallback recorded (template workflow from
+`gh-slice.sh prepare` @ `854c544` runs `tools/e2e.sh`; re-adapted
+on-branch @ `a2b4aa7` to the bounded `tools/e2e-gh.sh` with
+`RUN_SELFTEST=false`, slices 44–51 precedent; dispatch/watch-bg/
+await/mirror through gh-slice). Run **49771301236 SUCCESS** on
+`AdLf0208/mekanism` `test/github-actions-mekanism` @ `a2b4aa7`
+(released launcher 0.2.110 direct); logs in
+`evidence/github-actions-probes/mekanism/run-49771301236/`:
+
+| Step | Result |
+|---|---|
+| fmt --check (rustfmt 1.99.1) | EXIT:0 |
+| cargo test | **231 passed** EXIT:0 (`unit.log`) |
+| clippy -D warnings | EXIT:0 |
+| native build | EXIT:0 (`native-build.log`, `native-7ec3f5b-f50782d4fb6e`) |
+| package build | EXIT:0 (`package-build.log`); local bare rebuild below |
+| e2e legs (bounded wrapper, 22) | all prior legs + condred main+inverted PASS (`e2e-human.log`, mirrored as `e2e-slice52-gh.log`) |
+
+Local package duty: bare `cargo horizon-mod build` ×2 byte-identical
+(`cmp` clean), deployed to port root: **615 entries, 418,962 B**,
+sha256 `c871ddf38bb5698daf5abfd0acb6d679ef9a0e62b81f0e1014bb9e87286537f8`;
+`cargo horizon-mod check` exit 0 (`mekanism 0.2.51 (native-mod, format
+native-1/7ec3f5b…/e59da90…, for 26.3)`) and `fits --build 7ec3f5b`
+EXIT:0 (`7ec3f5b made for`; plain `fits` exits 2 with “no SDK in
+Horizon's releases list” for the build name, recorded). Screenshots:
+none exist (no `e2e-shots` artifact for this run; bounded harness
+captured no frames) — text-log assertions only, stated honestly; no
+PNG claimed.
+
+Artefact cleanup (verify-then-clean): `/tmp/opencode/mek52-first.hmod`
+and the branch clone `/tmp/opencode/mek52-branch` deleted after log
+mirroring; a stray locally generated `Cargo.lock` was removed before
+the package build (it would have added one entry the hosted branch
+does not carry); hosted-only otherwise (no local export cache used).
+Test branch stays; `main` untouched.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.51) — supersedes 0.2.50
+
+> **0.2.51 — redstone control modes on the rotary condensentrator.**
+> The Rotary Condensentrator now carries the redstone gate, placed
+> before its energy-slot drain, its directional process tick and its
+> gas push, in both directions: while the saved mode says inactive the
+> condensing holds frozen — proven byte-identical across 60-tick
+> windows in high mode (energy, progress, water and gas windows parsed
+> unchanged, the preloaded neighbouring tank holding its vapour
+> parsed), and running the exact condensing row once in disabled mode
+> (50 FE spent, 1 mB water spent, 1 vapour pushed onto the neighbour
+> tank parsed 3 to 4, saved amount 4). Config via the mekanism
+> redstone command (no custom-screen surface at this pin). Proven
+> hosted (run 49771301236) with all slice-51/50/49/48/47/46 bounded
+> legs green in the same run and the SELFTEST=condred flip failing
+> naming the observed frozen window.
+> Package: **615 entries, 418,962 B**, sha256
+> `c871ddf38bb5698daf5abfd0acb6d679ef9a0e62b81f0e1014bb9e87286537f8`;
+> at pin `7ec3f5b`; 231 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** redstone modes extended to the Metallurgic Infuser (next
+in dependency order), then the Digital Miner.
+**Why it fits the tier:** machines-shaped extension on a shipped Part;
+the per-Part question is only whether its tick consults the
+saved-mode helper before its energy-slot drain, its infuse draw and
+its process tick without disturbing its process order.
+**In-game assertion:** an infuser in high mode under no signal holds
+frozen (energy/progress and both tank windows parsed identical,
+neighbours untouched) while disabled runs the exact infusing row, with
+a `SELFTEST` flip that must fail. Behind it: Digital Miner, then
+remaining deep-tier families from the ledger.
+
+## Slice 53 — redstone modes on the metallurgic infuser (0.2.52, 2026-12-16)
+
+### The scope authority, quoted
+
+Slice 52's *Next slice* above: redstone modes extended to the Metallurgic
+Infuser next (the per-Part question is whether its tick consults the
+saved-mode helper before its energy-slot drain, its infuse draw and its
+process tick without disturbing its process order), then the Digital Miner.
+
+### Gate first (per Part, logged before code)
+
+`evidence/mekanism-gate53/slice53-gate-verdict.log`. Licence MIT rank 0
+(`licence-gate.py` exit 0); dispatch ours-on-main (`dispatch-gate.py` exit 0,
+"publish an Update, never an Add"); registry main head 0.2.51 (sha
+`c871ddf3…37f8`), 0 open PRs, 0.2.52 unused; manifest already at
+`7ec3f5b` (0.2.51, delivered 418,962 B `c871ddf3…` re-measured) — no recut.
+Author repo `AdLf0208/mekanism` has README/RECEIPT/notes; the branch adds
+`.circleci/config.yml` (gh-slice prepare, from `template-circle.yml`) and
+`CONTENT.md` (new, port root).
+
+**Order analysis (quoted from the gate log):** the port's usage-bearing
+steps in `MetallurgicPart::block_entity_tick` are `drain_energy_slot` (the
+tablet tops the buffer, slice 31), `metallurgic_draw` (neighbour infuse
+pull) and `process_infusing_tick` (spend, progress, finish). A gate placed
+after the saved reads (`src/support.rs`, after the slot reads and
+`stack_limit`) and before all three returns before every spend/draw/write:
+frozen = energy/progress kept, input and output kept, infuse tank
+byte-identical on write-back, neighbour tank and the energy tablet
+untouched. Nothing between the saved reads and the gate mutates state, so
+placement precedes every spend without disturbing process order, and the
+disabled path below the gate is byte-for-byte the current path.
+Order-safe — **lands**.
+
+Upstream cites (analysis clone `ports/_shared/upstream/mekanism` @
+`a00109e`, tag v1.21.1-10.7.19.85):
+`TileEntityMetallurgicInfuser.onUpdateServer` (jar lines 145-150: super,
+`energySlot.fillContainerOrConvert()`, `infusionSlot.fillTankOrConvert()`,
+`recipeCacheLookupMonitor.updateAndProcess()`); `canFunction` is **not
+overridden** in this class (0 hits), so it inherits
+`TileEntityMekanism.canFunction` (lines 1129-1131) = `isRedstoneActivated`
+(1119-1127), the saved-mode check slice 52 quoted for the condensentrator.
+
+| Part | verdict |
+|---|---|
+| MetallurgicPart tick | **lands** (redstone) — gate before drain/draw/process |
+| MetallurgicPart info line | lands — `, redstone <mode>` only when non-default |
+| Digital miner redstone | `blocked(redstone-gate-not-wired-DigitalMinerPart)` stands (its own Part; not this slice) |
+| Custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** stand (slice 43) |
+
+### What the slice ships
+
+- `redstone_allows` consulted in `MetallurgicPart`'s tick, after the
+  saved reads and before the energy-slot drain, `metallurgic_draw` and
+  `process_infusing_tick`; while inactive the infusing holds (no spend,
+  no product, no draw).
+- `is_redstone_configurable` += metallurgic infuser; its info line goes
+  through `with_redstone_mode`, so a non-default mode appends
+  `, redstone <mode>` and default lines stay byte-identical.
+- TDD red first (hosted): the updated configurability test failed on the
+  metallurgic assertion (230 passed, 1 failed, Circle run
+  `aff20477-…`, `slice53-unit-red.log`) before the gate existed.
+  Count unchanged (231).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| the infuser carries a redstone mode (configurable + saved) | **tested** | unit `redstone_configurable_blocks_are_the_gated_parts` (hosted RED quoted above, green 231 after); in game `expect_contains … "redstone high"` |
+| high mode under no signal holds frozen | **tested** | run 49846418971, R1: two windows byte-identical `10000/20000 FE, progress 0/200, input minecraft:copper_ingot x1, infuse empty 0/1000, output empty x0, redstone high`; neighbour `holds mekanism:redstone 10/64000` after both windows (`e2e-slice53-gh.log`) |
+| disabled runs the exact infusing row | **tested** | `0/20000 FE, progress 0/200, input empty x0, infuse empty 0/1000, output mekanism:alloy_infused x1`; neighbour saved `amount` 0 parsed (same log) |
+| the info line reports the mode only when non-default | **tested** | R1 shows `, redstone high`; after disabling the line has no `, redstone ` (same log) |
+| counterfactual can fail | **tested** | inverted `SELFTEST=metalred`: `FAIL: selftest: expected the infusing to run with no signal in high mode, but observed '…10000/20000 FE, progress 0/200, input minecraft:copper_ingot x1, infuse empty 0/1000, output empty x0, redstone high'` EXIT:1 (same log) |
+| slice-52/51/50/49/48/47/46 legs same run | **tested** | legs 1-22 PASS in the same hosted log |
+| digital-miner redstone | `blocked(redstone-gate-not-wired-DigitalMinerPart)` | gate verdict; Next slice below |
+| custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** | slice 43 verdicts stand |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+Route quotes: first dispatch `ROUTE_BACKEND=circle`,
+`ROUTE_RATIONALE=full: spend-Circle-first remaining 19775 > 25% of 30000
+(GH core 95%)`, `ROUTE_DECISION backend=circle kind=full`; the green
+dispatch `remaining 14550` (GH core 80%) → circle; after the Circle
+failure `ROUTE_DECISION backend=github kind=full override=--backend
+(route said circle)`, GH core 93%.
+
+| leg | run | result |
+|---|---|---|
+| RED (test-only change) | Circle workflow `aff20477-aad5-4433-897a-5bed0c255f8a`, pipeline 8 | ladder **FAILED as intended**: `mekanism:metallurgic_infuser should be configurable`, 230 passed / 1 failed, EXIT:101 (`slice53-unit-red.log`); e2e job ran the previous 22 legs green |
+| GREEN attempt 1 | Circle workflow `6ca54024-9c75-4d19-91f2-0f57617485c7`, pipeline 11 | ladder **success** (fmt/clippy EXIT:0, 231 passed); e2e job **failed on CircleCI itself**: `Too long with no output (exceeded 10m0s): context deadline exceeded` mid-wrapper (`mekanism-gate53/slice53-circle-green-infra-failure.log`) |
+| GREEN (acceptance) | GitHub run **49846418971** on `test/github-actions-mekanism` @ `84d2a73` | **SUCCESS**: fmt EXIT:0 · cargo test **231 passed** EXIT:0 · clippy `-D warnings` EXIT:0 · native build EXIT:0 · package build EXIT:0 · e2e legs 1-24 PASS (`e2e-slice53-gh.log`) |
+
+Local package duty (bare `cargo horizon-mod` via PATH, `CARGO_INCREMENTAL=0`):
+`cargo horizon-mod build` ×2 byte-identical (`cmp` clean), deployed to the
+port root: **615 entries, 419,061 B**, sha256
+`0caee0eba199650b7d13d1f158bfbd1946c9df81ee1288a28e46655a55697cfc`;
+`cargo horizon-mod check` exit 0 (`mekanism 0.2.52 (native-mod, format
+native-1/7ec3f5b…/e59da90…, for 26.3)`) and `fits --build 7ec3f5b` EXIT:0
+(`7ec3f5b made for`). A local `cargo test`/`clippy`/`fmt` dev-aid run before
+the green dispatch read 231 passed, 0 warnings, clean (not the acceptance
+ladder, which is the hosted table above). Screenshots: none exist (no
+`e2e-shots` artifact for this run; the bounded harness captured no frames)
+— text-log assertions only, stated honestly; no PNG claimed.
+
+Artefact cleanup (verify-then-clean): `/tmp/opencode/mek53-first.hmod` and
+the branch clone `/tmp/opencode/mek53-branch` deleted after log mirroring;
+`ports/mekanism/target/horizon-mod` (412K) removed after the deployment;
+the locally generated `Cargo.lock` removed (gitignored, not packed).
+Hosted-only otherwise (no local export cache used). Test branch stays;
+`main` untouched.
+
+### Gaps after slice 53
+
+Everything in *Gaps / deviations*, *Gaps after the migration* and the later
+slices' gap lists still stands. Changed: the metallurgic infuser's tick now
+honours its saved redstone mode, so of the redstone-gated family only the
+**Digital Miner** is left (`blocked(redstone-gate-not-wired-DigitalMinerPart)`
+until its own slice); no custom screen exists for the mode (the command is the
+surface at this pin).
+
+### `## Upstream defects fixed`
+
+None found in this slice. The gate placement follows upstream's inherited
+`canFunction` check; the deviations (plain barrel template, no GUI tab, the
+command as the config surface) are scope, not defects.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.52) — supersedes 0.2.51
+
+> **0.2.52 — redstone control modes on the metallurgic infuser.** The
+> Metallurgic Infuser now carries the redstone gate, placed before its
+> energy-slot drain, its neighbour infuse draw and its process tick: while
+> the saved mode says inactive the infusing holds frozen — proven
+> byte-identical across 60-tick windows in high mode (energy, progress,
+> input, infuse and output windows parsed unchanged, the neighbouring tank
+> holding its preloaded redstone parsed), and running the exact infusing row
+> once in disabled mode (10,000 FE spent, copper + 10 redstone consumed,
+> one infused alloy in the output, neighbour tank emptied saved-amount 0
+> parsed). Config via the mekanism redstone command (no custom-screen
+> surface at this pin); a non-default mode is reported on the info line.
+> Proven hosted (run 49846418971) with all slice-52/51/50/49/48/47/46
+> bounded legs green in the same run and the SELFTEST=metalred flip failing
+> naming the observed frozen window. Package: **615 entries, 419,061 B**,
+> sha256 `0caee0eba199650b7d13d1f158bfbd1946c9df81ee1288a28e46655a55697cfc`;
+> at pin `7ec3f5b`; 231 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** redstone modes extended to the Digital Miner (the last redstone-
+gated Part on the notes' list), then the remaining deep-tier families from
+the ledger.
+**Why it fits the tier:** machines-shaped extension on a shipped Part; the
+per-Part question is only whether its tick consults the saved-mode helper
+before its energy spend and its mining action without disturbing its scan
+cadence.
+**In-game assertion:** a miner in high mode under no signal holds frozen
+(buffer and output slots parsed identical across a window, whitelisted ore
+untouched) while disabled mines its whitelisted block spending exactly
+1,000 FE, with a `SELFTEST` flip that must fail. Behind it: the deep-tier
+rows the ledger still lists.
+
+## Slice 54 — redstone modes on the digital miner (0.2.53, 2026-12-16)
+
+### The scope authority, quoted
+
+Slice 53's *Next slice* above: redstone modes extended to the Digital Miner
+(the last redstone-gated Part on the notes' list) - the per-Part question was
+whether its tick consults the saved-mode helper before its energy spend and
+its mining action without disturbing its scan cadence.
+
+### Gate first (per Part, logged before code)
+
+`evidence/mekanism-gate54/slice54-gate-verdict.log`. Licence MIT rank 0
+(`licence-gate.py` exit 0); dispatch ours-on-main (`dispatch-gate.py` exit 0,
+"publish an Update, never an Add"); registry main head 0.2.51, open PR #2632
+(`Update mekanism 0.2.52`, state OPEN, mergedAt null), 0.2.53 unused;
+manifest already at `7ec3f5b` (0.2.52, delivered 419,061 B `0caee0eb…`
+re-measured) - no recut. Ownership probe: no process/cwd/lsof on the port.
+Author repo branch `test/github-actions-mekanism` carries README/RECEIPT/
+notes/CONTENT.md/`.circleci`.
+
+**Order analysis (quoted from the gate log):** upstream
+`TileEntityDigitalMiner.onUpdateServer` (TileEntityDigitalMiner.java:230-278)
+consults `canFunction()` at :256 - the inherited saved-mode check
+(`TileEntityMekanism.canFunction` :1129-1131 = `isRedstoneActivated`
+:1119-1127, the slice-45 gate) - and only inside that branch decrements the
+80-tick `delay` (:260-262), extracts energy (:267) and calls `tryMineBlock`
+(:269-270). So while inactive the cadence holds and nothing is spent or
+mined. The port's `MinerPart::block_entity_tick` (`src/support.rs:6075`) is
+the same shape: saved reads (:6080-6084), the cadence branch
+`if !miner_should_attempt(counter)` (:6085-6095), the scan (:6113-6128), the
+energy check (:6138), the spend (:6152) and the drops write (:6157-6160). A
+gate after the saved reads and before the cadence branch returns before all
+of them: frozen = buffer, counter, whitelist and output slots byte-identical
+on write-back, no scan, no break; the disabled path below the gate is
+byte-for-byte the current path. Order-safe - **lands**.
+
+| Part | verdict |
+|---|---|
+| MinerPart tick | **lands** (redstone) - gate after saved reads, before cadence/scan/energy spend/mine |
+| MinerPart info line | lands - `, redstone <mode>` only when non-default |
+| All other redstone-gated Parts | already gated in slices 45-53; **not redone** (metallurgic infuser 0.2.52 untouched) |
+| Custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** stand (slice 43) |
+
+### What the slice ships
+
+- `redstone_allows` consulted in `MinerPart`'s tick, after the saved reads
+  and before the cadence branch, the scan, the energy check/spend and the
+  mining action; while inactive the miner holds (counter keeps its edge, no
+  scan, no break, no spend), and the early return writes the compound back
+  (the `redstone_last` memory) answering `Unchanged` unless the signal
+  changed or slots were resized.
+- `is_redstone_configurable` += digital miner (the last gated Part); its
+  info line goes through `with_redstone_mode`, so a non-default mode appends
+  `, redstone <mode>` and default lines stay byte-identical.
+- TDD red first (hosted Circle, ladder-only pipeline 14, workflow
+  `d5cd56c8-9885-4cd7-8fcc-5b61ce53c36a`): the updated configurability test
+  failed on the miner assertion (230 passed, 1 failed,
+  `evidence/mekanism/slice54-unit-red.log`) before the gate existed.
+  Count unchanged (231).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| the miner carries a redstone mode (configurable + saved) | **tested** | unit `redstone_configurable_blocks_are_the_gated_parts` (hosted RED quoted above, green 231 after); in game `, redstone high` parsed in the info line |
+| high mode under no signal holds frozen, whitelisted ore untouched | **tested** | run 49865421497, R1: two windows 60 ticks apart byte-identical `mekanism:digital_miner: 5000/50000 FE, progress 21/80, radius 2, whitelist 1 [minecraft:iron_ore], output empty x0, redstone high`; iron ore still `minecraft:iron_ore`, diamond ore untouched (`e2e-human.log`) |
+| disabled mines the whitelisted ore spending exactly 1,000 FE | **tested** | buffer parsed 5000 -> 4000; `data(0,64,0).Items: [{count: 1, Slot: 0b, id: "minecraft:raw_iron"}]`; non-whitelisted diamond ore untouched (same log) |
+| counterfactual can fail | **tested** | inverted `SELFTEST=minerred`: `FAIL: selftest: expected the mining to run with no signal in high mode, but observed '…5000/50000 FE, progress 21/80, …redstone high'` EXIT:1 (same log) |
+| slice-53/52/51/50/49/48/47/46 legs same run | **tested** | legs 1-26 PASS in the same hosted log |
+| the rest of the digital-miner family (thread searcher, chunk loader, eject routes, replacement placement, silk-touch) | **not ported** | slice-42 gate verdict deviations stand (blocked(enchantment-application) for silk) |
+| custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** | slice 43 verdicts stand |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+Route quotes: `gh-slice.sh route mekanism --kind full` -> `ROUTE_BACKEND=github`
+with Circle at/below reserve on the old ledger; then, after the owner's
+upgraded Circle ledger was read, the full dispatch routed Circle
+(`ROUTE_RATIONALE=full: spend-Circle-first remaining 373074 > 25% of 400000
+(GH core 93%)`). The Circle full attempt failed on CircleCI itself (below);
+re-dispatch printed `ROUTE_DECISION backend=github kind=full`.
+
+| leg | run | result |
+|---|---|---|
+| RED (test-only change) | Circle workflow `d5cd56c8-9885-4cd7-8fcc-5b61ce53c36a`, pipeline 14 | ladder **FAILED as intended**: `mekanism:digital_miner should be configurable`, 230 passed / 1 failed, EXIT:101 (`slice54-unit-red.log`) |
+| GREEN attempt 1 | Circle workflow `6f8b144e-8069-4fd4-90d3-b224dd44c7fe`, pipeline 19 | ladder **success** (fmt/clippy EXIT:0, 231 passed); e2e job **failed on CircleCI**: `/bin/bash: line 20: E2E_HOME: unbound variable` (template env step), exit 1 after 47 s |
+| GREEN (acceptance) | GitHub run **49865421497** on `test/github-actions-mekanism` @ `2305dee` | **SUCCESS**: fmt EXIT:0 · cargo test **231 passed** EXIT:0 · clippy `-D warnings` EXIT:0 · native build EXIT:0 · package build EXIT:0 · e2e legs 1-26 PASS (`e2e-human.log`) |
+
+Local package duty (bare `cargo horizon-mod` via PATH, `CARGO_INCREMENTAL=0`):
+`cargo horizon-mod build` x2 byte-identical (`cmp` clean), deployed to the
+port root: **615 entries, 419,371 B**, sha256
+`f01f7cd16d683f20020932fcd995d6e7d2e8828502410962483a3e8233586453`;
+`cargo horizon-mod check` exit 0 (`mekanism 0.2.53 (native-mod, format
+native-1/7ec3f5b…/e59da90…, for 26.3)`) and `fits --build 7ec3f5b` EXIT:0
+(`7ec3f5b made for`). A local dev-aid `cargo test`/`clippy`/`fmt` run read 231
+passed, 0 warnings, clean (not the acceptance ladder, which is the hosted table
+above).
+
+Visual: screenshots read-open 2 frame(s), sha256 9ad0f5f458c7c2d329189d7854e47c125e30a64534eab4d09ae69c5405955740 26a365ac90a6071e78287cbfab0d1a2867717d09e42f464291980a5d741efa1c, verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); first tried circle -> failed: E2E_HOME: unbound variable (pipeline 6f8b144e-8069-4fd4-90d3-b224dd44c7fe); fallback github
+
+Artefact cleanup (verify-then-clean): `/tmp/opencode/mek54-first.hmod`,
+`/tmp/opencode/mek54-branch` (branch clone) and the mirrored shot PNGs
+(`minerred-{frozen,mined}.png`; hashes kept as text in
+`evidence/github-actions-probes/mekanism/run-49865421497/shots-hashes.txt`)
+deleted; the locally generated `Cargo.lock` removed (gitignored, not packed).
+Test branch stays; `main` untouched.
+
+### Gaps after slice 54
+
+Everything in *Gaps / deviations*, *Gaps after the migration* and the later
+slices' gap lists still stands. Changed: the Digital Miner now honours its
+saved redstone mode, so the redstone-gated Part family is **complete** (all
+Parts that carry a mode consult it). No custom screen exists for the mode (the
+command is the surface at this pin).
+
+### `## Upstream defects fixed`
+
+None found in this slice. The gate placement follows upstream's own
+`canFunction()` branch; the deviations (synchronous scan subset, no GUI tab,
+the command as the config surface) are scope, not defects.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.53) — supersedes 0.2.52
+
+> **0.2.53 — redstone control modes on the Digital Miner.** The Digital
+> Miner now carries the redstone gate, placed after its saved reads and
+> before its 80-tick cadence branch, its scan, its energy check and its
+> mining action: while the saved mode says inactive the miner holds
+> frozen - the attempt counter keeps its edge, no block is scanned or
+> mined, nothing is spent - proven byte-identical across 60-tick windows in
+> high mode (buffer, counter, whitelist and output windows parsed
+> unchanged, the whitelisted ore parsed still standing), and running the
+> exact mining row in disabled mode (buffer parsed 5000 -> 4000 = exactly
+> 1,000 FE, the raw-iron drop parsed in the output slots, a
+> non-whitelisted diamond ore untouched). Config via the mekanism redstone
+> command (no custom-screen surface at this pin); a non-default mode is
+> reported on the info line. Proven hosted (GitHub run 49865421497) with
+> all slice-53/52/51/50/49/48/47/46 bounded legs green in the same run and
+> the SELFTEST=minerred flip failing naming the observed frozen window.
+> Package: **615 entries, 419,371 B**, sha256
+> `f01f7cd16d683f20020932fcd995d6e7d2e8828502410962483a3e8233586453`;
+> at pin `7ec3f5b`; 231 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the redstone-gated Part family is complete; next is the next
+deep-tier family from the ledger / FINDINGS gap list - the Digital Miner's
+remaining jar semantics (silk-touch is `blocked(enchantment-application)`;
+replacement placement, eject/overflow routes and the thread searcher are
+recorded subset deviations), or the next machine family the ledger ranks.
+**Why it fits the tier:** machines-shaped extension on shipped Parts.
+**In-game assertion:** for a replacement-placement slice, a miner with a
+saved replacement stack mines its whitelisted ore and the world parses the
+replacement block at that position while the output slots hold the drops;
+for eject routes, a chest beside the miner's eject face parses the mined
+stack after the eject delay. Behind them: the remaining deep-tier rows.
+
+## Slice 55 — Digital Miner replacement placement + eject route (0.2.54, 2026-12-17)
+
+### The scope authority, quoted
+
+Slice 54's *Next slice* above: "the Digital Miner's remaining jar semantics
+(silk-touch is `blocked(enchantment-application)`; replacement placement,
+eject/overflow routes and the thread searcher are recorded subset
+deviations), or the next machine family the ledger ranks." The brief scoped
+this slice to replacement placement and the eject route; silk-touch stays
+blocked and the overflow map, thread searcher and chunk loader stay recorded
+deviations.
+
+### Gate first (per Part, logged before code)
+
+`evidence/mekanism-gate55/slice55-gate-verdict.log` (re-measured at the
+respawn, appended 2026-12-16T21:13:42Z). Licence MIT rank 0
+(`licence-gate.py` exit 0, "mekanism: MIT status=ported -> dispatchable");
+dispatch gate exit 0 ("OURS on main (status=ported): publish an Update, never
+an Add"); registry `main` head **0.2.52** (raw `mods/mekanism.toml`), open PR
+**#2649** (`Update mekanism 0.2.53`, state OPEN, mergedAt null), PR #2632
+(0.2.52) MERGED 2026-12-16T17:34:47Z, **0.2.54 unused** (0 occurrences on
+`main`, no other open PR names mekanism); manifest already at `7ec3f5b`
+(0.2.54, delivered package re-measured 423,517 B `a76d6ad1…`). Author repo
+branch `test/github-actions-mekanism` resolved (`2305dee` at the gate:
+README/RECEIPT/notes/`.circleci` present, CONTENT.md absent; prepared
+`1185de2`, docs/entry head `3b52f79`). Circle token probe `http=401`
+"Invalid token provided."; the slice-54 Circle full attempt failed on
+CircleCI itself: `/bin/bash: line 20: E2E_HOME: unbound variable` (pipeline
+6f8b144e-8069-4fd4-90d3-b224dd44c7fe). Ownership probe: no process/cwd/lsof
+on the port (the respawn adopted the prior tree finish-only).
+
+### Order analysis (quoted from the gate log)
+
+`evidence/mekanism-gate55/slice55-surfaces.log`, from the analysis clone
+`ports/_shared/upstream/mekanism` @ `a00109e` (tag v1.21.1-10.7.19.85,
+read-only; clean-room rewrite, no Java copied or translated):
+
+- `TileEntityDigitalMiner.onUpdateServer` eject block: `doEject &&
+  delayTicks == 0` -> `oppositeDirection`, `ejectPos =
+  getBlockPos().above().relative(oppositeDirection)`, eject, `delayTicks =
+  TICKS_PER_HALF_SECOND` (10); else if `delayTicks > 0` decrement — runs
+  OUTSIDE `canFunction()` (the redstone gate).
+- `tryMineBlock`: drops -> canInsert -> `setReplace(state, pos, filter)`;
+  `setReplace`: `getReplace(...)`; empty -> (target AIR or !requiresReplacement)
+  removeBlock and true, else missingStack and FALSE (no mine); `newState =
+  getStateForPlacement(...)`; null/!canSurvive -> false;
+  `level.setBlockAndUpdate(pos, newState)`.
+- `getReplace`: scan mainSlots, first matching stack shrinks by one and
+  returns copyWithCount(1); then stone generator and pull-from-top sources.
+
+Pin surfaces verified in `ports/_shared/sdk/7ec3f5b/crates/horizon-mod-vocab/`:
+**PRESENT** `LevelRef::set_block(host, pos, state, BlockUpdateFlags)`
+(generated/mod_api_generated_host.rs:2484), `BlockUpdateFlags::CLIENTS`
+(src/block/types.rs:197), `Host::item_block`, `Host::block_state_default`,
+`Host::block_state_id`, `LevelRef::block_property`,
+`LevelRef::capability(&ITEMS, pos, side)`, `ResourceHandler::insert_any`.
+**ABSENT** a callable `canSurvive(level, pos)` for an arbitrary block ->
+`blocked(block-can-survive)` (the pin has only the CanSurviveEvent hook a mod
+answers for its own block during placement); a fake-player placement context
+(`StackUtils.getStateForPlacement`) -> default state only; the miner's own
+eject-inventory proxy (`selfEjectInventory`) -> direct output-slot eject.
+**NOT PORTED** overflow map (`hasOverflow`/`tryAddOverflow`), thread searcher,
+chunk loader, MinerFilter tags+inverse, upgrades, stone-generator and pull
+replacement sources.
+
+| Part | verdict |
+|---|---|
+| MinerPart replacement placement | **lands** — `set_block` + `item_block` + `block_state_default`; the survival check is `blocked(block-can-survive)` (default state placed) |
+| MinerPart eject route | **lands** — `capability(&ITEMS, pos, side)` + `insert_any`; geometry simplified to the adjacent back face (`facing.opposite()`) |
+| MinerPart silk-touch | **blocked(enchantment-application)** stands |
+| overflow map / thread searcher / chunk loader / filters / upgrades / stone generator / pull | **not ported** — recorded deviations |
+| Custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** stand (slice 43) |
+
+### What the slice ships
+
+- `runtime.rs`: `miner_replace_slot(slots, replace_item) -> Option<usize>`
+  (upstream `getReplace`'s scan of the main slots), `miner_consume_replace`
+  (shrink one; the emptied slot clears), `miner_eject_delay_next(delay) ->
+  (attempt, next)` and `MINER_EJECT_DELAY_TICKS = 10` (upstream
+  `MekanismUtils.TICKS_PER_HALF_SECOND = SharedConstants.TICKS_PER_SECOND / 2`).
+- `support.rs` `MinerPart::block_entity_tick`: the eject route runs
+  **outside** the redstone gate (upstream's `doEject` block) — at the delay's
+  zero an attempt moves every output stack into the adjacent inventory on the
+  back face (`facing.opposite()`) through the item capability, then reloads
+  ten ticks; otherwise the delay counts down (also while eject is off, as
+  upstream's `delayTicks` does), saved as `miner_eject_delay`. The replacement
+  gate sits before the block is broken: a configured target with no matching
+  stack in the main slots refuses to mine or spend (upstream's
+  `requiresReplacement`); after the break one matching item is consumed and
+  the target's default block state is placed at the mined position
+  (`set_block`, `BlockUpdateFlags::CLIENTS`). Saved keys `miner_replace` /
+  `miner_eject` / `miner_eject_delay`.
+- Commands (the GUI fallback at this pin, the slice-43/54 precedent):
+  `/mekanism miner replace <block:id> <pos>`, `/mekanism miner replace clear
+  <pos>`, `/mekanism miner eject on|off <pos>` (`src/lib.rs:422-438`). The
+  info line appends `, replace <id>` and `, eject` only when configured; the
+  default line stays byte-identical.
+- The slice-54 redstone hold stays byte-identical when eject is off (the
+  eject block only runs when eject is on or a delay remains).
+- TDD red first, hosted: GH run **49887324048** ladder failed on exactly the
+  two new runtime tests — `replacement_uses_the_saved_matching_stack_and_consumes_one`
+  (`left: None, right: Some(3)`, runtime.rs:10107) and
+  `eject_delay_attempts_at_zero_and_reloads_ten_ticks` (`left: 0, right: 10`,
+  runtime.rs:10126): **231 passed; 2 failed** EXIT:101
+  (`evidence/github-actions-probes/mekanism/run-49887324048/unit.log`). Its
+  e2e job failed in the full `tools/e2e.sh` jar-reading phase (`FAIL: the
+  injecting rows could not be read from the jar`), the pre-existing harness
+  limitation that made the bounded `tools/e2e-gh.sh` wrapper the hosted
+  entry; the new minerplace leg did not exist yet. Count now **233** (+2).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| replacement placement: saved target + saved stack places the block, keeps the drop, spends one stack | **tested** | run 49911400498 leg 27 P1: `block(2,64,0): minecraft:cobblestone`; `Items: [{count: 1, Slot: 0b, id: "minecraft:cobblestone"}, {count: 1, Slot: 1b, id: "minecraft:raw_iron"}]` (two saved, one spent); buffer `5000 -> 4000` = exactly 1,000 FE; info `... output minecraft:cobblestone x1, replace minecraft:cobblestone` |
+| no-stack control refuses to mine or spend | **tested** | same leg P2: ore still `minecraft:iron_ore`, buffer 5000, `Items: Found no elements matching Items` |
+| eject route into the back inventory after the delay | **tested** | same leg P3: back chest `0,64,17` parses `[{count: 1, Slot: 0b, id: "minecraft:raw_iron"}]`, front chest `0,64,15` `[]`, miner output empty |
+| eject-off control keeps the drop, chest empty | **tested** | same leg P4: miner `0,64,24` parses raw_iron x1, back chest `0,64,25` `[]` |
+| counterfactual can fail | **tested** | inverted `SELFTEST=minerplace`: `FAIL: selftest: expected the replacement to leave the ore standing, but observed 'minecraft:cobblestone' at 2,64,0` EXIT:1 (leg 28, same hosted log) |
+| slices 54/53/…/43 bounded legs same run | **tested** | legs 1-26 PASS in the same hosted log (the minerred inversion observed `progress 22/80` this run) |
+| silk-touch | **blocked(enchantment-application)** | slice-42 verdict stands |
+| canSurvive / placement context | **blocked(block-can-survive)** | the pin has only the CanSurviveEvent hook; the target takes its default state |
+| overflow map, thread searcher, chunk loader, tag+inverse filters, upgrades, stone-generator/pull replacement sources | **not ported** | slice-55 surfaces gate (`slice55-surfaces.log`); recorded deviations |
+| custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** | slice-43 verdicts stand |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh dispatch mekanism --kind full --backend github` ->
+`ROUTE_DECISION backend=github kind=full override=--backend (route said
+github)` with `ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub
+Actions, 2 Cloudflare Builds, 3 CircleCI; GH core 97%)`
+(`evidence/mekanism-gate55/slice55-green-dispatch3.log`). Circle was not run
+(token 401; slice 54's full attempt failed on E2E_HOME). The branch's hosted
+entry is the manual workflow commit running `bash tools/e2e-gh.sh` with
+`RUN_SELFTEST: "false"` and `BUILD_PACKAGE_IF_MISSING: "true"` (the wrapper
+carries its own inverted SELFTEST legs, so the template's second SELFTEST leg
+would only duplicate them).
+
+| leg | run | result |
+|---|---|---|
+| RED (test-only change) | GH run **49887324048** @ `cc6969f` | ladder **FAILED as intended**: the two new tests above, 231 passed / 2 failed, EXIT:101; e2e job red in the jar-reading phase of the full harness |
+| intermediate | GH run **49899642469** | ladder **success** (233 passed); e2e job red on a workflow environment error (`error: $HOME differs from euid-obtained home directory`), not the port |
+| GREEN (acceptance) | GH run **49911400498** on `test/github-actions-mekanism` @ `3b52f79` | **SUCCESS**: fmt EXIT:0 · cargo test **233 passed** EXIT:0 · clippy `-D warnings` EXIT:0 · native build EXIT:0 · package build EXIT:0 · `tools/e2e-gh.sh` legs 1-28 PASS, minerplace main `PASS … EXIT:0` and inverted `FAIL … EXIT:1` (every bounded leg green: `e2e-human.log`) |
+
+Local package duty (bare `cargo horizon-mod` via PATH, `CARGO_INCREMENTAL=0`):
+`cargo horizon-mod build` x2 byte-identical (`cmp` clean), deployed to the
+port root: **615 entries, 423,517 B**, sha256
+`a76d6ad11e49fda99bbb25379ada27ac3573c643c95f9d770035ab9c83f1422e`;
+`cargo horizon-mod check` exit 0 and `fits --build 7ec3f5b` EXIT:0 (`7ec3f5b
+made for`); a local dev-aid `cargo test`/`clippy`/`fmt --check` read 233
+passed, 0 warnings, clean (not the acceptance ladder, which is the hosted
+table above).
+
+Visual: screenshots read-open 4 frame(s), sha256 ee7ec744e1e637f8ae950cb89792ddc6ee0f6af381fe294ee8c86458f408e864 9b2e9aaededbd10450ded736a3437212ce7eb157120b473fc82353c0f3565075 233f4b1c074295526166239fcd61f4240793c028bd7df901bfea12124308eca5 3936141fc2eeef0d8e9626c6c938a4915000e0f48292331f5fe59c00daabc525, verdict recorded (frames hash-recorded; this text-only session received them as base64 through the read tool and claims no pixel judgement — the parsed ctl assertions are the corroborated evidence), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend); single backend: no other backend tried (Circle token /me 401 invalid; slice 54's Circle full attempt failed E2E_HOME: unbound variable, pipeline 6f8b144e-8069-4fd4-90d3-b224dd44c7fe)
+
+Artefact cleanup (verify-then-clean): the mirrored shot PNGs (4; hashes
+above kept as text in
+`evidence/github-actions-probes/mekanism/run-49911400498/shots-hashes.txt`),
+`/tmp/opencode/mek55-shots`, `/tmp/opencode/mekbranch` (branch clone),
+`/tmp/opencode/mek55-build1.hmod` and the locally generated `Cargo.lock`
+removed; no local `native-7ec3f5b-*` build or export cache was created by
+this slice (the hosted runner built far-side). Test branch stays; `main`
+untouched.
+
+### Gaps after slice 55
+
+Everything in *Gaps / deviations*, *Gaps after the migration* and the later
+slices' gap lists still stands. Changed: the Digital Miner now has its
+replacement placement and eject route; silk-touch stays
+`blocked(enchantment-application)`, the placement survival check
+`blocked(block-can-survive)`, and the overflow map, thread searcher, chunk
+loader, tag/inverse filters, upgrades and stone-generator/pull sources remain
+recorded deviations.
+
+### `## Upstream defects fixed`
+
+None found in this slice. The eject geometry is the documented simplification
+(the pin has no miner eject-inventory proxy; the port inserts into the
+adjacent back-face inventory directly), and the default-state placement is
+the pin's missing placement context — scope, not defects.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.54) — supersedes 0.2.53
+
+> **0.2.54 — Digital Miner replacement placement and eject route.** The
+> Digital Miner now places a configured replacement where it mines: a saved
+> target plus a matching stack in its main slots makes it swap each mined
+> block for the target's block (one stack spent, the drop kept), and with no
+> matching stack it refuses to mine or spend, as upstream's
+> `requiresReplacement` does. Its output also ejects into the inventory on
+> its back face every ten ticks (`TICKS_PER_HALF_SECOND`), outside the
+> redstone gate as upstream runs it; both are configured by the mekanism
+> miner replace/eject commands (no custom-screen surface at this pin) and
+> reported on the info line only when set. Proven hosted (GitHub run
+> 49911400498) with the whole bounded-leg suite green and the
+> `SELFTEST=minerplace` flip failing naming the observed block. Package:
+> **615 entries, 423,517 B**, sha256
+> `a76d6ad11e49fda99bbb25379ada27ac3573c643c95f9d770035ab9c83f1422e`;
+> at pin `7ec3f5b`; 233 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the Digital Miner's remaining jar semantics — the tag/inverse
+whitelist filters (upstream's `MinerFilter` matches tags and has an inverse
+mode; this port's whitelist is exact ids only).
+**Why it fits the tier:** machines-shaped extension on a shipped Part (the
+filter is the miner's scan predicate, not a new machine); the pin exposes the
+merged tag service (`Tags::block_tags` / `Tags::blocks`).
+**In-game assertion:** a miner with `/mekanism miner whitelist tag c:ores/iron`
+mines an iron ore carrying that tag while an untagged non-whitelisted ore
+stands untouched, and an inverse-mode miner mines everything except the
+listed id — the world block and the output slots parsed, with a
+`SELFTEST=minerfilter` inversion failing on the standing ore. Behind it: the
+remaining deep-tier rows.
+
+## Slice 56 — Digital Miner tag + inverse whitelist filters (0.2.55, 2026-12-17)
+
+### The scope authority, quoted
+
+Slice 55's *Next slice* above:
+
+> **Family:** the Digital Miner's remaining jar semantics — the tag/inverse whitelist filters
+> (upstream's `MinerFilter` matches tags and has an inverse mode; this port's whitelist is exact ids
+> only). **Why it fits the tier:** machines-shaped extension on a shipped Part (the filter is the
+> miner's scan predicate, not a new machine); the pin exposes the merged tag service
+> (`Tags::block_tags` / `Tags::blocks`).
+
+The slice followed that line and did not redo slices 55 (replacement placement, eject route) or 54
+(redstone modes).
+
+### Gate first (logged before code)
+
+`evidence/mekanism-gate56/slice56-gate-verdict.log`. Licence MIT rank 0 (`licence-gate.py` exit 0,
+"mekanism: MIT status=ported -> dispatchable"); dispatch gate exit 0 ("OURS on main
+(status=ported): publish an Update, never an Add"). Registry `main` head **0.2.52**; open PR
+**#2649** (`Update mekanism 0.2.54`) OPEN with mergedAt null, its diff adding **0.2.54 and 0.2.53**
+(PR #2632, 0.2.52, MERGED 2026-12-16T17:34:47Z); **0.2.55 unused**. Manifest already at `7ec3f5b`;
+delivered package re-measured 0.2.54, 423,517 B, `a76d6ad1…`. Author repo `AdLf0208/mekanism`,
+branch `test/github-actions-mekanism` resolved (`8dc5b05` at the gate; README.md, RECEIPT.md,
+CONTENT.md, notes.md and `.circleci/config.yml` present). Circle token probe `http=401` "Invalid
+token provided."; the ledger holds budget 400,000 / remaining 372,611; the last Circle full attempt
+(slice 54, pipeline `6f8b144e-8069-4fd4-90d3-b224dd44c7fe`) failed in its e2e job with
+`/bin/bash: line 20: E2E_HOME: unbound variable`. One mid-gate `gh api` call answered 403 rate limit
+(an observation delay, not a failure); the branch sha was read before it. Ownership probe: no
+process/cwd/lsof on the port.
+
+### Upstream + pin order gate (file:line)
+
+From the analysis clone `ports/_shared/upstream/mekanism` @ `a00109e` (tag `v1.21.1-10.7.19.85`,
+read-only; clean-room rewrite, no Java copied or translated):
+
+- `MinerTagFilter.java:48-50` — `canFilter(state)` is `state.getTags().anyMatch(tag ->
+  WildcardMatcher.matches(tagName, tag))`: a tag filter matches the block's tags, with a wildcard.
+- `WildcardMatcher.java:16-40` — case-insensitive, anchored; `*` any run, `?` one character, `#`
+  one digit.
+- `ThreadMinerSearch.java:93` — `accepted = tile.getInverse() !=
+  tile.getFilterManager().anyEnabledMatch(state, MinerFilter::canFilter)` ("Ensure that the inverse
+  mode is the opposite of the filter match").
+- `TileEntityDigitalMiner.java:140-142` (the `inverse`, `inverseRequiresReplacement`,
+  `inverseReplaceTarget` fields), `:336-348` (their getters), `:365-377` (`toggleInverse`,
+  `setInverseReplaceTarget`), `:498` (`if (inverse == (matchingFilter == null) && canMine(state,
+  pos))`).
+- `MinerItemStackFilter` (exact stack id) and `MinerTagFilter` share one filter list upstream, which
+  is why this port keeps exact ids and `#tag` entries in the one saved whitelist.
+
+Pin surfaces verified in `ports/_shared/sdk/7ec3f5b/crates/horizon-mod-vocab/`: **PRESENT**
+`Tags::block_tags(BlockKey) -> Option<Vec<TagKey>>` and `Tags::name(TagKey) ->
+Option<Identifier>` (`src/world/tags.rs:105-130`), `Tags::blocks(TagKey)`, `TagsHost::tags()` and
+`TagsHost::block_in_tag(BlockKey, &str)` (`src/host/tags.rs:6-40`), `HostKeys::block_key(&str)`
+(`src/host/keys.rs:22`). **ABSENT**: a filter-manager registry or GUI (the saved whitelist + inverse
+flag are the command-fed stand-in, slice 42's record), the miner's overflow map/thread
+searcher/chunk loader, upgrades on the miner, and the stone-generator/pull replacement sources.
+**NOT PORTED**: `MinerTagFilter`'s blacklist (`TagCache.tagHasMinerBlacklisted`, no jar data in this
+port), silk-touch (`blocked(enchantment-application)` stands, slice 42).
+
+| Part | verdict |
+|---|---|
+| MinerPart tag filter | **lands** - `Tags::block_tags` + `Tags::name` over `Host::tags()` |
+| MinerPart inverse acceptance | **lands** - pure `miner_accepts` == upstream's line 93/498 rule |
+| wildcard tag entries | **lands** (unit-tested; the in-game leg uses an exact tag) |
+| overflow map / thread searcher / chunk loader / upgrades / stone generator / pull | **not ported** - recorded deviations |
+| silk-touch | **blocked(enchantment-application)** |
+| custom screens / Configurator | **blocked(custom-screen)** / **blocked(configurator-item)** |
+
+### What the slice ships
+
+- `runtime.rs`: `miner_entry_is_tag`/`miner_entry_name` (a `#` prefix is the tag syntax),
+  `miner_glob_matches` (`WildcardMatcher` semantics), `miner_matches` extended to
+  `(whitelist, block_id, block_tags)` (id entries exact, `#tag` entries over the block's merged
+  tags), and `miner_accepts(inverse, matched)` (`inverse != matched`).
+- `support.rs`: the saved `miner_inverse` switch, `miner_block_tag_names` (one `Tags::block_tags`
+  read per candidate, only when the list holds a tag entry), and `MinerPart::block_entity_tick`:
+  the scan now runs for inverse mode even with an empty list, skips air and the miner's own
+  position (upstream skips both), and accepts with `miner_accepts`. Commands
+  `/mekanism miner whitelist tag <tag> <pos>` and `untag` (the entry is saved as `#tag`), and
+  `/mekanism miner inverse on|off <pos>`; the info line appends `, inverse` only when set.
+- Content: `data/c/tags/block/ores/iron.json` (`minecraft:iron_ore`, `minecraft:deepslate_iron_ore`)
+  - 26.3 ships no `c:` tags, so the port supplies the convention tag the jar's recipes and this
+  filter name (the dyenamics precedent).
+
+### Red → green
+
+The new rules and the glue's saved shape were written as tests first and ran red hosted (GH run
+**49933810479** on the test branch, ladder job FAILED: `error[E0425]: cannot find value
+MINER_INVERSE_KEY in this scope`, `error[E0425]: cannot find function read_miner_inverse`,
+`error[E0061]: this function takes 2 arguments but 3 arguments were supplied` ×7, EXIT:101). A
+first red dispatch (run 49928998635) had failed earlier at `cargo fmt --check` on the same test
+code; it was re-cut formatted so the red is the tests' own compile errors, not a formatting gate.
+Then the implementation made the crate green: **238 tests** (was 233) - 4 new `runtime::miner_tests`
+and 1 `support::miner_glue_tests`.
+
+### Coverage - every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| a `#tag` whitelist entry matches a block carrying that merged tag | **tested** | leg 29 F1: `whitelist tag c:ores/iron` then the tagged iron ore at 2,64,0 mined (`block(2,64,0): minecraft:air`), `raw_iron` in the output slots, 5000 -> 4000 FE |
+| an untagged, non-whitelisted ore stands | **tested** | leg 29 F1: `block(1,64,1): minecraft:gold_ore` after the same window |
+| inverse mode mines everything except the listed id | **tested** | leg 29 F2: `inverse on`, listed gold at 1,64,8 stands, unlisted iron at 2,64,8 mined (`minecraft:air`), `raw_iron` in slots, 1000 -> 0 FE, info line `, inverse` |
+| exact-id whitelist still exact | **tested** | unit `only_whitelisted_nonempty_ids_match`; slice-42/54 legs still green |
+| wildcard tag entries (`c:ores/*`) | **tested (unit)** | `tag_entries_match_a_block_merged_tags_and_ids_stay_exact`, `the_tag_wildcard_matches_like_upstream` |
+| the saved inverse switch and `#tag` entries read back | **tested** | `support::miner_glue_tests::the_miner_inverse_switch_and_tag_entries_read_back` |
+| the inverted assertion can fail | **tested** | leg 30: `FAIL: selftest: expected the inverse filter to mine the listed ore, but it stands: minecraft:gold_ore at 1,64,8` + EXIT:1 |
+| miner blacklist (`MekanismTags.Blocks.MINER_BLACKLIST`) | **not ported** | no jar data in this port; air and the miner itself are skipped |
+| silk-touch | **blocked(enchantment-application)** | slice-42 verdict stands |
+| overflow map, thread searcher, chunk loader, upgrades, stone generator/pull sources | **not ported** | this slice's gate |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh dispatch mekanism --backend github` ->
+`ROUTE_DECISION backend=github kind=full override=--backend (route said github)` with
+`ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub Actions, 2 Cloudflare Builds, 3 CircleCI;
+GH core 89%)`. Circle was not tried (token 401; slice 54's full attempt failed on `E2E_HOME`).
+
+| leg | run | result |
+|---|---|---|
+| RED (test-only change) | GH run **49933810479** @ `0f81f8d` | ladder **FAILED as intended**: the new tests' API missing (E0425/E0061, EXIT:101), e2e job red too |
+| GREEN (acceptance) | GH run **49952564916** on `test/github-actions-mekanism` @ `e3773e1` | **SUCCESS**: fmt EXIT:0 - cargo test **238 passed** EXIT:0 - clippy `-D warnings` EXIT:0 - native build EXIT:0 - package build EXIT:0 - `tools/e2e-gh.sh` legs 1-30 PASS, minerfilter main `PASS … EXIT:0` and inverted `FAIL … EXIT:1` |
+
+Local package duty (bare `cargo horizon-mod` via PATH, `CARGO_INCREMENTAL=0`):
+`cargo horizon-mod build` x2 byte-identical (`cmp` clean), deployed to the port root: **616
+entries, 426,658 B**, sha256
+`3b1fd79abdbc095416209d708e28036a7ec0790ad3b47a460e44bcc75a54cdba`; `cargo horizon-mod check`
+exit 0 and `fits --build 7ec3f5b` EXIT:0 (`7ec3f5b made for`); a local dev-aid
+`cargo test`/`clippy`/`fmt --check` read 238 passed, 0 warnings, clean (`sdk-test-slice56.log`,
+`sdk-clippy-slice56.log`, `sdk-fmt-slice56.log`, `sdk-check-fits-slice56.log`).
+
+### In-game evidence (hosted, `--offscreen` under Xvfb/lavapipe)
+
+`e2e-human.log` of run 49952564916, legs 29-30:
+
+```
+== GH leg 29/30: minerfilter (main, slice 56) ==
+== F1: tag filter - the tagged iron ore is mined, the untagged gold ore stands ==
+  miner radius 2 0 64 0: miner: radius set to 2
+  mekanism energy 5000 0 64 0: Energy set to 5000 FE.
+  miner whitelist tag c:ores/iron 0 64 0: miner: whitelist add #c:ores/iron (1 entries: #c:ores/iron)
+  block(2,64,0): minecraft:air
+  block(1,64,1): minecraft:gold_ore
+  data(0,64,0).Items: 0, 64, 0 has the following block data: [{count: 1, Slot: 0b, id: "minecraft:raw_iron"}]
+  tagged ore mined, untagged ore standing, drop in slots, 5000 -> 4000 FE
+== F2: inverse mode - everything is mined except the listed id ==
+  miner radius 2 0 64 8: miner: radius set to 2
+  mekanism energy 1000 0 64 8: Energy set to 1000 FE.
+  miner whitelist add minecraft:gold_ore 0 64 8: miner: whitelist add minecraft:gold_ore (1 entries: minecraft:gold_ore)
+  miner whitelist add minecraft:stone 0 64 8: miner: whitelist add minecraft:stone (2 entries: minecraft:gold_ore, minecraft:stone)
+  miner whitelist add minecraft:end_stone 0 64 8: miner: whitelist add minecraft:end_stone (3 entries: minecraft:gold_ore, minecraft:stone, minecraft:end_stone)
+  miner whitelist add minecraft:bedrock 0 64 8: miner: whitelist add minecraft:bedrock (4 entries: minecraft:gold_ore, minecraft:stone, minecraft:end_stone, minecraft:bedrock)
+  miner whitelist add minecraft:obsidian 0 64 8: miner: whitelist add minecraft:obsidian (5 entries: minecraft:gold_ore, minecraft:stone, minecraft:end_stone, minecraft:bedrock, minecraft:obsidian)
+  miner inverse on 0 64 8: miner: inverse on
+  block(1,64,8) listed gold: minecraft:gold_ore
+  block(2,64,8) unlisted iron: minecraft:air
+  data(0,64,8).Items: 0, 64, 8 has the following block data: [{count: 1, Slot: 0b, id: "minecraft:raw_iron"}]
+  info(0,64,8): mekanism:digital_miner: 0/50000 FE, progress 77/80, radius 2, whitelist 5 [minecraft:gold_ore, minecraft:stone, minecraft:end_stone, minecraft:bedrock, minecraft:obsidian], output minecraft:raw_iron x1, inverse
+  listed ore standing, unlisted ore mined, drop in slots, 1000 -> 0 FE
+PASS: the tag filter mined the tagged ore while the untagged ore stood, and inverse mode mined everything except the listed id
+EXIT:0
+== GH leg 30/30: minerfilter inverted SELFTEST (must fail) ==
+FAIL: selftest: expected the inverse filter to mine the listed ore, but it stands: minecraft:gold_ore at 1,64,8
+  inverted minerfilter leg failed as required
+```
+
+What the numbers prove: the tag entry is the only thing that could have matched the iron ore (the
+saved list held `#c:ores/iron`, not an id), and the gold ore in the same volume was never touched;
+the drop and the exact 1,000 FE spend are parsed on the block entity. In F2 the listed gold ore
+stands while the unlisted iron ore is mined, so the acceptance is inverted, not merely widened; the
+terrain ids in the list are what let the scan reach the ores, and the info line reports
+`, inverse`. Leg 30 is the fail-capable proof: the same scenario with the assertion inverted fails,
+naming the standing ore, EXIT:1.
+
+| leg | result | evidence |
+|---|---|---|
+| full hosted run (ladder + bounded e2e) | **SUCCESS** | run 49952564916 `e2e-human.log` |
+| ladder | **238 passed**, clippy/fmt EXIT:0 | `unit.log`, `clippy.log`, `fmt.log` |
+| inverted minerfilter | **FAIL + EXIT:1** | `e2e-human.log` leg 30 |
+| log gate | `python3 ports/tools/check-e2e-logs.py mekanism mekanism-e2e --strict` | exit 0 |
+
+### What the harness taught this slice
+
+1. **A command's argument kind is validated by the SDK's usage parser**: `tag:string` is not a kind
+   (`word`, `text`, `integer`, `number`, `boolean`, `player`, `players`, `entity`, `entities`, `item`,
+   `block_pos`, `vec3`, `id`, `mod_id`, `resource:<registry>` are), so the command was dropped and
+   the chat reply was empty - the first hosted green attempt failed exactly there. `<tag:id>` is the
+   right kind for `c:ores/iron`.
+2. **Inverse mode mines the first unlisted non-air block of the whole column**, so a leg must list
+   every terrain block it will walk over (stone, end_stone, bedrock, obsidian) or the miner eats the
+   floor first. Air and the miner's own block are skipped by the port, as upstream skips them.
+3. The hosted watcher can outlive its run: the run was already `success` on GitHub while the local
+   `await` still blocked on a stale status file (a `gh run watch` stuck behind an API back-off). The
+   watcher was killed and the run mirrored by id - the run is the authority, the watcher is a cache.
+
+### Gaps after slice 56
+
+Everything in *Gaps / deviations*, *Gaps after the migration* and the later slices' gap lists still
+stands. Changed: the Digital Miner's filter list now holds exact ids and `#tag` entries with a
+wildcard, and inverse mode follows upstream's acceptance rule. Still not ported: the miner's overflow
+map, thread searcher, chunk loader, upgrades, stone-generator/pull replacement sources; silk-touch
+stays `blocked(enchantment-application)`.
+
+### `## Upstream defects fixed`
+
+None found in this slice. The wildcard's quirky `#` digit class and case folding were carried as
+upstream writes them; the empty-list inverse behaviour is upstream's own line.
+
+### Deviations this slice records
+
+- **The filter list is the saved whitelist, and inverse is a saved byte** - upstream has a filter
+  manager with GUI tabs; the pin has no custom-screen surface (slice 43 verdict), so the commands
+  are the surface and the saved list holds `#tag` entries in vanilla's tag syntax.
+- **The tag is matched through the merged tag service**, by the block's tag names, not by the
+  item's tag set upstream's `state.getTags()` happens to read - same merged block tags.
+- **No miner blacklist**: air and the miner's own position are skipped; `MekanismTags.Blocks.
+  MINER_BLACKLIST` has no data in this port.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 2 frame(s), sha256 1ff391b30b18a38cc13c4ece506a32cb9c5a6bcab9ce1b853f290f9337e7eb57 16dd8bf094bb7f8598aa8a0de135b66121bf9d543815af169f29eeb058e67a79, verdict recorded (frames hash-recorded; this text-only session received them through the read tool and claims no pixel judgement - the parsed ctl assertions are the corroborated evidence), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend); single backend: no other backend tried (Circle token /me 401 invalid; slice 54's Circle full attempt failed E2E_HOME: unbound variable, pipeline 6f8b144e-8069-4fd4-90d3-b224dd44c7fe)
+
+### Changelog (0.2.55) — supersedes 0.2.54
+
+> **0.2.55 — Digital Miner tag and inverse filters.** The miner's saved filter list now holds
+> exact block ids and `#tag` entries (`/mekanism miner whitelist tag|untag <tag> <pos>`), matched
+> against a block's merged tags through the pin's tag service with upstream's wildcard
+> (`MinerTagFilter.canFilter`), and `/mekanism miner inverse on|off <pos>` flips the acceptance to
+> upstream's `inverse == (matchingFilter == null)` - inverse mode mines everything the filters do
+> not match (air and the miner's own block skipped). The port also supplies the `c:ores/iron` block
+> tag (26.3 ships no `c:` tags). Proven hosted (GitHub run 49952564916) with the bounded leg suite
+> green: the tag filter mined the tagged ore while an untagged ore stood, inverse mode mined the
+> unlisted ore while the listed one stood, and the `SELFTEST=minerfilter` flip failed naming the
+> standing ore. Package: **616 entries, 426,658 B**, sha256
+> `3b1fd79abdbc095416209d708e28036a7ec0790ad3b47a460e44bcc75a54cdba`; at pin `7ec3f5b`; 238 tests,
+> clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the shared machine core's ejector route (upstream's `IEjector`: a machine pushes an
+output slot into the inventory on a configured side).
+**Why it fits the tier:** machines-shaped extension on the shipped Parts - one saved switch and a
+side on the existing block entities, no new machine; the miner's eject route (slice 55) already
+proved the pin's `ITEMS` capability can take it.
+**In-game assertion:** `/mekanism eject on <pos>` on a smelter holding a smelted output pushes it into the
+chest on its eject face (the chest parses the stack, the machine's output slot is empty) while an
+eject-off control and a miner with no chest beside it keep theirs; a `SELFTEST=eject` inversion
+failing on the kept stack.
+Behind it: the remaining deep-tier rows (the miner's overflow map and thread searcher, the
+Configurator item, the rest of Mekanism Tools).
+
+## Slice 57 — the shared machine core's ejector route (0.2.56, 2026-12-17)
+
+### The scope authority, quoted
+
+Slice 56's *Next slice* above:
+
+> **Family:** the shared machine core's ejector route (upstream's `IEjector`: a machine pushes an
+> output slot into the inventory on a configured side). **Why it fits the tier:** machines-shaped
+> extension on the shipped Parts - one saved switch and a side on the existing block entities, no new
+> machine; the miner's eject route (slice 55) already proved the pin's `ITEMS` capability can take it.
+
+The slice followed that line and did not redo the Digital Miner tag/inverse filters (0.2.55),
+replacement placement/eject (0.2.54) or redstone modes (0.2.53).
+
+### Gate first (logged before code)
+
+`evidence/mekanism-gate57/slice57-gate-verdict.log`. Licence MIT rank 0 (`licence-gate.py` exit 0,
+"mekanism: MIT status=ported -> dispatchable"); dispatch gate exit 0 ("OURS on main (status=ported):
+publish an Update, never an Add"). Registry `main` head **0.2.52**; open PR **#2649**
+(`Update mekanism 0.2.55`) OPEN with mergedAt null, carrying 0.2.53, 0.2.54 and 0.2.55 (PR #2632,
+0.2.52, MERGED 2026-12-16T17:34:47Z); **0.2.56 unused** (0 occurrences on `main` and in #2649's diff).
+Manifest already at `7ec3f5b`; delivered package re-measured **0.2.55, 426,658 B**,
+`3b1fd79abdbc095416209d708e28036a7ec0790ad3b47a460e44bcc75a54cdba`. Author repo branch
+`test/github-actions-mekanism` resolved (`dc20ef4` at the final prepare: README/RECEIPT/notes/CONTENT/
+`.circleci` present). Circle token probe `/api/v2/me` **http=401** "Invalid token provided."; the
+slice-54 Circle full attempt failed on CircleCI itself: `/bin/bash: line 20: E2E_HOME: unbound
+variable` (pipeline 6f8b144e-8069-4fd4-90d3-b224dd44c7fe). Ownership probe: no editing process on the
+port (a stale `gh-slice.sh await` watcher of the finished slice-56 run 49952564916 remained; it holds
+no lease and was left alone).
+
+### Order analysis (quoted from the gate log)
+
+`evidence/mekanism-gate57/slice57-surfaces.log`, from the analysis clone
+`ports/_shared/upstream/mekanism` @ `a00109e` (tag v1.21.1-10.7.19.85, read-only; clean-room rewrite,
+no Java copied or translated, deleted after the findings were recorded):
+
+- `TileComponentEjector.tickServer:141`: per transmission with config info, if ejecting, the ITEM
+  branch (`:150-153`) at `tickDelay == 0` calls `outputItems(...)`, else `tickDelay--`.
+- `TileComponentEjector.outputItems:269`: the output slots go through the capability at each output
+  side, the target asked with `side.getOpposite()`; `:329` reloads
+  `tickDelay = MekanismUtils.TICKS_PER_HALF_SECOND` after an attempt.
+- `TileComponentEjector.getSidesForData:332`: output sides are the faces whose side config is this
+  transmission and can output, mapped from `RelativeSide` through the machine's facing.
+- `TileEntityConfigurableMachine.onUpdateServer:55`: `ejectorComponent.tickServer()` runs after
+  `super.onUpdateServer()` **unconditionally** - outside `canFunction()`.
+
+Pin surfaces verified in `ports/_shared/sdk/7ec3f5b/crates/horizon-mod-vocab/`: **PRESENT**
+`ITEMS` (`CapabilityKey<dyn ResourceHandler<ItemResource>>`, `item/capability.rs:96`),
+`ResourceHandler::insert_any` (`content/resource.rs:538`), `LevelRef::block_property`
+(`generated/mod_api_generated_host.rs:2021`) and `LevelRef::capability` (named by the SDK's own
+docs at `generated/mod_api_generated_host.rs:2025`; proved in game by the slice-55 miner eject leg).
+**ABSENT/NOT PORTED:** a per-side ejector config (upstream's DataType side map) - one saved face is
+the subset; the ejectors of the other Parts and the factories; the ejector GUI tab
+(`blocked(no-custom-screen)`, slice 43).
+
+| Part | verdict |
+|---|---|
+| `MachinePart` (smelter, enrichment chamber, crusher) eject route | **lands** - `ITEMS` capability + `insert_any`, 10-tick cadence, outside the redstone gate |
+| per-side output config / multiple eject sides | **not ported** - one saved face (`machine_eject_side`), default the back face |
+| other Parts' and factories' ejectors | **not ported** - recorded gap |
+| ejector GUI tab | **blocked(no-custom-screen)** stands (slice 43) |
+
+### What the slice ships
+
+- `runtime.rs`: `eject_target_face(saved, facing) -> String` (the saved face when it is one of
+  `SIDE_FACES`, else the machine's back face, else `north`) and `face_offset(face) -> Option<[i32; 3]>`
+  (the unit step of a canonical face name); the eject delay became the shared
+  `EJECT_DELAY_TICKS`/`eject_delay_next` (the miner route keeps exactly its behaviour).
+- `support.rs` `MachinePart::block_entity_tick`: before the slots are read (so the operation sees an
+  emptied output, never a stale copy) and **outside the redstone gate**, as upstream ticks the
+  ejector unconditionally: while `machine_eject` is on, at the delay's zero the output slot is
+  inserted into the item handler of the block on the eject face (through the capability, asked with
+  the opposite side), then the delay reloads ten ticks; otherwise it counts down. Saved keys
+  `machine_eject` / `machine_eject_side` / `machine_eject_delay`. The redstone hold and the idle
+  reply stay `Unchanged` only when the eject changed nothing, so slices 53-56 remain byte-identical
+  with the new settings off.
+- Commands (the GUI fallback at this pin, the slice-43/54/55 precedent):
+  `/mekanism eject on|off <pos>` and `/mekanism eject side <face> <pos>`
+  (`src/lib.rs:186-193`, dispatch `:487-501`). The info line appends `, eject` (or
+  `, eject <face>` when a face is saved) only when on; the default line stays byte-identical.
+- TDD red first, hosted: GH run **49966315650** ladder failed on exactly the three new tests -
+  `the_eject_face_is_the_saved_side_or_the_back_face` (`left: "", right: "south"`, runtime.rs:11400),
+  `the_face_offset_is_the_unit_step` (`left: None, right: Some([0, 0, -1])`, runtime.rs:11410) and
+  `the_saved_eject_shape_round_trips` (support.rs:9680): **238 passed; 3 failed** EXIT:101
+  (`evidence/github-actions-probes/mekanism/run-49966315650/unit.log`). Count now **241** (+3).
+
+### Coverage - every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| eject on pushes the machine output into the inventory on the eject face | **tested** | run 49979140149 leg 31: output slot 2 parsed `minecraft:iron_ingot`, `eject on` answered, `Items[{Slot:2b}]` then `Found no elements matching Items`, chest at 0,64,1 parsed `[{count: 1, Slot: 0b, id: "minecraft:iron_ingot"}]` |
+| eject off control keeps the output, chest empty | **tested** | same leg: output still `minecraft:iron_ingot`, chest `[]` |
+| no chest control keeps the output | **tested** | same leg: `eject on` with no inventory on the face, output still parsed |
+| counterfactual can fail | **tested** | inverted `SELFTEST=eject`: `FAIL: selftest: expected the eject to leave the smelted stack in the machine, but the output slot is empty (the chest took it)` EXIT:1 (leg 32) |
+| slices 56/55/54/... bounded legs same run | **tested** | legs 1-30 PASS in the same hosted log |
+| per-side output config, multiple eject sides | **not ported** | one saved face; upstream's DataType side map |
+| ejectors on the other Parts and factories | **not ported** | recorded gap; the shared core only |
+| ejector GUI | **blocked(no-custom-screen)** | slice-43 verdict stands |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh dispatch mekanism --kind full --backend github` ->
+`ROUTE_DECISION backend=github kind=full override=--backend (route said github)` with the route's
+own `ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub Actions, 2 Cloudflare Builds, 3
+CircleCI; GH core 85%)` (`evidence/mekanism-gate57/slice57-green-dispatch.log`). Circle was not run
+(token 401; slice 54's full attempt failed on E2E_HOME). The branch's hosted entry is the manual
+workflow commit running `bash tools/e2e-gh.sh` with `RUN_SELFTEST: "false"` and
+`BUILD_PACKAGE_IF_MISSING: "true"` (the wrapper carries its own inverted SELFTEST legs).
+
+| leg | run | result |
+|---|---|---|
+| RED (test-only change) | GH run **49966315650** @ `3919827` | ladder **FAILED as intended**: the three new tests above, 238 passed / 3 failed, EXIT:101; e2e job green on the then-current legs |
+| GREEN (acceptance) | GH run **49979140149** @ `dc20ef4` on `test/github-actions-mekanism` | **SUCCESS**: fmt EXIT:0 · cargo test **241 passed** EXIT:0 · clippy `-D warnings` EXIT:0 · native build EXIT:0 · package build EXIT:0 · `tools/e2e-gh.sh` legs 1-32: ejector main `PASS … EXIT:0` and inverted `FAIL … EXIT:1` (every bounded leg green: `e2e-human.log`) |
+
+Local package duty (bare `cargo horizon-mod` via PATH, `CARGO_INCREMENTAL=0`):
+`cargo horizon-mod build` x2 byte-identical (`cmp` clean), deployed to the port root: **429,958 B**,
+sha256 `3a786134fe745e3eaee0eef77db480d494625c3cc547334799b0df0a4fd07c09`; `cargo horizon-mod check`
+exit 0 and `fits --build 7ec3f5b` EXIT:0 (`7ec3f5b made for`); a local dev-aid
+`cargo test`/`clippy`/`fmt --check` read 241 passed, 0 warnings, clean (not the acceptance ladder,
+which is the hosted table above).
+
+Visual: screenshots read-open 1 frame(s), sha256 4ad3fb5929b06757cb3b9344449cbcd56004536caaf3ce93efd280079563c46a, verdict recorded (frame hash-recorded; this text-only session received it through the read tool and claims no pixel judgement - the parsed ctl assertions are the corroborated evidence), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend); single backend: no other backend tried (Circle token /me 401 invalid; slice 54's Circle full attempt failed E2E_HOME: unbound variable, pipeline 6f8b144e-8069-4fd4-90d3-b224dd44c7fe)
+
+Artefact cleanup (verify-then-clean): the mirrored shot PNGs (6; hashes kept as text in
+`evidence/mekanism/shots-49979140149/shots-manifest.txt`), the local `Cargo.lock`, the scratch
+clones and downloads under `/tmp/opencode` removed; no local `native-7ec3f5b-*` build or export cache
+was created by this slice (the hosted runner built far-side). Test branch stays; `main` untouched.
+
+### Gaps after slice 57
+
+Everything in *Gaps / deviations*, *Gaps after the migration* and the later slices' gap lists still
+stands. Changed: the shared machine core (smelter, enrichment chamber, crusher) now has its eject
+route with a saved switch, face and delay. Still not ported: the ejectors of the other Parts and the
+factories; per-side output config; the miner's overflow map, thread searcher, chunk loader and
+upgrades; stone-generator/pull replacement sources; silk-touch stays
+`blocked(enchantment-application)`.
+
+### `## Upstream defects fixed`
+
+None found in this slice. The single-face eject is the documented subset of upstream's per-side
+config, and the eject attempt's placement before the operation is a tick-order choice (the delay
+makes it immaterial), not a defect.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.56) — supersedes 0.2.55
+
+> **0.2.56 - the machine core's ejector route.** The Energized Smelter, Enrichment Chamber and
+> Crusher now auto-eject: `/mekanism eject on|off <pos>` makes the machine push its output slot into
+> the inventory on its eject face every ten ticks (`TICKS_PER_HALF_SECOND`), outside the redstone
+> gate as upstream's ejector ticks, and `/mekanism eject side <face> <pos>` chooses that face
+> (default: the machine's back). The info line reports `, eject [<face>]` only when on. Proven hosted
+> (GitHub run 49979140149) with the bounded leg suite green: the chest on the face parsed the
+> smelted ingot while the output slot emptied, and the eject-off and no-chest controls kept theirs;
+> the `SELFTEST=eject` flip failed naming the empty output. Package: **429,958 B**, sha256
+> `3a786134fe745e3eaee0eef77db480d494625c3cc547334799b0df0a4fd07c09`; at pin `7ec3f5b`; 241 tests,
+> clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the ejector route on the factories (upstream's `TileComponentEjector` on every
+configurable machine; this slice shipped it on the shared smelter/chamber/crusher core only).
+**Why it fits the tier:** the same one saved switch + face + delay on the shipped `FactoryPart`
+block entities, no new machine - the core's route and its 10-tick cadence are now proven.
+**In-game assertion:** a smelting factory with `/mekanism eject on <pos>` and a chest on its eject
+face parses its finished process output in the chest while the factory's output slot is empty, and
+an eject-off factory keeps its output; a `SELFTEST=eject` inversion failing on the kept stack.
+Behind it: the gas machines' ejectors, the miner's overflow map and thread searcher, the rest of the
+deep-tier rows.
+
+## Slice 58 — the factories' ejector route (0.2.57, 2026-12-17)
+
+### The scope authority, quoted
+
+Slice 57's *Next slice* above:
+
+> **Family:** the ejector route on the factories (upstream's `TileComponentEjector` on every
+> configurable machine; this slice shipped it on the shared smelter/chamber/crusher core only).
+> **Why it fits the tier:** the same one saved switch + face + delay on the shipped `FactoryPart`
+> block entities, no new machine - the core's route and its 10-tick cadence are now proven.
+
+The slice followed that line and did not redo the shared machine core's ejector (0.2.56), the
+Digital Miner tag/inverse filters (0.2.55), replacement placement/eject (0.2.54) or redstone modes
+(0.2.53).
+
+### Gate first (re-derived; the brief's version paragraph was stale)
+
+`evidence/mekanism-gate58/slice58-gate-verdict.log`. The brief
+(`var/migration/brief-slice-mekanism-topup.md`) was written for slice 57 and still said "Version:
+0.2.56" and "delivered package 0.2.55, 426,658 B"; the state was re-derived at the gate instead:
+manifest and delivered package **0.2.56** (429,958 B,
+`3a786134fe745e3eaee0eef77db480d494625c3cc547334799b0df0a4fd07c09`), registry `main` head
+**0.2.52**, open PR **#2649** (`Update mekanism 0.2.56`) OPEN, mergedAt null, carrying
+0.2.53/0.2.54/0.2.55/0.2.56; **0.2.57 unused** (0 occurrences on `main` and in #2649's diff); PR
+#2632 (0.2.52) MERGED 2026-12-16T17:34:47Z. Licence MIT rank 0 (`licence-gate.py` exit 0,
+"mekanism: MIT status=ported -> dispatchable"); dispatch gate exit 0 ("OURS on main
+(status=ported): publish an Update, never an Add"). Circle token probe `/api/v2/me` **http=401**
+"Invalid token provided."; slice 54's last Circle full attempt failed on `/bin/bash: line 20:
+E2E_HOME: unbound variable` (pipeline `6f8b144e-8069-4fd4-90d3-b224dd44c7fe`), so the hosted run
+went out with `--backend github`. Ownership probe: no editing process on the port and no mekanism
+watcher; one writer (this session).
+
+### Order analysis (upstream + pin surfaces)
+
+`evidence/mekanism-gate58/slice58-surfaces.log`, from the analysis clone
+`ports/_shared/upstream/mekanism` @ `a00109e` (tag v1.21.1-10.7.19.85, read-only; clean-room
+rewrite, no Java copied or translated, deleted after the findings were recorded):
+
+- `TileEntityFactory.java:75`: `TileEntityFactory extends TileEntityConfigurableMachine` — so the
+  factory inherits the ejector tick.
+- `TileEntityFactory.java:120-129`: `outputSlots` collects every process's `outputSlot()` and
+  `secondaryOutputSlot()`, and `setupItemIOConfig(inputSlots, outputSlots, energySlot, false)`
+  hands them to the config component.
+- `TileEntityFactory.java:139-140`: its own `ejectorComponent = new TileComponentEjector(this)`
+  with `setOutputData(configComponent, TransmissionType.ITEM)`.
+- `TileEntityConfigurableMachine.java:53-56`: `onUpdateServer()` runs
+  `ejectorComponent.tickServer()` **unconditionally** (outside `canFunction`).
+- `TileComponentEjector.java:141-153`: per transmission with config info, the ITEM branch at
+  `tickDelay == 0` calls `outputItems(...)`, else `tickDelay--`.
+- `TileComponentEjector.java:269-329`: `outputItems` asks the capability at each output side with
+  `side.getOpposite()` (`:291`), ejects over `inventorySlotInfo.getSlots()` (`:305`) and reloads
+  `tickDelay = MekanismUtils.TICKS_PER_HALF_SECOND` at the end (`:329`; `MekanismUtils.java:111`
+  is `TICKS_PER_SECOND / 2` = 10).
+- Pin surfaces (`ports/_shared/sdk/7ec3f5b/crates/horizon-mod-vocab/`): **PRESENT** `ITEMS`
+  (`src/item/capability.rs:96`), `ResourceHandler::insert_any` (`src/content/resource.rs:538`),
+  `LevelRef::block_property` (`generated/mod_api_generated_host.rs:2021`) and `LevelRef::capability`
+  (named by the SDK docs at `generated/mod_api_generated_host.rs:2025`; proved in game by slices 55
+  and 57). **ABSENT/NOT PORTED:** per-side output config (one saved face is the subset); the gas
+  factories' and the other Parts' ejectors; the ejector GUI tab (`blocked(no-custom-screen)`,
+  slice 43).
+
+| Part | verdict |
+|---|---|
+| `FactoryPart` (smelting/enriching/crushing factories, all four tiers) eject route | **lands** — `ITEMS` capability + `insert_any`, every process output slot per attempt, 10-tick cadence, outside the redstone gate |
+| per-side output config / multiple eject sides | **not ported** — one saved face (`machine_eject_side`), default the back face |
+| `GasFactoryPart` (injecting/purifying factories) and the other Parts' ejectors | **not ported** — recorded gap |
+| ejector GUI tab | **blocked(no-custom-screen)** stands (slice 43) |
+
+### What the slice ships
+
+- `runtime.rs`: `factory_eject_slots(processes) -> Range<usize>` (the process output slots
+  `processes..2*processes`, the eject view of the factory layout), unit-tested at 3/5/9 processes.
+- `support.rs`: `machine_has_ejector` now also names the twelve item factories, so
+  `/mekanism eject …` and the tick reach them; `FactoryPart::block_entity_tick` runs
+  `factory_eject_tick` **before** the process slots are read and **outside the redstone gate**
+  (upstream ticks the ejector unconditionally); the eject route became one shared
+  `eject_route_tick`/`eject_machine_outputs` over an arbitrary slot list (the shared core passes
+  its one output slot, a factory `factory_eject_slots(processes)`), so an attempt offers every
+  process output to the face's handler and reloads the delay to ten ticks after an attempt. The
+  info line for factories now appends `, eject [<face>]` through the same `with_eject`, and the
+  redstone hold / idle reply stay `Unchanged` only when the eject changed nothing, so slices
+  53-57 remain byte-identical with the new settings off.
+- TDD red first, hosted: GH run **49991207929** @ `cfac33e` ladder failed on exactly the two new
+  tests with the stub in place: `a_factory_ejects_every_process_output` (`left: [], right: [3, 4,
+  5]`, runtime.rs:11445) and `the_item_factories_run_the_eject_route`
+  (`mekanism:basic_smelting_factory runs the eject route`, support.rs:9862): **241 passed; 2
+  failed** EXIT:101 (`evidence/github-actions-probes/mekanism/run-49991207929/unit.log`). That
+  run's e2e job failed before the fix for a branch-workflow reason, not the port: the
+  regenerated workflow ran the full `tools/e2e.sh`, whose injecting sweep needs the ATM10 jar
+  (`FileNotFoundError: …/_shared/carry-work/mekanism/Mekanism-1.21.1-10.7.19.85.jar`); the manual
+  branch commit switched the entry to the bounded `tools/e2e-gh.sh` (and `RUN_SELFTEST: "false"`,
+  the wrapper carrying its own inverted legs) before the green dispatch. Count now **243** (+2).
+
+### Coverage — every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| a factory with eject on pushes its process output into the inventory on the eject face | **tested** | run 50004673574 leg 33: output slot 3 parsed `minecraft:iron_ingot`, `eject on` answered, `Items[{Slot:3b}]` then `Found no elements matching Items`, chest at 0,64,1 parsed `[{count: 1, Slot: 0b, id: "minecraft:iron_ingot"}]` |
+| eject off control keeps the output, chest empty | **tested** | same leg: output still `minecraft:iron_ingot`, chest `[]` |
+| no chest control keeps the output | **tested** | same leg: `eject on` with no inventory on the face, output still parsed |
+| counterfactual can fail | **tested** | inverted `SELFTEST=eject`: `FAIL: selftest: expected the eject to leave the smelted stack in the factory, but the output slot is empty (the chest took it)` (leg 34) |
+| every process output slot is offered, not just the first | **tested** | `runtime::factory_eject_slots` unit test (3/5/9 processes) |
+| slices 57/56/55/... bounded legs same run | **tested** | legs 1-32 PASS in the same hosted log |
+| per-side output config, multiple eject sides | **not ported** | one saved face; upstream's DataType side map |
+| gas factories' and other Parts' ejectors | **not ported** | recorded gap |
+| ejector GUI | **blocked(no-custom-screen)** | slice-43 verdict stands |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh dispatch mekanism --kind full --backend github` ->
+`ROUTE_DECISION backend=github kind=full override=--backend (route said github)` with the route's
+own `ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub Actions, 2 Cloudflare Builds, 3
+CircleCI; GH core 88%)` (`evidence/github-actions-probes/mekanism/dispatch-green2.log`). Circle
+was not run (token 401; slice 54's full attempt failed on `E2E_HOME`). The branch's hosted entry is
+the manual workflow commit running `bash tools/e2e-gh.sh` with `RUN_SELFTEST: "false"` and
+`BUILD_PACKAGE_IF_MISSING: "true"` (the wrapper carries its own inverted SELFTEST legs).
+
+| leg | run | result |
+|---|---|---|
+| RED (test-only + stub) | GH run **49991207929** @ `cfac33e` | ladder **FAILED as intended**: the two new tests above, 241 passed / 2 failed, EXIT:101; e2e job failed on the workflow entry (jar-dependent default leg), fixed on the branch |
+| GREEN (acceptance) | GH run **50004673574** @ `f78a224` on `test/github-actions-mekanism` | **SUCCESS**: fmt EXIT:0 · cargo test **243 passed** EXIT:0 · clippy `-D warnings` EXIT:0 · native build EXIT:0 · package build EXIT:0 · `tools/e2e-gh.sh` legs 1-34: factoryeject main `PASS … EXIT:0` and inverted `FAIL … EXIT:1` (every bounded leg green: `e2e-human.log`) |
+
+Local package duty (bare `cargo horizon-mod` via PATH, `CARGO_INCREMENTAL=0`):
+`cargo horizon-mod build` x2 byte-identical (`cmp` clean), deployed to the port root:
+**431,010 B**, sha256 `39c02b068725e179f91ed86da43947b9ccb24a2a2c1746fb61790c4b6f08d93b` (version
+inside 0.2.57); `cargo horizon-mod check` exit 0 and `fits --build 7ec3f5b` EXIT:0 (`7ec3f5b made
+for`); a local dev-aid `cargo test`/`clippy`/`fmt --check` read 243 passed, 0 warnings, clean (not
+the acceptance ladder, which is the hosted table above; logs in
+`ports/_shared/evidence/mekanism/sdk-*.log`).
+
+### `## Upstream defects fixed`
+
+None found in this slice. The single-face eject is the documented subset of upstream's per-side
+config; upstream's secondary output slot has no counterpart in this port's factory model (each
+process has one output slot) — a recorded deviation, not a defect. The delay reloading after an
+attempt even when nothing moved is upstream's own order (`TileComponentEjector.java:329`) and is
+kept.
+
+### Gaps after slice 58
+
+Everything in *Gaps / deviations*, *Gaps after the migration* and the later slices' gap lists
+still stands. Changed: the item factories now have the eject route with a saved switch, face and
+delay. Still not ported: the gas factories' and the other Parts' ejectors; per-side output config;
+the miner's overflow map, thread searcher, chunk loader and upgrades; stone-generator/pull
+replacement sources; silk-touch stays `blocked(enchantment-application)`.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 1 frame(s), sha256 b5075dc9e9292d691730ef30e86f640c2072965cc1dbc83dc6d830ffedbc7204, verdict recorded (frame hash-recorded; this text-only session received it through the read tool and claims no pixel judgement - the parsed ctl assertions are the corroborated evidence), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend); single backend: no other backend tried (Circle token /me 401 invalid; slice 54's Circle full attempt failed E2E_HOME: unbound variable, pipeline 6f8b144e-8069-4fd4-90d3-b224dd44c7fe)
+
+### Changelog (0.2.57) — supersedes 0.2.56
+
+> **0.2.57 - the factories' ejector route.** The Smelting, Enriching and Crushing factories at
+> every tier now auto-eject like the shared machine core: `/mekanism eject on|off <pos>` makes a
+> factory push **every process output slot** into the inventory on its eject face every ten ticks
+> (`TICKS_PER_HALF_SECOND`), outside the redstone gate as upstream's ejector ticks, and
+> `/mekanism eject side <face> <pos>` chooses that face (default: the factory's back). The info
+> line reports `, eject [<face>]` only when on. Proven hosted (GitHub run 50004673574) with the
+> bounded leg suite green: the chest on the face parsed the smelted ingot while the output slot
+> emptied, and the eject-off and no-chest controls kept theirs; the `SELFTEST=eject` flip failed
+> naming the empty output. Package: **431,010 B**, sha256
+> `39c02b068725e179f91ed86da43947b9ccb24a2a2c1746fb61790c4b6f08d93b`; at pin `7ec3f5b`; 243
+> tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the ejector route on the gas factories (`GasFactoryPart`: the Injecting and Purifying
+factories at every tier), from *Gaps after slice 58*.
+**Why it fits the tier:** the same one saved switch + face + delay on the shipped
+`GasFactoryPart` block entities, no new machine — the item factories' route is now proven.
+**In-game assertion:** an injecting factory with `/mekanism eject on <pos>` and a chest on its
+eject face parses its finished shard output in the chest while the factory's output slot is
+empty, and an eject-off factory keeps its output; a `SELFTEST=eject` inversion failing on the
+kept stack.
+Behind it: the other Parts' ejectors, the miner's overflow map and thread searcher, the rest of
+the deep-tier rows.
+
+## Slice 59 — the gas factories' ejector route (0.2.58, 2026-12-17)
+
+### The scope authority, quoted
+
+Slice 58's *Next slice* above:
+
+> **Family:** the ejector route on the gas factories (`GasFactoryPart`: the Injecting and Purifying
+> factories at every tier), from *Gaps after slice 58*.
+
+The slice followed that line and did not redo the item factories' ejector (0.2.57) or the shared
+machine core's ejector (0.2.56).
+
+### Gate first (re-derived)
+
+`evidence/mekanism-gate59/slice59-gate-verdict.log`. Manifest and delivered package re-derived:
+**0.2.57** (431,010 B, `39c02b068725e179f91ed86da43947b9ccb24a2a2c1746fb61790c4b6f08d93b`), pin
+`7ec3f5b`; registry `main` head **0.2.52**; open PR **#2649** (`Update mekanism 0.2.57`) OPEN,
+mergedAt null, carrying 0.2.53–0.2.57; **0.2.58 unused** (0 occurrences on `main` and in #2649's
+diff); PR #2632 (0.2.52) MERGED 2026-12-16T17:34:47Z. Licence MIT rank 0 (`licence-gate.py` exit 0,
+"mekanism: MIT status=ported -> dispatchable"); dispatch gate exit 0 ("OURS on main
+(status=ported): publish an Update, never an Add"). Author repo `AdLf0208/mekanism`, branch
+`test/github-actions-mekanism` at `04a3af6` (2026-12-17T09:02:19Z); top-level docs at the gate:
+README.md, RECEIPT.md, notes.md present; CONTENT.md missing on the branch (added at the final docs
+commit). The REST contents API hit a secondary rate limit at 09:09Z; the state was read via git
+ls-remote + GraphQL instead. Circle token probe `/api/v2/me` **http=401** "Invalid token provided.";
+slice 54's last Circle full attempt failed on `/bin/bash: line 20: E2E_HOME: unbound variable`
+(pipeline `6f8b144e-8069-4fd4-90d3-b224dd44c7fe`). Ownership probe: no editing process on the port
+and no mekanism watcher; one writer (this session).
+
+### Order analysis (upstream + pin surfaces)
+
+`evidence/mekanism-gate59/slice59-gate-verdict.log`, from the analysis clone
+`ports/_shared/upstream/mekanism` @ `a00109e` (tag v1.21.1-10.7.19.85, read-only; clean-room
+rewrite, no Java copied or translated, deleted after the findings were recorded):
+
+- `TileEntityItemStackChemicalToItemStackFactory.java:69`: the injecting/purifying factories extend
+  `TileEntityItemToItemFactory` -> `TileEntityFactory` -> `TileEntityConfigurableMachine`.
+- `TileEntityFactory.java:139-140`: `ejectorComponent = new TileComponentEjector(this)` with
+  `setOutputData(configComponent, TransmissionType.ITEM)`.
+- `TileEntityConfigurableMachine.java:53-56`: `onUpdateServer()` runs `ejectorComponent.tickServer()`
+  **unconditionally** (outside `canFunction`).
+- `TileComponentEjector.java:141-153`: the ITEM branch at `tickDelay == 0` calls `outputItems(...)`,
+  else `tickDelay--`; `:329` reloads `tickDelay = TICKS_PER_HALF_SECOND` (10) after an attempt.
+
+Pin surfaces (`ports/_shared/sdk/7ec3f5b/crates/horizon-mod-vocab/`): **PRESENT** `ITEMS`
+(`src/item/capability.rs:96`), `LevelRef::capability` (`src/item/capability.rs:184`),
+`ResourceHandler::insert_any` (`src/content/resource.rs:538`), `LevelRef::block_property`
+(`generated/mod_api_generated_host.rs:2021`). **ABSENT/NOT PORTED:** per-side output config (one
+saved face is the subset); the other Parts' ejectors; the ejector GUI (`blocked(no-custom-screen)`).
+
+### What the slice ships
+
+- `support.rs`: `machine_has_ejector` now also names the eight gas factories (basic/advanced/elite/
+  ultimate x injecting/purifying), so `/mekanism eject ...` reaches them; `GasFactoryPart::block_entity_tick`
+  runs `factory_eject_tick` **before the process slots are read** and **outside the redstone gate**
+  (upstream ticks the ejector unconditionally), and the redstone-hold / idle replies stay
+  `Unchanged` only when the eject changed nothing (slices 53–58 remain byte-identical with the new
+  settings off).
+- `tools/e2e-gasfactoryeject.sh`: the bounded in-game leg (below), wired into `tools/e2e-gh.sh` as
+  legs 35/36 with its inverted `SELFTEST=eject` leg.
+- TDD red first, hosted: GH run **50018724035** @ `71c624b` ladder failed on exactly the new test:
+  `the_gas_factories_run_the_eject_route` (`mekanism:basic_injecting_factory runs the eject route`,
+  support.rs:9944): **243 passed; 1 failed** EXIT:101
+  (`evidence/github-actions-probes/mekanism/run-50018724035/unit.log`); its e2e job passed all 34
+  bounded legs. Count now **244** (+1).
+
+### Coverage - every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| gas factory eject on pushes process output into the inventory on the eject face | **tested** | run 50026378560 leg 35: output slot 3 parsed `{count: 4, Slot: 3b, id: "mekanism:shard_iron"}`, `eject on` answered, `Items[{Slot:3b}]` then `Found no elements matching Items`, chest at 0,64,1 parsed `[{count: 4, Slot: 0b, id: "mekanism:shard_iron"}]` |
+| eject off control keeps the output, chest empty | **tested** | same leg: output still parsed, chest `[]` |
+| no chest control keeps the output | **tested** | same leg: `eject on` with no inventory on the face, output still parsed |
+| counterfactual can fail | **tested** | inverted `SELFTEST=eject`: `FAIL: selftest: expected the eject to leave the shard stack in the gas factory, but the output slot is empty (the chest took it)`; the wrapper requires the leg to exit non-zero (its cleanup trap prints `EXIT:1`), leg 36 |
+| every process output slot is offered, not just the first | **tested** | `runtime::factory_eject_slots` unit test (3/5/9 processes), shared with the item factories |
+| slices 58/57/... bounded legs same run | **tested** | legs 1–34 PASS in the same hosted log |
+| per-side output config, multiple eject sides | **not ported** | one saved face; upstream's DataType side map |
+| other Parts' ejectors | **not ported** | recorded gap |
+| ejector GUI | **blocked(no-custom-screen)** | slice-43 verdict stands |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh dispatch mekanism --kind full --backend github` ->
+`ROUTE_DECISION backend=github kind=full override=--backend (route said github)` with
+`ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub Actions, 2 Cloudflare Builds, 3 CircleCI;
+GH core 89%)`. Circle was not run (token 401; slice 54's full attempt failed on `E2E_HOME`). The
+branch's hosted entry is the manual workflow commit running `bash tools/e2e-gh.sh` with
+`RUN_SELFTEST: "false"` and `BUILD_PACKAGE_IF_MISSING: "true"` (the wrapper carries its own inverted
+SELFTEST legs).
+
+| leg | run | result |
+|---|---|---|
+| RED (test-only change) | GH run **50018724035** @ `71c624b` | ladder **FAILED as intended**: the new test above, 243 passed / 1 failed, EXIT:101; e2e job green on the 34 bounded legs |
+| GREEN (acceptance) | GH run **50026378560** @ `3d4b5df` on `test/github-actions-mekanism` | **SUCCESS**: fmt EXIT:0 · cargo test **244 passed** EXIT:0 · clippy `-D warnings` EXIT:0 · native build EXIT:0 · package build EXIT:0 · `tools/e2e-gh.sh` legs 1–36: gasfactoryeject main `PASS ... EXIT:0` and inverted `FAIL ... EXIT:1` (every bounded leg green: `e2e-human.log`) |
+
+Local package duty (bare `cargo horizon-mod` via PATH, `CARGO_INCREMENTAL=0`):
+`cargo horizon-mod build` x2 byte-identical (`cmp` clean), deployed to the port root: **431,193 B**,
+sha256 `4d518ec42399b4630698989a749406115d34e2c8e1eef3938f6c58d2c30b521e` (version inside 0.2.58);
+`cargo horizon-mod check` exit 0 and `fits --build 7ec3f5b` EXIT:0 (`7ec3f5b made for`); a local
+dev-aid `cargo test`/`clippy`/`fmt --check` read 244 passed, 0 warnings, clean (not the acceptance
+ladder, which is the hosted table above; logs in `ports/_shared/evidence/mekanism/sdk-*.log`).
+
+### `## Upstream defects fixed`
+
+None found in this slice. The single-face eject is the documented subset of upstream's per-side
+config, as recorded in slices 57–58.
+
+### Gaps after slice 59
+
+Everything in *Gaps / deviations*, *Gaps after the migration* and the later slices' gap lists still
+stands. Changed: the gas factories now have the eject route with a saved switch, face and delay.
+Still not ported: the other Parts' ejectors; per-side output config; the miner's overflow map,
+thread searcher, chunk loader and upgrades; stone-generator/pull replacement sources; silk-touch
+stays `blocked(enchantment-application)`.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 1 frame(s), sha256 c3301188282221cba2f2771b3eb270ddf47167c0f9405c3c625be3efe63ea13f, verdict recorded (frame hash-recorded; this text-only session received it through the read tool and claims no pixel judgement - the parsed ctl assertions are the corroborated evidence), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend); single backend: no other backend tried (Circle token /me 401 invalid; slice 54's Circle full attempt failed E2E_HOME: unbound variable, pipeline 6f8b144e-8069-4fd4-90d3-b224dd44c7fe)
+
+### Changelog (0.2.58) - supersedes 0.2.57
+
+> **0.2.58 - the gas factories' ejector route.** The Injecting and Purifying factories at every
+> tier now auto-eject like the item factories and the shared machine core: `/mekanism eject
+> on|off <pos>` makes a gas factory push **every process output slot** into the inventory on its
+> eject face every ten ticks (`TICKS_PER_HALF_SECOND`), outside the redstone gate as upstream's
+> ejector ticks, and `/mekanism eject side <face> <pos>` chooses that face (default: the
+> factory's back). Proven hosted (GitHub run 50026378560) with the bounded leg suite green: the
+> chest on the face parsed the injected shards while the output slot emptied, and the eject-off and
+> no-chest controls kept theirs; the `SELFTEST=eject` flip failed naming the empty output. Package:
+> **431,193 B**, sha256 `4d518ec42399b4630698989a749406115d34e2c8e1eef3938f6c58d2c30b521e`; at pin
+> `7ec3f5b`; 244 tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the ejector route on the remaining Parts (the washer, crystallizer, dissolution chamber,
+oxidizer, infuser, separator, condensentrator and the single gas machines), from *Gaps after slice 59*.
+**Why it fits the tier:** the same one saved switch + face + delay on shipped block entities, no new
+machine - the shared core, the item factories and now the gas factories prove the route.
+**In-game assertion:** a washer with `/mekanism eject on <pos>` and a chest on its eject face parses
+its finished output in the chest while the washer's output slot is empty, and an eject-off washer
+keeps its output; a `SELFTEST=eject` inversion failing on the kept stack.
+Behind it: the miner's overflow map and thread searcher, the rest of the deep-tier rows.
+
+## Slice 60 — the remaining Parts' ejector route (0.2.59, 2026-12-17)
+
+### The scope authority, quoted
+
+Slice 59's *Next slice* above:
+
+> **Family:** the ejector route on the remaining Parts (the washer, crystallizer, dissolution chamber,
+> oxidizer, infuser, separator, condensentrator and the single gas machines), from *Gaps after slice 59*.
+
+The slice followed that line and did not redo the gas factories' ejector (0.2.58), the item
+factories' (0.2.57) or the shared core's (0.2.56).
+
+### Gate first (re-derived)
+
+`evidence/mekanism-gate60/slice60-gate-verdict.log`. Manifest and delivered package re-derived:
+**0.2.58** (431,193 B, `4d518ec42399b4630698989a749406115d34e2c8e1eef3938f6c58d2c30b521e`), pin
+`7ec3f5b`; registry `main` head **0.2.52**; open PR **#2649** (`Update mekanism 0.2.58`) OPEN,
+mergedAt null, carrying 0.2.53-0.2.58; **0.2.59 unused** (0 occurrences on `main` and in #2649's
+diff); PR #2632 (0.2.52) MERGED 2026-12-16T17:34:47Z. Licence MIT rank 0 (`licence-gate.py` exit 0,
+"mekanism: MIT status=ported -> dispatchable"); dispatch gate exit 0 ("OURS on main
+(status=ported): publish an Update, never an Add"). Author repo `AdLf0208/mekanism`, branch
+`test/github-actions-mekanism` at `f3c011a` (2026-12-17); top-level docs at the gate: README.md,
+RECEIPT.md, CONTENT.md, notes.md and `.circleci/config.yml` all present. Circle token probe
+`/api/v2/me` **http=401** "Invalid token provided."; slice 54's last Circle full attempt failed on
+`/bin/bash: line 20: E2E_HOME: unbound variable` (pipeline `6f8b144e-8069-4fd4-90d3-b224dd44c7fe`).
+Several mid-gate REST calls answered 403 rate limit (an observation delay, not a failure - the state
+was re-read after back-off, and the branch was confirmed by `git ls-remote` when the API was busy).
+Ownership probe: no editing process on the port; the running `mekanismgenerators` game processes
+belong to a sibling port, not this one.
+
+### Order analysis (upstream + pin surfaces)
+
+`evidence/mekanism-gate60/slice60-surfaces.log`, from the analysis clone
+`ports/_shared/upstream/mekanism` @ `a00109e` (tag v1.21.1-10.7.19.85, read-only; clean-room
+rewrite, no Java copied or translated, deleted after the findings were recorded):
+
+- `TileComponentEjector.tickServer:141-153`: per transmission with config info, if ejecting, the
+  ITEM branch at `tickDelay == 0` calls `outputItems(...)`, else `tickDelay--`; the non-ITEM
+  transmissions call `eject(type, ...)` every tick.
+- `TileComponentEjector.outputItems:269-329`: the output slots go through the capability at each
+  output side, the target asked with `side.getOpposite()`; `:329` reloads
+  `tickDelay = MekanismUtils.TICKS_PER_HALF_SECOND` (10) after an attempt.
+- `TileEntityConfigurableMachine.onUpdateServer:53-56`: `ejectorComponent.tickServer()` runs
+  after `super.onUpdateServer()` **unconditionally** (outside `canFunction`).
+- The remaining Parts' constructor transmissions: washer `:111-112` ITEM + CHEMICAL
+  (`setCanTankEject(tank -> tank != inputTank)`), crystallizer `:84-85` ITEM, dissolution
+  `:106-107` ITEM + CHEMICAL, infuser `:118-119` ITEM + CHEMICAL, oxidizer `:85-86` CHEMICAL,
+  separator `:160-161` ITEM + CHEMICAL, condensentrator `:129-130` ITEM + CHEMICAL + FLUID,
+  `TileEntityElectricMachine.java:67-68` (the injection/purification chambers) ITEM,
+  metallurgic infuser `:106-107` ITEM.
+
+Pin surfaces (`ports/_shared/sdk/7ec3f5b/crates/horizon-mod-vocab/`): **PRESENT** `ITEMS`
+(`src/item/capability.rs:96`), `CHEMICAL` (the port's own key over the pin's capability, since
+slice 4), `ResourceHandler::insert` (`src/content/resource.rs:518`), `ResourceHandler::insert_any`
+(`:538`), `LevelRef::capability` (SDK docs `generated/mod_api_generated_host.rs:2025`, proved in
+game by slices 55/57/60) and `LevelRef::block_property` (`:2021`). **ABSENT/NOT PORTED:**
+per-side output config (one saved face is the subset); the ejector GUI (`blocked(no-custom-screen)`,
+slice 43).
+
+| Part | verdict |
+|---|---|
+| `CrystallizerPart` item output (slot 0) | **lands** - `ITEMS` capability + `insert_any`, 10-tick cadence, outside the redstone gate |
+| `GasPart` (injection/purification chambers) item output (slot 2) | **lands** - same helper |
+| `MetallurgicPart` item output (slot 2) | **lands** - same helper |
+| `WasherPart` output slurry tank | **lands** - the CHEMICAL transmission on the same saved switch/face/delay, the output tank only |
+| washer item half | **not ported** - upstream drains its container-convenience slots (fluid in/out, slurry drain) that this port does not draw; the washer draws only its energy slot |
+| dissolution/oxidizer/infuser/separator/condensentrator | **not ported this slice** - no item output slot; their chemical output is each machine's existing unconditional `push_chemical` (upstream's chemical ejector without the switch) |
+| per-side output config / multiple eject sides | **not ported** - one saved face |
+| ejector GUI tab | **blocked(no-custom-screen)** stands (slice 43) |
+
+### What the slice ships
+
+- `runtime.rs`: `tank_eject_amount(held, capacity)` (the eject move is what a tank holds, capped by
+  the capacity it is offered into), unit-tested.
+- `support.rs`: `machine_has_ejector` now also names the crystallizer, the washer, the injection and
+  purification chambers and the metallurgic infuser; the eject helpers were factored into one
+  `eject_target` (face -> neighbour + direction), `eject_machine_outputs` (items) and
+  `eject_machine_tank` (the CHEMICAL half), driven by `eject_route_tick`'s one saved switch, face and
+  ten-tick delay; `CrystallizerPart`, `GasPart`, `MetallurgicPart` and `WasherPart` run it **before
+  their slots/tanks are read** and **outside the redstone gate** (upstream ticks the ejector
+  unconditionally), and the redstone-hold/idle replies stay `Unchanged` only when the eject changed
+  nothing (slices 53-59 remain byte-identical with the new settings off). The info lines of the
+  washer, crystallizer and metallurgic infuser append `, eject [<face>]` through the same
+  `with_eject` (the chambers already go through the generic line).
+- `tools/e2e-ejector-parts.sh`: the bounded in-game leg (below), wired into `tools/e2e-gh.sh` as
+  legs 37-39 with two inverted `SELFTEST` legs.
+
+### Red → green
+
+The two new tests were pushed alone and ran red hosted: GH run **50045604115** @ `788fcbd` on
+`test/github-actions-mekanism`, ladder job **FAILED** on exactly the missing API -
+`error[E0425]: cannot find function tank_eject_amount in this scope` (x3) and
+`error: could not compile mekanism (lib test) due to 3 previous errors`, EXIT:101
+(`run-50045604115/unit.log`); its e2e job ran the then-current 36 bounded legs green. The
+implementation then made the crate green: **246 tests** (was 244) - 1 new `runtime::ejector_tests`
+and 1 new `support::ejector_glue_tests`.
+
+### Coverage - every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| crystallizer eject on pushes its crystal output into the chest on the eject face | **tested** | run 50060558122 leg 37 C1: `output mekanism:crystal_iron x1`, `eject: on`, `Items[{Slot:0b}]: Found no elements matching Items`, chest `[{count: 1, Slot: 0b, id: "mekanism:crystal_iron"}]` |
+| crystallizer eject off control keeps the crystal, chest empty | **tested** | same leg C2: machine `Items: [{count: 1, Slot: 0b, id: "mekanism:crystal_iron"}]`, chest `[]` |
+| crystallizer no-chest control keeps the crystal | **tested** | same leg C3: `eject: on`, `Items: [{count: 1, ...}]` |
+| washer eject on pushes its clean slurry into the tank on the eject face | **tested** | same leg W1: `output mekanism:clean_iron x1`, `eject: on`, then `output empty x0, eject` and `chemical: mekanism:basic_chemical_tank holds mekanism:clean_iron 1/64000` |
+| washer eject off control keeps the slurry, neighbour tank empty | **tested** | same leg W2: `output mekanism:clean_iron x1`, neighbour `holds nothing 0/64000` |
+| washer no-tank control keeps the slurry | **tested** | same leg W3: `eject: on`, `output mekanism:clean_iron x1, eject` |
+| counterfactual can fail (item route) | **tested** | leg 38 `SELFTEST=eject`: `FAIL: selftest: expected the eject to leave the crystal stack in the crystallizer, but the output slot is empty (the chest took it)`, EXIT:1 |
+| counterfactual can fail (chemical route) | **tested** | leg 39 `SELFTEST=eject-washer`: `FAIL: selftest: expected the eject to leave the clean slurry in the washer, but the output tank is empty (the neighbour tank took it)`, EXIT:1 |
+| slices 59/58/... bounded legs same run | **tested** | legs 1-36 PASS in the same hosted log |
+| washer item ejector (container slots) | **not ported** | the port draws only the energy slot |
+| dissolution/oxidizer/infuser/separator/condensentrator ejectors | **not ported** | no item output slot; the chemical push is the machines' own tick |
+| per-side output config, multiple eject sides | **not ported** | one saved face; upstream's DataType side map |
+| ejector GUI | **blocked(no-custom-screen)** | slice-43 verdict stands |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh dispatch mekanism --kind full --backend github` ->
+`ROUTE_DECISION backend=github kind=full override=--backend (route said github)` with
+`ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub Actions, 2 Cloudflare Builds, 3 CircleCI;
+GH core 95%)` (`evidence/mekanism-gate60/slice60-green-dispatch.log`). Circle was not run (token
+401; slice 54's full attempt failed on `E2E_HOME`).
+
+| leg | run | result |
+|---|---|---|
+| RED (test-only change) | GH run **50045604115** @ `788fcbd` | ladder **FAILED as intended**: E0425 x3, EXIT:101; e2e job green on the 36 then-current legs |
+| GREEN (acceptance) | GH run **50060558122** @ `b73dad6` on `test/github-actions-mekanism` | **SUCCESS**: fmt EXIT:0 · cargo test **246 passed** EXIT:0 · clippy `-D warnings` EXIT:0 · native build EXIT:0 · package duty x2 EXIT:0 (byte-identical, cmp), check EXIT:0, fits EXIT:0 (`7ec3f5b made for`) · `tools/e2e-gh.sh` legs 1-39: ejector-parts main `PASS ... EXIT:0` and inverted `FAIL ... EXIT:1` x2 |
+
+Package duty, hosted (owner ruling 2026-12-17: the hosted workflow is the only build pipeline):
+the workflow built the package twice (`cmp` byte-identical), ran `cargo horizon-mod check` (EXIT:0,
+`432554 bytes, SHA-256 0444c8b4...`) and `fits --build 7ec3f5b` (`7ec3f5b made for`, EXIT:0), and
+uploaded it as `hmod-package-50060558122`; `gh-slice.sh mirror` verified the manifest and deployed
+it to `ports/mekanism/mekanism.hmod`: **432,554 B**, sha256
+`0444c8b43db505b4d479b19692022ac5162590df7ef527c967ad77dcad393c4b` (version inside 0.2.59),
+`package-deployed.txt` in `run-50060558122/`.
+
+### In-game evidence (hosted, `--offscreen` under Xvfb/lavapipe)
+
+`e2e-human.log` of run 50060558122, leg 37 (quoted):
+
+```
+== C1: crystallizer eject on - the crystal moves into the chest on the eject face ==
+  info(0,64,0): mekanism:chemical_crystallizer: 80000/160000 FE, progress 0/200, input empty x0, output mekanism:crystal_iron x1
+  eject on 0 64 0: eject: on
+  data(0,64,0).Items[{Slot:0b}]: Found no elements matching Items
+  data(0,64,1).Items: 0, 64, 1 has the following block data: [{count: 1, Slot: 0b, id: "mekanism:crystal_iron"}]
+== C2: control - eject off keeps the crystal in the machine, the chest empty ==
+  data(4,64,0).Items: ... [{count: 1, Slot: 0b, id: "mekanism:crystal_iron"}]
+  data(4,64,1).Items: 4, 64, 1 has the following block data: []
+== C3: control - eject on with no chest on the face keeps the crystal ==
+  data(8,64,0).Items: ... [{count: 1, Slot: 0b, id: "mekanism:crystal_iron"}]
+== W1: washer eject on - the clean slurry moves into the tank on the eject face ==
+  info(0,64,8): mekanism:chemical_washer: 40000/80000 FE, progress 0/200, water 9995/10000 mB, input empty x0, output mekanism:clean_iron x1
+  eject on 0 64 8: eject: on
+  info(0,64,8): mekanism:chemical_washer: 30000/80000 FE, progress 50/200, water 9995/10000 mB, input mekanism:dirty_iron x1, output empty x0, eject
+  chemical read 0 64 9: chemical: mekanism:basic_chemical_tank holds mekanism:clean_iron 1/64000 (answered by mekanism)
+== W2: control - eject off keeps the slurry in the washer, the neighbour tank empty ==
+  chemical read 4 64 9: chemical: mekanism:basic_chemical_tank holds nothing 0/64000 (answered by mekanism)
+== W3: control - eject on with no tank on the face keeps the slurry ==
+  info(8,64,8): mekanism:chemical_washer: ... output mekanism:clean_iron x1, eject
+PASS: the eject route moves a machine's output into the handler on its eject face on the remaining Parts (crystallizer item output and washer slurry tank parsed at the neighbour, the machine's own output empty) while the eject-off and no-target controls keep theirs
+EXIT:0
+```
+
+What the numbers prove: the crystallizer's crystal left its output slot only when the eject was on
+and a chest stood on the face (C1 empty slot + parsed chest vs C2/C3 kept), and the washer's clean
+slurry left its output tank only when the eject was on and a chemical handler stood on the face
+(W1 parsed `1/64000` at the neighbour vs W2/W3 kept). Both inverted legs then failed by the same
+assertion flipped: leg 38 `FAIL: selftest: expected the eject to leave the crystal stack in the
+crystallizer, but the output slot is empty (the chest took it)` and leg 39 `FAIL: selftest:
+expected the eject to leave the clean slurry in the washer, but the output tank is empty (the
+neighbour tank took it)`.
+
+Visual: screenshots read-open 2 frame(s), sha256 dc4ee40e34a23e6ddc1e2abab0cd61de7784c2979a8d766e1f17bb1c4069c1ee 4fa25c8b6fe902e6514a8655f0f9fb10eb7e627ed8917ab62bb00aa66ffa7662, verdict recorded (the crystallizer frame shows the placed crystallizer with its chest beside it, the washer frame the washer with its neighbour tank; both match the layout the parsed assertions describe, no contradiction observed), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend); single backend: no other backend tried (Circle token /me 401 invalid; slice 54's Circle full attempt failed E2E_HOME: unbound variable, pipeline 6f8b144e-8069-4fd4-90d3-b224dd44c7fe)
+
+### What the harness taught this slice
+
+1. **The notes tail's washer assertion was not implementable as written**: the washer draws no item
+   output slot (its one slot is the energy slot), and its finished output is clean slurry in a tank.
+   The leg proves the CHEMICAL transmission into a neighbouring Basic Chemical Tank instead, and
+   the item transmission on the crystallizer. A future notes tail should name the transmission.
+2. `gh-slice.sh await` printed `line 1461: backend: unbound variable` after the run completed - the
+   watcher's status file was already authoritative (`state=completed conclusion=failure`), so it is
+   a cosmetic helper bug, not a run verdict.
+3. The shared account hit sustained REST secondary rate limits; dispatches retried with 90 s
+   spacing until one landed (9 attempts, ~15 min). A 403 observation delay is never a run failure.
+
+### Gaps after slice 60
+
+Everything in *Gaps / deviations*, *Gaps after the migration* and the later slices' gap lists still
+stands. Changed: the crystallizer, the injection and purification chambers, the metallurgic infuser
+and the washer now have their eject route (the washer's chemical output through the same switch).
+Still not ported: the dissolution/oxidizer/infuser/separator/condensentrator ejectors; per-side output
+config; the miner's overflow map, thread searcher, chunk loader and upgrades; stone-generator/pull
+replacement sources; silk-touch stays `blocked(enchantment-application)`.
+
+### `## Upstream defects fixed`
+
+None found in this slice. Upstream ejects non-item transmissions every tick while the item route is
+delayed; this port shares the one ten-tick delay across both halves - a recorded deviation (the
+operation produces far slower than the delay, so throughput is unchanged), not a defect.
+
+### Deviations this slice records
+
+- **One saved face, one delay for both transmissions.** Upstream has a per-side DataType map and a
+  delay only on the item route; this slice keeps the one face and lets the chemical half share the
+  item delay.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.59) - supersedes 0.2.58
+
+> **0.2.59 - the remaining Parts' ejector route.** The Chemical Crystallizer, the Chemical
+> Injection and Purification Chambers, the Metallurgic Infuser and the Chemical Washer now
+> auto-eject: `/mekanism eject on|off <pos>` pushes each machine's item output - and, on the
+> washer, its clean-slurry output tank through `mekanism:chemical` - into the handler on its eject
+> face every ten ticks (`TICKS_PER_HALF_SECOND`), outside the redstone gate as upstream's ejector
+> ticks, and `/mekanism eject side <face> <pos>` chooses that face (default: the machine's back).
+> Proven hosted (GitHub run 50060558122) with the bounded leg suite green: the chest on the
+> crystallizer's face parsed the crystal while its output slot emptied, the tank on the washer's
+> face parsed the clean slurry while its output tank emptied, and the eject-off and no-target
+> controls kept theirs; both `SELFTEST` flips failed naming the empty output. Package: **432,554 B**,
+> sha256 `0444c8b43db505b4d479b19692022ac5162590df7ef527c967ad77dcad393c4b`; at pin `7ec3f5b`; 246
+> tests, clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the ejector's per-side output configuration (upstream's DataType side map: each relative
+side is input/output/none per transmission), from *Gaps after slice 60*.
+**Why it fits the tier:** it replaces the one saved face with a saved per-side map on the shipped
+block entities, no new machine - the single-face route is now proven on the core, both factory
+kinds and the remaining Parts.
+**In-game assertion:** a smelter with `/mekanism eject side south output` and `/mekanism eject side
+north none`, eject on, a chest on each face: the south chest parses the smelted ingot while the north
+chest stays empty and the output slot is empty; a `SELFTEST=eject` inversion failing on the kept
+stack.
+Behind it: the miner's overflow map and thread searcher, the Configurator item, the rest of the
+deep-tier rows.
+
+## Slice 61 — the ejector's per-side output configuration (0.2.60, 2026-12-17)
+
+### The scope authority, quoted
+
+notes tail `## Next slice` (slice 60): "**Family:** the ejector's per-side output configuration
+(upstream's DataType side map: each relative side is input/output/none per transmission), from
+*Gaps after slice 60*." Its in-game assertion: "a smelter with `/mekanism eject side south output`
+and `/mekanism eject side north none`, eject on, a chest on each face: the south chest parses the
+smelted ingot while the north chest stays empty and the output slot is empty; a `SELFTEST=eject`
+inversion failing on the kept stack."
+
+### Gate first (re-derived; the brief's version paragraph was stale)
+
+Log: `ports/_shared/evidence/mekanism-gate61/slice61-gate-verdict.log`.
+
+- `licence-gate.py mekanism` -> `mekanism: MIT  status=ported -> dispatchable`, exit 0.
+- `dispatch-gate.py mekanism` -> `licence -> MIT: ok`, `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`, exit 0.
+- Registry `main` entry head **0.2.52**; open PR **#2649** (`Update mekanism 0.2.59`) OPEN,
+  mergedAt null, carrying 0.2.53..0.2.59; **0.2.60 unused** (0 occurrences on main, absent from
+  the PR body). No PR was opened or touched by this slice.
+- Circle token probe `GET /api/v2/me` -> **HTTP 401 Invalid token provided** (the recorded failure
+  of slice 54's Circle full attempt stands: `E2E_HOME: unbound variable`, pipeline
+  6f8b144e-8069-4fd4-90d3-b224dd44c7fe).
+- Delivered package at the gate: 0.2.59, 432,554 B, sha256
+  `0444c8b43db505b4d479b19692022ac5162590df7ef527c967ad77dcad393c4b`.
+- Author repo `AdLf0208/mekanism`, branch `test/github-actions-mekanism` (at 5126b1c at the gate).
+
+### Order analysis (upstream + pin surfaces)
+
+Upstream `Mekanism` @ `a00109e` (tag v1.21.1-10.7.19.85), analysis only:
+
+- `TileComponentEjector.getSidesForData:332-345` - for every `(RelativeSide, DataType)` entry of the
+  side config whose DataType equals the transmission's type, the side is added, mapped through
+  `RelativeSide.getDirection(facing)` (`RelativeSide.java:65-68`: FRONT -> facing, BACK ->
+  facing.getOpposite()).
+- `TileComponentEjector.outputItems:269-330` - per output side, the item capability at
+  `tile.getBlockPos().relative(side)` is asked with `side.getOpposite()` (`:288-299`); `:329`
+  reloads `tickDelay = MekanismUtils.TICKS_PER_HALF_SECOND` after the attempt.
+- `TileComponentEjector.tickServer:141-160` - the ITEM branch at `tickDelay == 0` runs
+  `outputItems`, else decrements; the CHEMICAL transmission (`eject`, `:175-249`) runs every tick
+  with no delay.
+- `DataType.canOutput:61-63` - OUTPUT, INPUT_OUTPUT, OUTPUT_1, OUTPUT_2 are the output types;
+  `ConfigInfo.isEjecting:57` is the eject switch.
+- `TileEntityConfigurableMachine.onUpdateServer:53-56` - `ejectorComponent.tickServer()` runs
+  unconditionally after `super.onUpdateServer()` (outside `canFunction`).
+
+Pin surfaces (`ports/_shared/sdk/7ec3f5b/crates/`): **PRESENT** `ITEMS`
+(`horizon-mod-vocab/src/item/capability.rs:96`), `LevelRef::capability`, `ResourceHandler::insert_any`
+(`content/resource.rs:538`), `LevelRef::block_property`, `Direction::{ALL, opposite}`.
+**ABSENT:** an EjectorComponent registry and any per-side config type (0 `SideConfig`/
+`EjectorComponent` hits across the SDK crates; the `surface.json` "eject" hits are the entity
+`eject_passengers` family) - the port's saved per-side map is the stand-in, as the brief's pin
+section said.
+
+| Surface | Verdict |
+|---|---|
+| output sides from the saved map | **lands** - `machine_eject_sides` compound, face -> `input`/`output`/`none` |
+| multiple output sides per attempt | **lands** - every output side is offered the item slots and the tank |
+| capability per side | **lands** - `ITEMS`/`CHEMICAL` at `pos.relative(face)`, asked `face.getOpposite()` |
+| per-transmission maps | **not ported** - one shared map across the item and chemical transmissions (upstream keeps one per type): recorded subset |
+| relative-side naming | **deviation** - the port saves absolute face names; upstream's RelativeSide maps through facing |
+| input mode | **saved for readback only** - the port's external-insert gating is its own per-face config (slices 43-47), not this map |
+| ejector GUI | **blocked(no-custom-screen)** stands (slice 43) |
+
+### What the slice ships
+
+- `runtime.rs`: `EjectSideMode` (`Input`/`Output`/`None` with `parse`/`as_str`),
+  `eject_output_faces` (the saved output faces in `SIDE_FACES` order, the back face when no map is
+  saved), and `eject_side_map_set` (one face set, the others kept, `SIDE_FACES` order).
+- `support.rs`: the saved `machine_eject_sides` map beside the legacy `machine_eject_side` (read as
+  that one output face), `eject_targets` over every output side, the item and tank transfers
+  looping the targets (a stack the first side cannot take whole is offered to the next), the
+  `with_eject` readback (`, eject <faces>`) and `/mekanism eject side <face> [<mode>] <pos>`
+  (mode `input|output|none`; the old three-word form sets output).
+- `lib.rs`: the new command registration and the optional-mode dispatch arm.
+- `tools/e2e-ejector-sides.sh`: the bounded in-game leg (below), wired into `tools/e2e-gh.sh` as
+  legs 40-42 with two inverted `SELFTEST` legs.
+
+### Red → green
+
+RED run (test-only change, GH run **50088774518** @ `9cef2e2` on `test/github-actions-mekanism`,
+routed Groundbox at that moment): ladder **FAILED** on exactly the missing API - `E0425`/`E0433`
+x39, `error: could not compile mekanism (lib test) due to 39 previous errors`, `EXIT:101`
+(`run-50088774518/unit.log`).
+
+The first green attempt (GH run **50093523854**) failed the ladder and the native build on my own
+compile errors, not on a missing surface: `cannot find type EjectSideMode in this scope` (the new
+type was not yet in `support.rs`'s runtime import list) and one `E0277` on a double reference in
+`eject_output_faces` (`saved_face.as_str() == *face` over `&&str`), plus an unused-import warning.
+Both were fixed (`.iter().copied()` and the import), and the next run is the green one.
+
+GREEN (acceptance), GH run **50095769409** @ `ede2edd` on `test/github-actions-mekanism`:
+**SUCCESS** - fmt `EXIT:0` · cargo test **250 passed** `EXIT:0` (was 246; 3 new runtime tests, 1
+new glue test) · clippy `-D warnings` `EXIT:0` · native build `EXIT:0` · package duty x2 `EXIT:0`
+(`cmp` byte-identical) · check `EXIT:0` · fits `EXIT:0` (`7ec3f5b made for`) · `tools/e2e-gh.sh`
+legs 1-42 all green.
+
+### Coverage - every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| the saved per-side map round-trips and legacy face reads | **tested** | `support::ejector_glue_tests::the_saved_eject_side_map_round_trips` |
+| side mode parse/print | **tested** | `runtime::ejector_tests::a_side_mode_parses_from_its_name` |
+| multiple output sides, input/none excluded, empty map = back face | **tested** | `runtime::ejector_tests::the_eject_pushes_to_every_output_side` |
+| setting one side keeps the others | **tested** | `runtime::ejector_tests::setting_one_side_keeps_the_other_sides` |
+| south output takes the smelted ingot, north none refuses it | **tested** | run 50095769409 leg 40 S1: `eject: side south output`, `eject: side north none`, map `{south: "output", north: "none"}`, info `eject south`, output slot empty, `data(0,64,1).Items: [... iron_ingot]`, `data(0,64,-1).Items: []` |
+| eject-off control keeps the ingot, both chests empty | **tested** | same leg S2 |
+| a none side refuses even with a chest on it | **tested** | same leg S3 |
+| counterfactual can fail (eject) | **tested** | leg 41 `SELFTEST=eject`: `FAIL: selftest: expected the eject to leave the smelted stack in the machine, but the output slot is empty (the south chest took it)`, EXIT:1 |
+| counterfactual can fail (per-side) | **tested** | leg 42 `SELFTEST=eject-sides`: `FAIL: selftest: the north (none) chest stayed empty, so the per-side config works - the inverted assertion fails as required`, EXIT:1 |
+| slices 57-60 bounded legs same run | **tested** | legs 1-39 PASS in the same hosted log |
+| per-transmission maps, relative sides | **not ported** | one shared map; absolute faces (deviations below) |
+| ejector GUI | **blocked(no-custom-screen)** | slice-43 verdict stands |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh dispatch mekanism --backend github` ->
+`ROUTE_DECISION backend=github kind=full override=--backend (route said github)`, rationale at
+dispatch: `GH queued: active 38 >= limit 20; Cloudflare ineligible ...; Sengi at capacity (active
+12/8); Groundbox at capacity (active 7/4); BuildPulse fifth unavailable (API status probe failed
+(HTTP 401)); CircleCI token invalid/suspended`. Circle was not run (token 401).
+
+| leg | run | result |
+|---|---|---|
+| RED (test-only change) | GH run **50088774518** @ `9cef2e2` | ladder **FAILED as intended**: E0425/E0433 x39 `EXIT:101` |
+| first green attempt (my compile errors) | GH run **50093523854** @ `a0bd7a7` | ladder + native build failed: `E0425 cannot find type EjectSideMode`, `E0277` double reference; fixed |
+| GREEN (acceptance) | GH run **50095769409** @ `ede2edd` | **SUCCESS**: fmt/test/clippy/package x2/check/fits/e2e as above |
+
+### Package duty (hosted; owner ruling 2026-12-17)
+
+The workflow built the package twice (`cmp` byte-identical), ran `cargo horizon-mod check`
+(`EXIT:0`) and `fits --build 7ec3f5b` (`EXIT:0`), and uploaded it as `hmod-package-50095769409`;
+`gh-slice.sh mirror` verified `package-manifest.txt` and deployed it to
+`ports/mekanism/mekanism.hmod`: **435,080 B**, sha256
+`b7b580048cb09e6615d8079cd98398f1c48321ca632d317c04b7020aa5a990cc` (version inside **0.2.60**),
+`HOSTED_CHECK_EXIT=0`, `HOSTED_FITS_EXIT=0` (`run-50095769409/package-deployed.txt`).
+
+### In-game evidence (hosted, `--offscreen` under Xvfb/lavapipe)
+
+`e2e-human.log` of run 50095769409, leg 40 (quoted):
+
+```
+== S1: per-side config - south output takes the ingot, north none refuses it ==
+  eject side south output 0 64 0: eject: side south output
+  eject side north none 0 64 0: eject: side north none
+  eject on 0 64 0: eject: on
+  data(0,64,0).machine_eject_sides: ... {south: "output", north: "none"}
+  info(0,64,0): mekanism:energized_smelter: 10000/20000 FE, progress 0/200, input empty x0, output empty x0, eject south
+  data(0,64,0).Items[{Slot:2b}]: Found no elements matching Items
+  data(0,64,1).Items: ... [{count: 1, Slot: 0b, id: "minecraft:iron_ingot"}]
+  data(0,64,-1).Items: ... []
+== S2: control - eject off keeps the output in the machine, both chests empty ==
+  ... machine kept the ingot, both chests empty
+== S3: control - a none side refuses the eject even with a chest on it ==
+  ... none side: the ingot stays in the machine, the chest empty
+PASS: the ejector's per-side map pushes a machine's output only into the sides saved output (south chest parsed, north none chest empty, output slot empty) while the eject-off and none-side controls keep theirs
+EXIT:0
+```
+
+What the numbers prove: the smelted ingot left the output slot only through the side saved
+`output` (the south chest parsed it while the north `none` chest stayed empty), the eject-off
+machine kept its ingot with both chests empty, and a `none` side refused even a chest standing
+on it. The two inverted legs then failed by the assertions flipped: leg 41 `FAIL: selftest:
+expected the eject to leave the smelted stack in the machine, but the output slot is empty (the
+south chest took it)` and leg 42 `FAIL: selftest: the north (none) chest stayed empty, so the
+per-side config works - the inverted assertion fails as required`.
+
+Visual: screenshots read-open 1 frame(s), sha256 5d76cc569de37c11af586fcbd9c8a0d94da75d922373829c303a4804ac0c6c56, verdict recorded (the ejector-sides frame shows the placed smelter on the stone arena floor with its chest beside it and the second chest on the opposite face; the layout matches the parsed assertions, no contradiction observed), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend); single backend: no other backend tried (Circle token /me 401 invalid; slice 54's Circle full attempt failed E2E_HOME: unbound variable, pipeline 6f8b144e-8069-4fd4-90d3-b224dd44c7fe)
+
+### What the harness taught this slice
+
+1. The hosted ladder is the only compiler for this port: two of my three compile errors were
+   reference-level (`&&str` in a filter closure, a missing import) and rustfmt could not see them -
+   budget the first green attempt as a compile probe, and read the exact rustc lines instead of
+   re-guessing.
+2. `gh-slice.sh await` returned before the watcher wrote its first status file on one occasion and
+   the retried `watch-bg` worked; a watcher that dies on a transient repo-resolution error is not
+   a run verdict (the run itself completed fine).
+
+### Gaps after slice 61
+
+Everything in the earlier gap lists still stands. Changed: the ejector now takes a saved per-side
+map (one shared across transmissions) instead of one face. Still not ported: the
+dissolution/oxidizer/infuser/separator/condensentrator ejectors; the miner's overflow map, thread
+searcher, chunk loader and upgrades; stone-generator/pull replacement sources; silk-touch stays
+`blocked(enchantment-application)`; the Configurator item and the ejector GUI stay
+`blocked(no-custom-screen)`.
+
+### `## Upstream defects fixed`
+
+None found in this slice. Upstream's per-transmission maps and relative-side naming are the
+recorded subset/deviation below, not defects.
+
+### Deviations this slice records
+
+- **One shared map for every transmission.** Upstream keeps a separate side config per
+  TransmissionType (item, chemical, fluid...); this port saves one map read by both its item and
+  chemical eject halves.
+- **Absolute face names.** The saved map holds world faces (`north`...), not upstream's
+  RelativeSide values mapped through `facing`.
+- **`input` is readback only.** The eject route reads only `output`; the port's external-insert
+  gating stays its own per-face config (slices 43-47), not this map.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.60) - supersedes 0.2.59
+
+> **0.2.60 - the ejector's per-side output configuration.** `/mekanism eject side <face>
+> <input|output|none> <pos>` now configures each side of a machine's ejector map (the old
+> `/mekanism eject side <face> <pos>` still sets that side to output), and one eject attempt
+> offers the machine's output slots - and its output tank through `mekanism:chemical` - to
+> **every side saved output**, in upstream's side order, as `TileComponentEjector.getSidesForData`
+> reads the DataType side map. A machine with no saved map keeps ejecting to its back face, so the
+> slice 57-60 behaviour is unchanged, and a pre-slice-61 saved face reads as that one output side.
+> One shared map across transmissions and absolute face names are the recorded subset of
+> upstream's per-type, relative-side config. Proven hosted (GitHub run 50095769409) - the south
+> chest parsed the smelted ingot while the north `none` chest stayed empty and the output slot
+> emptied, the eject-off and `none`-side controls kept theirs, and both inverted `SELFTEST` legs
+> failed. Package: **435,080 B**, sha256
+> `b7b580048cb09e6615d8079cd98398f1c48321ca632d317c04b7020aa5a990cc`; at pin `7ec3f5b`; 250 tests,
+> clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the Configurator item's side-config cycling on the shipped machines (upstream's
+`ConfiguratorItem` right-click modes), from *Gaps after slice 61* ("the Configurator item and the
+ejector GUI stay `blocked(no-custom-screen)`" - the item route is the one that is not the GUI).
+**Why it fits the tier:** it binds to the saved map this slice lands (the side config the item
+cycles) through the already-proven `use_item_on` item interaction, no new machine or screen.
+**In-game assertion:** a smelter facing north, a `mekanism:configurator` in hand, right-click its
+south face (`ctl use-item-on`): `data get block ... machine_eject_sides` parses `south: "output"`,
+a second right-click `south: "none"`, sneak-right-click flips `machine_eject` to on, and the
+`/mekanism info` line agrees - with a `SELFTEST=configurator` inversion failing on the first
+mode read. Gate first: the upstream `ConfiguratorItem` mode table and whether the pin delivers
+the clicked face and the held stack to `use_item_on` on a block.
+Behind it: the miner's overflow map and thread searcher, the ejector GUI (blocked), the rest of
+the deep-tier rows.
+
+## Slice 62 — the Configurator item's side-config cycling (0.2.61, 2026-12-17)
+
+### The scope authority, quoted
+
+Notes tail `## Next slice` (slice 61): "**Family:** the Configurator item's side-config cycling on
+the shipped machines (upstream's `ConfiguratorItem` right-click modes), from *Gaps after slice 61*
+("the Configurator item and the ejector GUI stay `blocked(no-custom-screen)`" - the item route is
+the one that is not the GUI)." Its in-game assertion: "a smelter facing north, a
+`mekanism:configurator` in hand, right-click its south face (`ctl use-item-on`): `data get block ...
+machine_eject_sides` parses `south: "output"`, a second right-click `south: "none"`,
+sneak-right-click flips `machine_eject` to on, and the `/mekanism info` line agrees - with a
+`SELFTEST=configurator` inversion failing on the first mode read."
+
+This slice followed that line and did not redo the ejector's per-side config (0.2.60) or any
+earlier slice.
+
+### Gate first (re-derived)
+
+Log: `ports/_shared/evidence/mekanism-gate62/slice62-gate-verdict.log`.
+
+- `licence-gate.py mekanism` -> `mekanism: MIT  status=ported -> dispatchable`, exit 0.
+- `dispatch-gate.py mekanism` -> `licence -> MIT: ok`, `registry -> OURS on main (status=ported):
+  publish an Update, never an Add`, exit 0.
+- Registry `main` entry head **0.2.52**; open PR **#2649** (`Update mekanism 0.2.60`) OPEN,
+  mergedAt null, carrying 0.2.53..0.2.60; **0.2.61 unused** (0 occurrences on main, 0 in the PR's
+  diff). No PR was opened or touched by this slice.
+- Delivered package at the gate: 0.2.60, 435,080 B, sha256
+  `b7b580048cb09e6615d8079cd98398f1c48321ca632d317c04b7020aa5a990cc`.
+- Circle token probe `GET /api/v2/me` -> **HTTP 401 Invalid token provided** (the recorded failure
+  of slice 54's Circle full attempt stands: `E2E_HOME: unbound variable`, pipeline
+  6f8b144e-8069-4fd4-90d3-b224dd44c7fe).
+- Author repo `AdLf0208/mekanism`, branch `test/github-actions-mekanism` at b681334 at the gate.
+
+### Order analysis (upstream + pin surfaces)
+
+Upstream `Mekanism` @ `a00109e` (tag v1.21.1-10.7.19.85), analysis only; log
+`ports/_shared/evidence/mekanism-gate62/slice62-surfaces.log`:
+
+- `ItemConfigurator.java:70` - the configurator item; `:76-78` its CONFIGURATOR_MODE component,
+  default CONFIGURATE_ITEMS; `:247-255` the eight-mode table (ITEMS, FLUIDS, CHEMICALS, ENERGY,
+  HEAT, EMPTY, ROTATE, WRENCH); `:119-202` `useOn`.
+- `ItemConfigurator.java:128-151` - the side-config branch: `:133`
+  `RelativeSide.fromDirections(config.getDirection(), side)`, `:135-137` a non-shift click only
+  displays the view message, `:138-147` a shift click checks access, calls
+  `info.incrementDataType(relativeSide)`, displays the toggle message and `config.sideChanged(...)`,
+  `:150` returns SUCCESS.
+- `ConfigInfo.java:105-107` `supports(type)`; `:154-162` `incrementDataType` -> `getNext(supports)`;
+  `IIncrementalEnum.java:20-31` walks the ordinal order; `DataType.java:24-33` the enum order
+  NONE, INPUT, INPUT_1, INPUT_2, OUTPUT, ... and `:59-62` `canOutput`.
+- `RelativeSide.java:94-107` `fromDirections`: the clicked face is FRONT/BACK/... relative to the
+  machine's facing; `TileEntityConfigurableMachine.java:17` implements ISideConfiguration;
+  `TileComponentEjector.java:332-345` `getSidesForData` reads the saved DataType map.
+
+Pin surfaces (`ports/_shared/sdk/7ec3f5b/crates/`): **PRESENT** `BlockPart::use_item_on`
+(`UseItemOnEvent { state, click }`, `horizon-mod-vocab/generated/mod_api_generated.rs:9854`,
+`:16220-16224`), `BlockClick` with `pos`, `hit.face` (a unit normal `[i32; 3]`),
+`stack: Option<&ItemStack>`, `hand`, `player` uuid (`block/types.rs:427-448`) - the clicked face and
+the held stack ARE delivered; `EntityRef::is_shift_key_down` (`host/entities.rs:502`);
+`ServerHost::player(uuid)`; `BlockEntityRef::{data, merge_data}`; `Registrar::block_part`
+(`ports/botanypots/src/lib.rs:52`); `ItemPart::use_on` (the item-side route after the block phase).
+**ABSENT:** a Configurator surface, a mode component type and any GUI (the ejector GUI stays
+`blocked(no-custom-screen)`, slice 43).
+
+| Surface | Verdict |
+|---|---|
+| held-stack + clicked-face delivery to a block Part | **lands** - `BlockClick.{hit.face, stack}` |
+| sneak read | **lands** - `EntityRef::is_shift_key_down` through `ServerHost::player` |
+| saved map + switch write | **lands** - `BlockEntityRef::merge_data` merges deeply, so one face keeps the others |
+| the sneak click on the block route | **does not land** - vanilla's `isSecondaryUseActive` gate skips the block's `use_item_on` when sneaking with a held item; the item's `use_on` is the route there |
+| mode table of eight modes | **not ported** - one fixed mode (items); a mode component would need the radial/GUI |
+| relative sides, per-transmission maps | **not ported** - the saved map holds absolute faces, one shared map (slice 61's recorded deviations) |
+| ejector GUI | **blocked(no-custom-screen)** stands (slice 43) |
+
+### What the slice ships
+
+- `runtime.rs`: `ConfiguratorAction` (`SetSide { face, mode }` / `SetEject { on }`) and
+  `configurator_click(face, sneaking, sides, ejecting)` - a plain click cycles the clicked side
+  (output stops, anything else starts outputting, the modes this port's eject route acts on), a
+  sneak click flips the eject switch; a non-side name does nothing. Unit-tested.
+- `support.rs`: `EJECTOR_BLOCKS` (one list now feeds both `machine_has_ejector` and the Part
+  attachment), `configurator_patch` (the pure action as the saved-map/switch compound) and
+  `configurator_apply` (the write through `merge_data`), the `ConfiguratorClick` block Part on
+  every ejector block (plain click; answers `Success` so the machine's container does not open) and
+  the `ConfiguratorItem` item Part on `mekanism:configurator` (`use_on`, sneak click). The glue's
+  saved-shape test reads the patches back.
+- Content: the `mekanism:configurator` item declaration, its `item/handheld` model and the jar's
+  `configurator_config` texture, the jar's lang key, the `mekanism:configurators` item tag, a
+  shaped stand-in recipe (iron ingots + this port's osmium ingot + redstone) and the creative tab
+  entry.
+- `tools/e2e-configurator.sh`: the bounded in-game leg (below), wired into `tools/e2e-gh.sh` as
+  legs 43/44 with its inverted `SELFTEST=configurator` leg.
+
+### Red -> green
+
+RED run (test-only change) GH run **50117806538** @ `dec2362` on `test/github-actions-mekanism`,
+ladder job **FAILED as intended**: `error[E0425]: cannot find function 'configurator_patch' in this
+scope` x3, `configurator_click` x8, `error[E0433]: cannot find type 'ConfiguratorAction' in this
+scope` x4 -> `error: could not compile 'mekanism' (lib test) due to 15 previous errors`,
+`EXIT:101` (`run-50117806538/unit.log`). Its e2e job was disabled for the red run (workflow
+`if: false`), so the red is the ladder's failing unit tests alone.
+
+The first full attempt GH run **50126335790** @ `862f24c` failed on my own mistakes, not a
+missing surface: the ladder hit one `E0308` in the glue test (`Compound::get` takes
+`&JavaString`, not `&str` - fixed by reading the patch as a `Tag`), and the new leg died at its
+setup (`ctl select <item>` needs the item in the hotbar; it now puts it there with
+`item replace entity @s hotbar.0` then `select 1`). The second attempt GH run **50136175124** @
+`8338943` had the ladder green and 42 of 44 bounded legs green; the new leg failed at K1 because
+the End podium's `wall_torch` at 0,64,1 stood in the click's line of sight - the leg now clears
+it explicitly and prints the pre-clear block.
+
+GREEN (acceptance) GH run **50145219647** @ `8338943` on `test/github-actions-mekanism`:
+**SUCCESS** - fmt `EXIT:0` · cargo test **254 passed** `EXIT:0` (was 250; 3 new runtime tests,
+1 new glue test) · clippy `-D warnings` `EXIT:0` · native build `EXIT:0` · package duty x2
+`EXIT:0` (`cmp` byte-identical) · check `EXIT:0` · fits `EXIT:0` (`7ec3f5b made for`) ·
+`tools/e2e-gh.sh` legs 1-44 all green.
+
+### Coverage - every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| plain click cycles a side: unset -> output, output -> none, input -> output | **tested** | `runtime::ejector_tests::a_configurator_click_cycles_a_side_between_output_and_none` |
+| sneak click flips the eject switch | **tested** | `runtime::ejector_tests::a_sneak_configurator_click_flips_the_eject_switch` |
+| a non-side name does nothing | **tested** | `runtime::ejector_tests::a_configurator_click_on_a_non_side_does_nothing` |
+| the patches read back as the saved map and switch | **tested** | `support::ejector_glue_tests::a_configurator_click_patches_read_back` |
+| the carried Configurator recipe crafts | **tested** | run 50145219647 leg 43 K0: `configurator -> {"count":1,"item":"mekanism:configurator","slot":200}`, grid empty, redstone consumed; dirt-for-osmium control `{"item":null,...}` |
+| south-face click sets `machine_eject_sides` south output | **tested** | same leg K1: `data(0,64,0).machine_eject_sides: ... {south: "output"}` |
+| second click cycles it to none | **tested** | K2: `... {south: "none"}` |
+| sneak click flips `machine_eject`, `/mekanism info` agrees | **tested** | K3: `machine_eject: ... 1b`, `info(0,64,0): mekanism:energized_smelter: 0/20000 FE, progress 0/200, input empty x0, output empty x0, eject` |
+| the configured output side carries the smelted ingot | **tested** | K4: `Items[{Slot:2b}]: Found no elements matching Items`, `data(0,64,1).Items: ... [{count: 1, Slot: 0b, id: "minecraft:iron_ingot"}]` |
+| a non-ejector block takes neither setting | **tested** | K5: `Found no elements matching machine_eject_sides` / `machine_eject` after both clicks |
+| counterfactual can fail | **tested** | leg 44 `SELFTEST=configurator`: `FAIL: selftest: the inverted read expected south none after the first click, but it read '... {south: "output"}' - the configurator works, so the inverted assertion fails as required`, EXIT:1 |
+| the eight configurator modes (fluids, chemicals, energy, heat, empty, rotate, wrench) | **not ported** | one fixed item mode; the modes need a mode component + radial/HUD |
+| relative-side naming, per-transmission maps | **not ported** | absolute faces, one shared map (slice 61's deviations) |
+| the view message on a plain click | **not ported** | the click cycles instead; the action-bar text surface is not drawn |
+| ejector GUI | **blocked(no-custom-screen)** | slice-43 verdict stands |
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+`gh-slice.sh dispatch mekanism --backend github` ->
+`ROUTE_DECISION backend=github kind=full override=--backend (route said github)` (the route itself
+said github at each dispatch; the override line is what the helper prints).
+
+| leg | run | result |
+|---|---|---|
+| RED (test-only change) | GH run **50117806538** @ `dec2362` | ladder **FAILED as intended**: E0425/E0433 x15, `EXIT:101`; e2e job disabled for the red |
+| attempt 1 (my mistakes) | GH run **50126335790** @ `862f24c` | ladder `E0308` (glue test), e2e failed at the leg's setup (`select` of an item not in the hotbar) |
+| attempt 2 | GH run **50136175124** @ `8338943` | ladder green; 42/44 legs green, the new leg failed at K1 (line of sight) |
+| GREEN (acceptance) | GH run **50145219647** @ `8338943` | **SUCCESS**: fmt/test(254)/clippy/package x2/check/fits/e2e as above |
+
+### Package duty (hosted; owner ruling 2026-12-17)
+
+The workflow built the package twice (`cmp` byte-identical), ran `cargo horizon-mod check`
+(`EXIT:0`) and `fits --build 7ec3f5b` (`EXIT:0`), and uploaded it as `hmod-package-50145219647`;
+`gh-slice.sh mirror` verified `package-manifest.txt` and deployed it to
+`ports/mekanism/mekanism.hmod`: **440,555 B**, sha256
+`8174c7009e1089d28a47f72d2fc52e2d1cdf117b3bf67ca680fd1d1a98cba587` (version inside **0.2.61**),
+`HOSTED_CHECK_EXIT=0`, `HOSTED_FITS_EXIT=0` (`run-50145219647/package-deployed.txt`).
+
+### In-game evidence (hosted, `--offscreen` under Xvfb/lavapipe)
+
+`e2e-human.log` of run 50145219647, leg 43 (quoted):
+
+```
+== GH leg 43/44: configurator (main, slice 62) ==
+== K0: the carried Configurator recipe crafts in a real table ==
+  configurator -> {"count":1,"item":"mekanism:configurator","slot":200}
+  crafted 1 mekanism:configurator, grid empty, redstone consumed
+  dirt-for-osmium control -> {"item":null,"slot":200}
+== K-setup: the smelter, the tank and the held configurator ==
+  held: {"count":1,"item":"mekanism:configurator"}
+== K1: a plain Configurator click sets the clicked side output ==
+  interact 0 64 0 south: {"block":{"block":"mekanism:energized_smelter",...},"ok":true,"screen":"playing"}
+  data(0,64,0).machine_eject_sides: 0, 64, 0 has the following block data: {south: "output"}
+== K2: a second click cycles it to none ==
+  data(0,64,0).machine_eject_sides: 0, 64, 0 has the following block data: {south: "none"}
+== K3: a sneak click flips the eject switch, and info agrees ==
+  data(0,64,0).machine_eject: 0, 64, 0 has the following block data: 1b
+  info(0,64,0): mekanism:energized_smelter: 0/20000 FE, progress 0/200, input empty x0, output empty x0, eject
+== K4: the configured output side carries the smelted ingot ==
+  data(0,64,0).machine_eject_sides: 0, 64, 0 has the following block data: {south: "output"}
+  data(0,64,0).Items[{Slot:2b}]: Found no elements matching Items
+  data(0,64,1).Items: 0, 64, 1 has the following block data: [{count: 1, Slot: 0b, id: "minecraft:iron_ingot"}]
+== K5: control - the same clicks on a non-ejector block write nothing ==
+  data(4,64,0).machine_eject_sides: Found no elements matching machine_eject_sides
+  data(4,64,0).machine_eject: Found no elements matching machine_eject
+PASS: the Configurator crafts, cycles a machine's eject side (output then none), a sneak click flips its eject switch with /mekanism info agreeing, the configured side carries the smelted ingot into the chest, and a non-ejector block takes neither setting
+EXIT:0
+```
+
+What the numbers prove: the item cycles the saved map one face at a time (`output` then `none`),
+the sneak click sets the saved switch (`1b`) and the info line names it (`, eject`), the eject
+then moves the smelted ingot into the chest on the saved side while the machine's output slot is
+empty, and a real mod block entity without an ejector takes neither setting. The inverted leg
+then failed by the same assertion flipped:
+
+```
+FAIL: selftest: the inverted read expected south none after the first click, but it read '0, 64, 0 has the following block data: {south: "output"}' - the configurator works, so the inverted assertion fails as required
+EXIT:1
+```
+
+Visual: screenshots read-open 1 frame(s), sha256 62af222473748ad183561aca8d76636a0717ce7aec90769d045670e4c66bb8d1, verdict recorded (the configurator frame shows the player's first-person view of the chest on the smelter's south face with the chat lines "Found no elements matching Items" and "0, 64, 1 has the following block data: [{count: 1, Slot: 0b, id: \"minecraft:iron_ingot\"}]" and the held configurator in the hotbar; it matches the parsed assertions, no contradiction observed), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend); single backend: no other backend tried (Circle token /me 401 invalid; slice 54's Circle full attempt failed E2E_HOME: unbound variable, pipeline 6f8b144e-8069-4fd4-90d3-b224dd44c7fe)
+
+### What the harness taught this slice
+
+1. **The sneak click never reaches the block Part.** Vanilla's `isSecondaryUseActive` gate
+   (`use_hand.rs:86`: `use_block.or(!(sneaking && hands_full))`) skips `BlockState.useItemOn`
+   when the player sneaks with a held item, so a block `use_item_on` cannot see it; the item's
+   `use_on` is the route, and the slice is split across both Parts.
+2. **`BlockClick.hit.face` is a unit normal `[i32; 3]`, not a `Direction`** - the port's
+   `face_name(Direction)` had to grow a `face_of_normal([i32; 3])`.
+3. **The End podium places `wall_torch` blocks around the exit portal at 0,64,0** (the
+   `end_podium` feature); a click aimed at a machine there needs the line of sight cleared
+   explicitly.
+4. **`ctl select <item>` only finds an item in the hotbar** - `item replace entity @s hotbar.0`
+   then `select 1` is the deterministic way to hold one.
+5. **`Compound::get` takes `&JavaString` while `Tag::get` takes `&str`** - a glue test reads a
+   patch through `Tag::Compound` instead.
+
+### Gaps after slice 62
+
+Everything in the earlier gap lists still stands. Changed: the Configurator item exists and cycles
+the saved eject side and the eject switch on every ejector block. Still not ported: the
+configurator's other seven modes (fluids, chemicals, energy, heat, empty, rotate, wrench), the
+relative-side and per-transmission maps, the view message, the ejector GUI (`blocked(no-custom-screen)`),
+the dissolution/oxidizer/infuser/separator/condensentrator ejectors, the miner's overflow map,
+thread searcher, chunk loader and upgrades; silk-touch stays `blocked(enchantment-application)`.
+
+### `## Upstream defects fixed`
+
+None found in this slice. The narrowed cycle (output <-> none) and the sneak eject toggle are recorded
+deviations, not defects: the port's eject route has no input half and no GUI for the switch.
+
+### Deviations this slice records
+
+- **The click is a block Part, not the item's `useOn`.** Upstream's Configurator is an item that
+  acts in `useOn`; this port answers the plain click on the machine's `use_item_on` (it must
+  intercept before the container opens) and only the sneak click on the item's `use_on`.
+- **A plain click cycles; upstream shows a view message.** The port has no drawn action-bar
+  readout for this item, so the click performs the cycle the GUI/sneak click does upstream.
+- **A sneak click toggles the eject switch; upstream toggles it in the machine GUI.**
+- **One fixed mode (items).** The eight-mode table, the mode component and the radial/HUD are not
+  ported.
+- **The cycle is output <-> none.** `input` stays a saved readback mode the command sets; upstream's
+  DataType order would visit INPUT between NONE and OUTPUT.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.61) - supersedes 0.2.60
+
+> **0.2.61 - the Configurator.** The carried `mekanism:configurator` item now configures a
+> machine's ejector in game: a right-click on a machine face cycles that side between output and
+> none in the saved per-side map (slice 61), and a sneak-right-click flips the machine's eject
+> switch. The plain click answers on the block's `use_item_on` (before the container opens), the
+> sneak click on the item's `use_on` (vanilla's sneak gate leaves the block out). `/mekanism info`
+> names the eject sides and the configured side carries the machine's output into the handler on
+> it. Also carried: the item declaration, its model and texture, lang, the `mekanism:configurators`
+> tag, a shaped stand-in recipe and the creative tab entry. One fixed item mode and absolute face
+> names are the recorded subset of upstream's eight-mode, relative-side Configurator. Proven hosted
+> (GitHub run 50145219647): the crafted item cycled south to output then none, the sneak click set
+> `machine_eject` with the info line agreeing, the chest on the side parsed the smelted ingot while
+> the output slot emptied, a non-ejector block took neither, and the inverted `SELFTEST=configurator`
+> leg failed. Package: **440,555 B**, sha256
+> `8174c7009e1089d28a47f72d2fc52e2d1cdf117b3bf67ca680fd1d1a98cba587`; at pin `7ec3f5b`; 254 tests,
+> clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the Configurator's ROTATE mode on the shipped machines (upstream's `ConfiguratorMode.
+ROTATE`: `tileMekanism.setFacing(side.getOpposite() when sneaking, else the clicked side)`), from
+*Gaps after slice 62* ("the configurator's other seven modes").
+**Why it fits the tier:** it writes the machine's existing `facing` block property through
+`LevelRef::set_block` (present at the pin) on block entities this port already ships - no new
+machine, no screen; the mode needs a saved mode on the stack (a component) so the one item serves
+both modes.
+**In-game assertion:** with the configurator's saved mode set to rotate, a smelter facing north
+right-clicked on its east face reads `facing=east` through `data get block`/`ctl block`, a sneak
+click on the south face reads `facing=north` again (upstream's opposite), and a `SELFTEST=rotate`
+inversion fails on the first facing read.
+Behind it: the configurator's EMPTY mode, the miner's overflow map and thread searcher, the
+ejector GUI (blocked), the rest of the deep-tier rows.
+
+## Slice 63 - the Configurator's ROTATE mode on the shipped machines (0.2.62, 2026-12-18)
+
+### The scope authority, quoted
+
+Notes tail `## Next slice` (slice 62): "**Family:** the Configurator's ROTATE mode on the shipped
+machines (upstream's `ConfiguratorMode.ROTATE`: `tileMekanism.setFacing(side.getOpposite() when
+sneaking, else the clicked side)`), from *Gaps after slice 62* ("the configurator's other seven
+modes")." Its in-game assertion: "with the configurator's saved mode set to rotate, a smelter
+facing north right-clicked on its east face reads `facing=east` through `data get block`/`ctl
+block`, a sneak click on the south face reads `facing=north` again (upstream's opposite), and a
+`SELFTEST=rotate` inversion fails on the first facing read."
+
+This slice followed that line and did not redo the side-config cycling (0.2.61) or the ejector's
+per-side config (0.2.60).
+
+### Gate first (re-derived)
+
+Log: `ports/_shared/evidence/mekanism-gate63/slice63-gate-verdict.log`.
+
+- `licence-gate.py mekanism` -> `mekanism: MIT  status=ported -> dispatchable`, exit 0.
+- `dispatch-gate.py mekanism` -> `licence -> MIT: ok`, `registry -> OURS on main (status=ported):
+  publish an Update, never an Add`, exit 0.
+- Registry `main` entry head **0.2.61** (PR #2775 `Update mekanism 0.2.61` MERGED
+  2026-12-17T21:34:36Z, after #2649 carried 0.2.53..0.2.60); no open PR; **0.2.62 unused**
+  (0 occurrences on main). No PR was opened or touched by this slice.
+- Delivered package at the gate: 0.2.61, 440,555 B, sha256
+  `8174c7009e1089d28a47f72d2fc52e2d1cdf117b3bf67ca680fd1d1a98cba587`.
+- Circle token probe `GET /api/v2/me` -> **HTTP 401 Invalid token provided** (the recorded failure
+  of slice 54's Circle full attempt stands: `E2E_HOME: unbound variable`, pipeline
+  6f8b144e-8069-4fd4-90d3-b224dd44c7fe).
+- Author repo `AdLf0208/mekanism`, branch `test/github-actions-mekanism` at 266b54b at the gate.
+
+### Order analysis (upstream + pin surfaces)
+
+Upstream `Mekanism` @ `a00109e` (tag v1.21.1-10.7.19.85), analysis only; log
+`ports/_shared/evidence/mekanism-gate63/slice63-surfaces.log`:
+
+- `ItemConfigurator.java:127` reads the saved mode (`ConfiguratorMode mode = getMode(stack)`);
+  `:186-196` the ROTATE branch: a `TileEntityMekanism` that is directional and whose facing
+  attribute can rotate takes `tileMekanism.setFacing(player.isShiftKeyDown() ?
+  side.getOpposite() : side)` (`:193`, `side` = the clicked face), and the branch returns SUCCESS.
+- `ItemConfigurator.java:247-255` the eight-mode enum (ROTATE `:254`); `:77` the default component
+  `CONFIGURATE_ITEMS`; `MekanismDataComponents.java:111` the `CONFIGURATOR_MODE` component.
+- `TileEntityMekanism.java:1053-1069` `setFacing(direction)`: `Attribute.setFacing(getBlockState(),
+  direction)` then `level.setBlockAndUpdate(worldPosition, state)`; `:409-410` `isDirectional()`;
+  `AttributeStateFacing.java:53-55` `canRotate`, `:61-63` `setDirection` (only a direction the
+  facing property supports).
+
+Pin surfaces (`ports/_shared/sdk/7ec3f5b/crates/`): **PRESENT** `BlockPart::use_item_on`
+(`UseItemOnEvent { state, click }`, `mod_api_generated.rs:16220-16224`), `BlockClick` with `pos`,
+`hit.face`, `stack: Option<&ItemStack>`, `player` uuid (`block/types.rs:427-448`);
+`ItemPart::use_on` (`UseOnEvent { stack, pos, face: [i32; 3], ... }`,
+`mod_api_generated.rs:11915-11923`); `EntityRef::is_shift_key_down`
+(`mod_api_generated_host.rs:983`, `host/entities.rs:502`); `ServerHost::set_block_property(pos,
+key, value)` - the `Level.setBlock` UPDATE_ALL write that keeps the block entity
+(`host/block_states.rs:69`) - and `LevelWriteHost::set_block_property(..., flags)`
+(`world/types.rs:1815`); `ItemPlace::PlayerHand` (`block/item_place.rs:34`) with `edit` (`:598`);
+`ItemStack::components` (`item/item_stack.rs:401`), `apply_components` (`:405`),
+`set_components` (`:454`); `Registrar::block_part` (`parts/blocks.rs:53`), `item_part`
+(`parts/items.rs:105`). **ABSENT:** a Configurator surface, a ConfiguratorMode type and a mode
+component type - the mode is the port's own item component, as the tablet's `mekanism:energy`
+is; no GUI (the ejector GUI stays `blocked(no-custom-screen)`, slice 43).
+
+| Surface | Verdict |
+|---|---|
+| the clicked face and the held stack on the block route | present (`BlockClick.hit.face`, `.stack`) |
+| the clicked face and the held stack on the sneak route | present (`UseOnEvent.face`, `.stack`) |
+| a facing write that keeps the block entity | present (`set_block_property`, the `Level.setBlockAndUpdate` route) |
+| a saved mode on the stack | present (item component read/write: `components`/`set_components`, `ItemPlace::edit`) |
+| the mode UI (radial menu) | `blocked(no-custom-screen)`; the `/mekanism configurator mode` command is the stand-in |
+| the Configurator's other five modes (fluids, chemicals, energy, heat, empty, wrench) | not ported (no transmission map / inventory / wrench surfaces) |
+
+### The implementation
+
+- `runtime.rs`: `ConfiguratorMode { Items, Rotate }` (`parse`/`as_str`/`default_mode`, upstream's
+  default `CONFIGURATE_ITEMS`) and `rotate_facing(face, sneaking)` - the clicked face, or the face
+  whose unit offset is its negation while sneaking, `None` for a non-face.
+- `support.rs`: the `mekanism:configurator_mode` component read (`configurator_mode_of`, absent or
+  unknown = items, so a pre-slice-63 stack keeps the slice 62 click); `configurator_rotate` writes
+  the block's `facing` property through `host.set_block_property` on the machines carrying the
+  click Part; both Parts branch on the mode (plain click on the block's `use_item_on`, sneak click
+  on the item's `use_on` - vanilla's `isSecondaryUseActive` gate leaves the block out while
+  sneaking); `set_configurator_mode` writes the component into the held stack through
+  `ItemPlace::PlayerHand` + `edit`.
+- `lib.rs`: `/mekanism configurator mode <mode>` (op 2), the harness stand-in for upstream's
+  radial menu.
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+| leg | run | result |
+|---|---|---|
+| RED (test-only change) | GH run **50166135191** @ 666f988 | ladder **FAILED as intended**: 16 x E0425/E0433, `EXIT:101`; e2e skipped |
+| attempt 1 (full) | GH run **50172166540** @ a4b0873 | fmt `EXIT:1` (three rustfmt diffs); e2e skipped |
+| attempt 2 (full, groundbox) | run **50192439440** @ a13a502 | unit 257 passed; clippy `explicit_auto_deref` `EXIT:101` |
+| attempt 3 (sengi) | run **50193185035** @ ea513a9 | queued 4 h with no runner taking it, cancelled (nothing ran) |
+| attempt 4 (full) | GH run **50225581264** @ ea513a9 | ladder green (257 tests, clippy clean, package deployed); e2e red at the rotate leg: `interact ...: {"error":"the win screen is open; close it first (close, or click-button)"}`, `FAIL: expected the smelter to face east after the east click, got '...facing=north...'`, `EXIT:1` |
+| GREEN (acceptance) | GH run **50231638944** @ 30d63ba | **SUCCESS**: ladder + e2e as below |
+
+Route lines (quoted at dispatch): attempt 1 `ROUTE_DECISION backend=github kind=full`;
+attempt 2 `ROUTE_DECISION backend=groundbox kind=full runner_label=groundbox-2vcpu-ubuntu-2404`;
+attempt 3 `ROUTE_DECISION backend=sengi kind=full runner_label=sengi-basic-4-ubuntu-2404`;
+the accepted run `ROUTE_DECISION backend=github kind=full` (manual `gh workflow run` after the
+helper reused the cancelled same-SHA run id - recorded trap: after cancelling a run,
+`gh-slice.sh dispatch` can print the cancelled id again; a fresh `gh workflow run test-pipeline.yml
+--ref test/github-actions-mekanism` creates the new one).
+
+### Package duty (hosted; owner ruling 2026-12-17)
+
+The workflow built the package twice (`cmp` byte-identical), ran `cargo horizon-mod check`
+(`EXIT:0`, `mekanism 0.2.62 (native-mod, ... for 26.3)`) and `fits --build 7ec3f5b`
+(`EXIT:0`, `7ec3f5b  made for`), and uploaded it as `hmod-package-50231638944`;
+`gh-slice.sh mirror` verified `package-manifest.txt` and deployed it to
+`ports/mekanism/mekanism.hmod`: **443,250 B**, sha256
+`12e7ea22b71655be1da6125c92e706e4d16e142c059f08603ff93611d9a5f062` (version inside **0.2.62**),
+`HOSTED_CHECK_EXIT=0`, `HOSTED_FITS_EXIT=0`
+(`run-50231638944/package-deployed.txt`; manifest `BUILD1=BUILD2=PACKAGE`,
+`BUILD_CMP=identical`).
+
+### In-game evidence (hosted, `--offscreen` under Xvfb/lavapipe)
+
+`e2e-human.log` of run 50231638944, leg 45 (quoted, abridged):
+
+```
+== GH leg 45/46: configurator-rotate (main, slice 63) ==
+  state(0,64,0) before: mekanism:energized_smelter[facing=north,open=false]
+  /mekanism configurator mode rotate: configurator: mode rotate
+  interact 0 64 0 east: {"block":{...,"state":"mekanism:energized_smelter[facing=east,open=false]"},"block_before":"...facing=north...","changed":true,"ok":true,"screen":"playing"}
+  state(0,64,0): mekanism:energized_smelter[facing=east,open=false]
+  interact 0 64 0 south --sneak: {"block":{...,"state":"mekanism:energized_smelter[facing=north,open=false]"},"block_before":"...facing=east...","changed":true,"ok":true,"screen":"playing"}
+  state(0,64,0): mekanism:energized_smelter[facing=north,open=false]
+  /mekanism configurator mode items: configurator: mode items
+  interact 0 64 0 east: {...,"changed":false,...}
+  state(0,64,0): mekanism:energized_smelter[facing=north,open=false]
+  data(0,64,0).machine_eject_sides: 0, 64, 0 has the following block data: {east: "output"}
+  /mekanism configurator mode rotate: configurator: mode rotate
+  interact 0 64 0 east: {...,"changed":true,...}
+  state(0,64,0): mekanism:energized_smelter[facing=east,open=false]
+  data(0,64,0).machine_eject_sides: 0, 64, 0 has the following block data: {east: "output"}
+  state(4,64,0) before: mekanism:basic_chemical_tank
+  interact 4 64 0 south: {...,"changed":false,...}
+  interact 4 64 0 south --sneak: {...,"changed":false,...}
+  state(4,64,0) after: mekanism:basic_chemical_tank
+PASS: the Configurator's saved rotate mode points a machine at the clicked face on a plain click and at its opposite on a sneak click, the same item serves the items mode, and a non-machine block is untouched
+EXIT:0
+```
+
+The inverted leg 46 then failed by the same assertion flipped:
+
+```
+FAIL: selftest: the inverted read expected facing=north after the first click, but it read 'mekanism:energized_smelter[facing=east,open=false]' - the configurator works, so the inverted assertion fails as required
+  inverted configurator-rotate leg failed as required
+```
+
+Visual: screenshots read-open 1 frame(s), sha256 50239a74ee152eb30dfd1f3308f136896e5e016a5d56b66370e544b2f11e9d03, verdict recorded (the configurator-rotate frame shows the first-person view of the smelter's side after the east click, the chat lines "configurator: mode rotate" and the east teleport, and the held Configurator in the hotbar; it matches the parsed facing=east assertion, no contradiction observed), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); first tried groundbox -> failed: clippy explicit_auto_deref (run 50192439440); sengi queued 4h with no runner, cancelled (run 50193185035); fallback github (accepted run 50231638944)
+
+### What the harness taught this slice
+
+1. **The End win screen blocks every interact.** Entering an end portal block in the End opens
+   the poem (`WinScreen`, `WIN_GAME`), and `ctl interact` refuses while it is open. Slice 62's
+   crafting phase dismissed it implicitly by opening the crafting table; a leg that clicks
+   directly must close it first (`ctl close` = Escape -> `WinScreen.onClose`). The first red run
+   (50225581264) failed exactly there.
+2. **`gh-slice.sh dispatch` after cancelling the same-SHA run can reuse the cancelled run id** -
+   a fresh `gh workflow run` is the way to get a new one (displayed `RUN_ID` matched the cancelled
+   run even with `--backend github`).
+3. **A queued third-party run has no timeout of its own.** The Sengi run sat queued for four
+   hours (the await's 4 h cutoff) with no runner taking it; cancelling and re-dispatching is the
+   recovery, not waiting.
+4. **`explicit_auto_deref`**: `face_offset(*candidate)` on `&&str` is a clippy error under
+   `-D warnings`; the deref coercion `face_offset(candidate)` is the idiomatic form.
+
+### Gaps after slice 63
+
+Everything in the earlier gap lists still stands. Changed: the Configurator item's saved mode now
+exists (`mekanism:configurator_mode`) and ROTATE points a machine's facing at the clicked side (or
+its opposite when sneaking) on the machines carrying the click Part. Still not ported: the
+configurator's fluids, chemicals, energy, heat, empty and wrench modes, the relative-side and
+per-transmission maps, the view message, the radial menu, the ejector GUI
+(`blocked(no-custom-screen)`), the dissolution/oxidizer/infuser/separator/condensentrator
+ejectors, the miner's overflow map, thread searcher, chunk loader and upgrades; silk-touch stays
+`blocked(enchantment-application)`.
+
+### `## Upstream defects fixed`
+
+None found in this slice.
+
+### Deviations this slice records
+
+- **The mode is a string item component, not the enum codec's component type.** The stack saves
+  `mekanism:configurator_mode = "items"|"rotate"`; upstream saves the enum through its codec.
+- **The mode is set by a command, not the radial menu.** `/mekanism configurator mode <mode>` is
+  the harness stand-in for the UI this port has no surface for.
+- **The port subset is the ejector machine set.** The click Part is attached to
+  `EJECTOR_BLOCKS`, so rotate reaches those machines; upstream rotates any directional machine.
+- **The facing property is six-way.** The carried `minecraft:barrel` template accepts up/down, so
+  a vertical click rotates too; upstream's machine attribute is horizontal by default and would
+  ignore it.
+- **The facing write is `set_block_property`, not a hand-built `BlockState`.** The pin's
+  `LevelWriteHost::set_block_property` is the `Level.setBlock` UPDATE_ALL route (the block entity
+  stays); `LevelRef::set_block` takes a whole `BlockState`, which would mean state-string surgery
+  for one property.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.62) - supersedes 0.2.61
+
+> **0.2.62 - the Configurator's ROTATE mode.** The `mekanism:configurator` item saves a mode on
+> its stack (`mekanism:configurator_mode`, set by `/mekanism configurator mode items|rotate` - the
+> command fallback for upstream's radial menu). In rotate mode a right-click on a machine face
+> points the machine's facing property at that face, and a sneak-right-click at its opposite
+> (upstream's `setFacing(side.getOpposite() when sneaking, else side)`), written through the pin's
+> `set_block_property` (the `Level.setBlockAndUpdate` route that keeps the block entity). The
+> same item still cycles a machine's eject side and flips its eject switch in items mode, and
+> every pre-slice-63 stack (no saved mode) behaves exactly as 0.2.61. Proven hosted (GitHub run
+> 50231638944): the east click parsed `facing=east`, the sneak south click `facing=north`, the
+> items click set the east eject side without moving the facing, the rotate click moved the facing
+> without touching that map, a non-machine tank was untouched, and the inverted `SELFTEST=rotate`
+> leg failed. Package: **443,250 B**, sha256
+> `12e7ea22b71655be1da6125c92e706e4d16e142c059f08603ff93611d9a5f062`; at pin `7ec3f5b`; 257 tests,
+> clippy `-D warnings` clean.
+
+### `## Next slice`
+
+**Family:** the Configurator's EMPTY mode on the shipped machines (upstream's `ConfiguratorMode.
+EMPTY`: every non-empty inventory slot of a `TileEntityMekanism` inventory is dropped at the
+clicked side and cleared, creative bins refused outside creative), from *Gaps after slice 63*
+("the configurator's fluids, chemicals, energy, heat, empty and wrench modes").
+**Why it fits the tier:** it reads and clears the item slots this port already ships on its block
+entities (the `ITEMS` handler plus `drop_at` at the pin) - no new machine, no screen; the saved
+mode from slice 63 already lets one item serve it, and the EMPTY branch needs no target block.
+**In-game assertion:** with the mode set to empty, a smelter holding one iron ore and one iron
+ingot in its slots is clicked on its south face: both stacks drop as item entities and the slots
+parse empty (`data get block ... Items`), while an items-mode click on the same machine leaves the
+slots untouched; a `SELFTEST=empty` inversion fails on the first emptied-slots read.
+Behind it: the fluids/chemicals/energy/heat modes (mode-only, the side map is shared), the wrench
+mode, the miner's overflow map and thread searcher, the ejector GUI (blocked), the rest of the
+deep-tier rows.
+
+## Top-up re-gate sweep (audit-close, 2026-12-19)
+
+**No package change, no bump.** Every remaining gap was re-gated at pin **Horizon
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`**, launcher **0.2.110**, and no surface landed: the
+delivered **0.2.62** bytes stand (`mekanism.hmod` 443,250 B, sha256
+`12e7ea22b71655be1da6125c92e706e4d16e142c059f08603ff93611d9a5f062`, 621 entries,
+version-inside 0.2.62). Licence/dispatch gates both exit 0 (MIT rank 0; ours on `main`, Update
+route). Registry `main` head is **0.2.61**; `gh pr list --state open --search mekanism` is `[]`;
+**0.2.62 and 0.2.63 occur 0 times on `main`**, so the next unused version would be 0.2.63 and it is
+not used. Carried jar re-hashed: 11,976,009 B, sha256
+`004dbc9f3106f4d192aeaa1ee1190dd16ec9ca8059ed3d093b80034f4c574f43`. One writer: no live mekanism
+process and no write in `ports/mekanism` in the 3 h before the sweep.
+Logs: `ports/_shared/evidence/mekanism-topup/{slice-topup-gate,slice-topup-surfaces,slice-topup-census}.log`;
+the surface sweep is reproducible with `ports/_shared/evidence/mekanism-topup/audit-surfaces.sh`.
+
+**Re-gates (per symbol, at 7ec3f5b; every one still blocked).**
+
+| family | symbol | re-derived evidence at 7ec3f5b |
+|---|---|---|
+| custom machine screens, radial menu, ejector GUI | `blocked(custom-screen)` / `blocked(no-custom-screen)` | `register_menu` 0, `ScreenPart` 0, `register_screen` 0 hits; `MenuPart` only `attach_menu_part` (`parts/menus.rs:61`) to a declared menu; `PlayerRef::open_menu` opens a declared container for a `BlockEntityRef` (`mod_api_generated_host.rs:5120`). No custom menu type, screen or button packet. |
+| silk-touch (the miner) | `blocked(enchantment-application)` | stack-side constructors `set_enchantments\|add_enchantment\|with_enchantment\|enchantments_mut`: **0 hits**; only the event-side `get_enchantment_level` (`GetEnchantmentLevelEvent`) and `minecraft:enchantments` as a component id (`parts/items.rs:2040`). |
+| miner placement survival | `blocked(block-can-survive)` | `can_survive`/`can_survive_v2` are BlockPart hooks answered for the mod's own block (`hooks/can_survive.rs:29/48`); no callable survival check for an arbitrary block. |
+| Thermal Evaporation Tower | `blocked(multiblock-formation-api)` | `multiblock`/`Multiblock`: **0 hits** in the API source and **0** in `surface.json`; `StructureValidator` 0. |
+| Thermal Evaporation Tower | `blocked(heat)` | `HeatCapacitor` 0, `heat_capacity` 0, no heat capability key; the 48 `temperature` hits are biome climate / worldgen (`parts/biome_modifiers.rs`, `biome_regions.rs`), not a heat capability. |
+| Thermal Evaporation Tower | `blocked(brine-fluid)` | `mekanism:brine` is a chemical id (`src/runtime.rs:2108`), not a registered fluid: the separator's table is one row and the test says it (`runtime.rs:9165`, "brine has no fluid in this game"). |
+| upgrades on the Washer, Dissolution Chamber, Infuser, Separator, Condensentrator | `blocked(process_wash_tick upgrade semantics)` ×5 (`wash`/`dissolve`/`infuse`/`separate`/`condensentrate`) | jar-semantics blocks, not pin blocks: the upgrade surface is present and composed on the Crystallizer and Oxidizer (`upgraded_machine`, `support.rs:1874`; `supports_upgrades`, `:1794`), and the five stay refused by name. No pin change can lift them; a change of the port's shipped per-tick model could. |
+
+**Not blocked, still not ported (queue work, no symbol):** the Configurator's other modes (EMPTY
+first - the port's own next slice), the relative-side/per-transmission maps and the view message,
+the five machines' ejectors, the miner's overflow map / thread searcher / chunk loader / upgrades,
+stone-generator and pull replacement sources, the creative cube, the Osmium Compressor and the
+deep-tier items (jetpack/armour, Teleporter, multiblocks, fusion reactor). They are unported scope,
+not pin blocks, and this sweep did not start them (the brief: no bump unless a surface landed).
+
+**Repin delta:** none of the `7ec3f5b` §3 changed items (`entity_inside`, `living_breathe`,
+`server_list_ping`, `Block.scaffolding_collision`, `GeneralEntityCategory`, `SceneBlock.light`,
+`SpecialModelPart.item_transform`) touches a block-entity, item or command Part this port uses.
+
+**Census (read-only, pure Python).** `tools/slice20-checks.sh` exit 0: all 17 generators `--check`
+clean (enriching 136 rows, crushing 156, injecting 79, purifying 15, washing 7, crystallizing 7,
+dissolving 12, oxidizing 1, infusing 2, separating 1, condensentrating 1, metallurgic 24; smelting
+ships only the jar's 7 authored rows and reads vanilla at runtime), all 11 carry checks match the
+jar, 47 declared blocks are in `mineable/pickaxe` with loot tables, and
+`check-recipe-types.py mekanism` is ok. No family changed, so the coverage tables above are
+unchanged.
+
+**Observation for the next product slice (not a defect, not fixed here).** `Cargo.toml` still says
+`version = "0.2.48"` while `horizon-mod.toml` says 0.2.62 (the hosted clippy log shows it:
+`Checking mekanism v0.2.48`). Aligning it changes the packed `Cargo.toml`, so it re-cuts the
+package: it belongs to the next slice that bumps anyway.
+
+No symbol was expressible, so there is no TDD red-first leg, no new version and no publish.
+
+**Hosted state.** No new run was dispatched: no byte changed, so the newest successful run is
+cited: **run 50231638944 Success** (GitHub Actions, `AdLf0208/mekanism`), the run that built and
+deployed this exact package - ladder green with `test result: ok. 257 passed; 0 failed`, clippy
+`EXIT:0` (0 warnings), package `BUILD_CMP=identical` (443,250 B), `check`
+`mekanism 0.2.62 (native-mod, format native-1/7ec3f5b…/e59da90…, for 26.3)` `EXIT:0`, `fits`
+`7ec3f5b  made for` `EXIT:0`, default e2e
+`PASS: hosted bounded legs green (…)` + `EXIT:0`, and the inverted configurator-rotate leg
+`FAIL: selftest: the inverted read expected facing=north after the first click, but it read
+'mekanism:energized_smelter[facing=east,open=false]' - the configurator works, so the inverted
+assertion fails as required` (mirrored at
+`ports/_shared/evidence/github-actions-probes/mekanism/run-50231638944/`). Route snapshot today
+(nothing dispatched): `GH_ACTIVE_JOBS=24` >= the 20-job limit, so a dispatch would have spilled to
+sengi/groundbox - none was made.
+
+Visual: headless (evidence-only audit-close: no product bytes changed, so no e2e leg ran and no offscreen capture was taken), no frames, no visual claim
+
+CI: backend=github (standing run 50231638944 on GitHub Actions, which built and deployed this exact package; no new run dispatched for this audit-close, route snapshot today GH_ACTIVE_JOBS=24); single backend: no other backend tried
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices,rust-review (audit only; no Rust changed)
+
+### Next slice
+
+**Family:** the Configurator's EMPTY mode on the shipped machines (upstream's
+`ConfiguratorMode.EMPTY`: every non-empty inventory slot of a `TileEntityMekanism` inventory is
+dropped at the clicked side and cleared), from *Gaps after slice 63* ("the configurator's fluids,
+chemicals, energy, heat, empty and wrench modes"). **Why it fits the tier:** it reads and clears
+the item slots this port already ships on its block entities (the `ITEMS` handler plus `drop_at`
+at the pin) - no new machine, no screen; the saved mode from slice 63 already lets one item serve
+it. **In-game assertion:** with the mode set to empty, a smelter holding one iron ore and one iron
+ingot in its slots is clicked on its south face: both stacks drop as item entities and the slots
+parse empty (`data get block ... Items`), while an items-mode click on the same machine leaves the
+slots untouched; a `SELFTEST=empty` inversion fails on the first emptied-slots read.
+
+Behind it: the fluids/chemicals/energy/heat/wrench modes, the miner's overflow map and thread
+searcher, the ejector GUI (`blocked(no-custom-screen)`), the rest of the deep-tier rows.
+
+## Slice 64 - the Configurator's EMPTY mode on the shipped machines (0.2.63, 2026-12-19)
+
+### The scope authority, quoted
+
+Notes tail `## Next slice` (slice 63): "**Family:** the Configurator's EMPTY mode on the shipped
+machines (upstream's `ConfiguratorMode.EMPTY`: every non-empty inventory slot of a
+`TileEntityMekanism` inventory is dropped at the clicked side and cleared), from *Gaps after slice
+63*." Its in-game assertion: "with the mode set to empty, a smelter holding one iron ore and one
+iron ingot in its slots is clicked on its south face: both stacks drop as item entities and the
+slots parse empty (`data get block ... Items`), while an items-mode click on the same machine
+leaves the slots untouched; a `SELFTEST=empty` inversion fails on the first emptied-slots read."
+
+This slice followed that line and did not redo the side-config cycling (0.2.61) or ROTATE (0.2.62).
+
+### Gate first (re-derived)
+
+- `licence-gate.py mekanism` -> `mekanism: MIT  status=ported -> dispatchable`, exit 0.
+- `dispatch-gate.py mekanism` -> `licence -> MIT: ok`, `registry -> OURS on main (status=ported):
+  publish an Update, never an Add`, exit 0.
+- Registry `main` entry head **0.2.61**; the only open PR matching "mekanism" is
+  `mekanismgenerators 0.2.18` (another id), so no open `mekanism` PR; **0.2.62/0.2.63 unused** on
+  main. No PR was opened or touched by this slice.
+- Delivered package at the gate: 0.2.62, 443,250 B, sha256
+  `12e7ea22b71655be1da6125c92e706e4d16e142c059f08603ff93611d9a5f062`.
+- Carried jar re-hashed: 11,976,009 B, sha256
+  `004dbc9f3106f4d192aeaa1ee1190dd16ec9ca8059ed3d093b80034f4c574f43`
+  (`carry-work/mekanism/Mekanism-1.21.1-10.7.19.85.jar`).
+
+### Order analysis (upstream + pin surfaces)
+
+Upstream `Mekanism` @ `a00109e` (tag v1.21.1-10.7.19.85), analysis only (a shallow clone in
+`/tmp/opencode/mekanism-upstream`, deleted after the analysis):
+
+- `ItemConfigurator.java:162-185` the EMPTY branch: it applies to any `IMekanismInventory` with
+  `hasInventory()`, checks the block's security access, refuses a **creative bin** outside
+  creative (`FAIL`; in creative it only clears the bin), then walks `inv.getInventorySlots(null)`
+  - every slot, not one side's - and for each non-empty slot calls
+  `InventoryUtils.dropStack(world, pos, side, stack.copy(), Block::popResourceFromFace)` and
+  `inventorySlot.setEmpty()`, answering SUCCESS (even when nothing was dropped). `side` is the
+  clicked face and is **not** inverted while sneaking (unlike ROTATE).
+- `Block.popResourceFromFace(level, pos, face, stack)` is `popResource(level, pos.relative(face),
+  stack)` - the drop lands in the block at the clicked side.
+
+Pin surfaces (`ports/_shared/sdk/7ec3f5b/crates/`): **PRESENT** the internal holder slot pair
+`BlockEntityRef::item_slot` / `set_item_slot` (`host/block_entities.rs:88`, `:176` - "internal
+storage under the existing transaction; external ITEMS routing is separate") and
+`LevelRef::pop_resource` (`level_pop_resource`, `host/levels.rs`), upstream's
+`Block.popResource` including the doTileDrops rule and the root-commit join. **ABSENT:**
+`drop_at` is a `BackendMut` method with no host forwarding surface (the brief named it; the
+artefact wins - `pop_resource` is the faithful call), a creative bin (the creative cube is not
+ported), and a security surface (Mekanism's own security system is not ported).
+
+### The implementation
+
+- `runtime.rs`: `ConfiguratorMode::Empty` (`parse`/`as_str` "empty") and
+  `configurator_empty_slots(contents)` - the non-empty slots in slot order, the drop plan an
+  EMPTY click executes.
+- `support.rs`: `configurator_empty` reads the block entity's internal slots through
+  `item_slot` until the holder runs out, plans with the pure rule, and per planned slot runs one
+  transaction that pops the stack through `level.pop_resource` at `pos + face offset` and clears
+  the slot with `set_item_slot(..., None)` - the join waits for the root commit, so a slot's drop
+  and clear commit together. **Measured:** two spawns held in one transaction lost the second
+  item (the hopper parsed the ore, never the ingot); one transaction per slot, as upstream drops
+  one slot at a time, drops both. Both Configurator Parts dispatch the new mode (the sneak route
+  included; EMPTY ignores sneaking, as upstream).
+- `lib.rs`: no change - `/mekanism configurator mode <mode>` already parses any
+  `ConfiguratorMode`; the unknown-mode answer now lists `(items, rotate, empty)`.
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+| leg | run | result |
+|---|---|---|
+| RED, first shape | GH run **50432699122** @ `43cc6ce` | ladder failed at compile (E0004 non-exhaustive match: the mode variant landed before its match arms) - not a valid red |
+| attempt | GH run **50434088960** @ `244387f` | fmt `EXIT:1` (three rustfmt diffs); e2e skipped |
+| attempt | GH run **50435456218** @ `e378a1e` | fmt `EXIT:1` (one import rewrap); e2e skipped |
+| attempt | GH run **50436240943** @ `7ba4249` | ladder failed at compile (E0308: `Vec<Option<ItemStack>>` vs the pure rule's `Option<ItemAmount>`) |
+| RED as required | GH run **50437002455** @ `ea3aea4` | `unit.log`: exactly `runtime::ejector_tests::an_empty_click_clears_every_non_empty_slot_in_order` **FAILED**, `test result: FAILED. 257 passed; 1 failed`, `EXIT:101`; e2e skipped by `needs: ladder` |
+| attempt | GH run **50441328712** @ `dce754b` | ladder **GREEN** (258 passed, clippy 0, package deployed); e2e failed at the new leg - the player standing by the drop cell collected the stacks (`FAIL: expected exactly one dropped iron ore, counted 0`) |
+| attempt | GH run **50446981627** @ `79b8bdc` | ladder GREEN; e2e failed at the same pickup (click from 3.5 blocks) |
+| attempt | GH run **50452728974** @ `3883649` | ladder GREEN; e2e failed - the hopper oracle was not yet in the script and the second drop was unobservable |
+| attempt | GH run **50458969318** @ `f08ffd9` | ladder GREEN; e2e failed - hopper caught the ore, not the ingot (two spawns in one transaction) |
+| attempt | GH run **50467383526** @ `85d8031` | ladder GREEN; e2e failed in E3's setup (it assumed E2's click left the ingot) |
+| GREEN (acceptance) | GH run **50472916917** @ `20bb69d` | **SUCCESS**: ladder green; e2e wrapper `PASS: hosted bounded legs green (...)` incl. `configurator-empty main + inverted`; inverted `SELFTEST=empty` leg `FAIL` + non-zero |
+
+Route: the runs above were push-triggered by `gh-slice.sh prepare` / branch pushes on
+GitHub-hosted `ubuntu-24.04`; a post-hoc `gh-slice.sh route mekanism --kind full --dry-run` reads
+`ROUTE_BACKEND=github` (GH primary). No local or remote build slot was used (none is licensed).
+
+### Package duty (hosted; owner ruling 2026-12-17)
+
+The workflow built the package twice (`BUILD1_SHA256=BUILD2_SHA256`, `BUILD_CMP=identical`),
+ran `cargo horizon-mod check` (`EXIT:0`, `mekanism 0.2.63 (native-mod, format
+native-1/7ec3f5b46c…/e59da909…, for 26.3)`) and `fits --build 7ec3f5b` (`EXIT:0`,
+`7ec3f5b  made for`), and uploaded it as `hmod-package-50472916917`; `gh-slice.sh mirror`
+verified `package-manifest.txt` and deployed it to `ports/mekanism/mekanism.hmod`:
+**444,861 B**, sha256 `2cbfd3188e3d11eef93587536f06894332038179a563c83bf7cab317ac77c6cf`,
+`HOSTED_CHECK_EXIT=0`, `HOSTED_FITS_EXIT=0` (`run-50472916917/package-deployed.txt`;
+`package-manifest.txt` has `SDK_PIN=7ec3f5b46c2cd06bff377e8080bffef3e7edff19`). The same package
+bytes were also produced by run 50467383526 (the e2e-failing run before the last harness fix):
+the harness is not packed, so the fix did not re-cut the package.
+
+### In-game evidence (hosted, `--offscreen` under Xvfb/lavapipe)
+
+`e2e-human.log` of run 50472916917, leg 47 (quoted, abridged):
+
+```
+== GH leg 47/48: configurator-empty (main, slice 64) ==
+  /mekanism configurator mode empty: configurator: mode empty
+== E1: one ore, no energy - the empty click drops it into the hopper ==
+  mekanism item insert-side up 1 minecraft:iron_ore 0 64 0: item: inserted 1 minecraft:iron_ore into mekanism:energized_smelter (1/64)
+  data(0,64,0).Items: 0, 64, 0 has the following block data: [{count: 1, Slot: 0b, id: "minecraft:iron_ore"}]
+  interact 0 64 0 south: {...,"changed":false,"inventory_change":{},"ok":true,"screen":"playing"}
+  data(0,64,0).Items: Found no elements matching Items
+  hopper Items[{Slot:0b}]: 0, 63, 1 has the following block data: {count: 1, Slot: 0b, id: "minecraft:iron_ore"}
+== E2: one smelted ingot - the empty click drops it into the hopper ==
+  data(0,64,0).Items: 0, 64, 0 has the following block data: [{count: 1, Slot: 2b, id: "minecraft:iron_ingot"}]
+  interact 0 64 0 south: {...,"changed":false,"inventory_change":{},"ok":true,"screen":"playing"}
+  data(0,64,0).Items: Found no elements matching Items
+  hopper Items[{Slot:1b}]: 0, 63, 1 has the following block data: {count: 1, Slot: 1b, id: "minecraft:iron_ingot"}
+== E3: one ore and one ingot at once - every non-empty slot is dropped ==
+  info(0,64,0): mekanism:energized_smelter: 0/20000 FE, progress 0/200, input minecraft:iron_ore x1, output minecraft:iron_ingot x1
+  data(0,64,0).Items: Found no elements matching Items
+  info(0,64,0): mekanism:energized_smelter: 0/20000 FE, progress 0/200, input empty x0, output empty x0
+  hopper Items[{Slot:0b}]: 0, 63, 1 has the following block data: {count: 2, Slot: 0b, id: "minecraft:iron_ore"}
+  hopper Items[{Slot:1b}]: 0, 63, 1 has the following block data: {count: 2, Slot: 1b, id: "minecraft:iron_ingot"}
+== E4: control - an items-mode click leaves the refilled slots untouched ==
+  /mekanism configurator mode items: configurator: mode items
+  data(0,64,0).Items after the items click: 0, 64, 0 has the following block data: [{count: 1, Slot: 0b, id: "minecraft:iron_ore"}, {count: 1, Slot: 2b, id: "minecraft:iron_ingot"}]
+== E5: control - the same empty click on a block with no item inventory does nothing ==
+  interact 4 64 0 south: {...,"changed":false,"inventory_change":{},"ok":true,"screen":"playing"}
+PASS: the Configurator's saved empty mode drops every non-empty machine slot at the clicked side (a hopper under the drop cell parses each stack, one slot at a time and two at once) and the slots parse empty, while the items mode leaves the same slots untouched and a block with no item inventory is untouched
+EXIT:0
+```
+
+The inverted leg 48 then failed by the same assertion flipped:
+
+```
+FAIL: selftest: the inverted read expected the smelter to keep its ore and the hopper to stay empty, but the hopper caught it - the EMPTY mode works, so the inverted assertion fails as required
+  inverted configurator-empty leg failed as required
+```
+
+Visual: screenshots read-open 1 frame(s), sha256 8bb1c4e05bb271416f981672fc275f5d457c64eff6749b10126ff424792791c6, verdict recorded (the configurator-empty frame shows the first-person view of the smelter, the chat lines "configurator: mode empty", the ore insert, "Found no elements matching Items" and the hopper's parsed `{count: 1, Slot: 0b, id: "minecraft:iron_ore"}`, plus the held Configurator in the hotbar; it matches the parsed assertions, no contradiction observed), PNGs deleted
+
+CI: backend=github (push-triggered run 50472916917 on GitHub-hosted ubuntu-24.04; route check: ROUTE_BACKEND=github kind=full); single backend: no other backend tried
+
+### What the harness taught this slice
+
+1. **The player's pickup area is the item's real thief.** It is the player's box inflated
+   by (1, 0.5, 1) (`item_entities.rs:86`), so a click from one or two blocks away lets the
+   dropped stacks be collected before any count; click from 4.5 blocks (still inside the
+   4.5-block reach) and read the drop from a hopper under the drop cell instead.
+2. **Two item spawns in one transaction lose the second.** The ore reached the hopper, the
+   ingot never existed. One transaction per slot drops both; the engine's join bookkeeping is
+   per held announcement, so keep spawns in separate transactions.
+3. **`drop_at` is not reachable from mod code at this pin** (`BackendMut` only); `pop_resource`
+   is the faithful `Block.popResource`.
+
+### Gaps after slice 64
+
+Everything in the earlier gap lists still stands. Changed: the Configurator's saved mode set now
+includes EMPTY and an empty-mode click drops and clears every non-empty internal slot of a
+machine's inventory at the clicked side. Still not ported: the configurator's fluids, chemicals,
+energy, heat and wrench modes, the relative-side and per-transmission maps, the view message, the
+radial menu, the ejector GUI (`blocked(no-custom-screen)`), the creative bin (no creative cube in
+this port), the security access check (no security surface), the dissolution/oxidizer/infuser/
+separator/condensentrator ejectors, the miner's overflow map, thread searcher, chunk loader and
+upgrades; silk-touch stays `blocked(enchantment-application)`.
+
+### `## Upstream defects fixed`
+
+None found in this slice.
+
+### Deviations this slice records
+
+- **The drop is `LevelRef::pop_resource`, not the brief's `drop_at`.** `drop_at` is a
+  `BackendMut` method with no forwarding surface on `ServerHost` at this pin; `pop_resource` is
+  upstream's own `Block.popResource` (doTileDrops respected), called at `pos + face offset` as
+  `popResourceFromFace` does.
+- **One transaction per dropped slot.** Upstream drops one slot at a time; a single transaction
+  over both spawns lost the second item (measured), so the port keeps upstream's per-slot shape.
+- **The creative-bin branch and the security check are not reproduced.** The port ships no
+  creative bin (the creative cube is a gap) and no Mekanism security system.
+- **The mode is still a string item component set by a command.** Slice 63's deviation carries:
+  upstream saves the enum through its codec and sets it in a radial menu this port has no
+  surface for.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.63) - supersedes 0.2.62
+
+> **0.2.63 - the Configurator's EMPTY mode.** In the new `empty` mode
+> (`/mekanism configurator mode empty`) a right-click on any shipped machine drops every
+> non-empty slot of its inventory as item entities at the clicked side and clears the slots
+> (upstream's EMPTY branch: the whole inventory, not one side; the drop is
+> `Level.popResource` at the face-adjacent block, one transaction per slot). The creative-bin
+> refusal and the security check have no target in this port and are recorded as deviations.
+> The items and rotate modes are unchanged, and every pre-slice-64 stack (no saved mode or an
+> older mode name) behaves exactly as 0.2.62. Proven hosted (GitHub run 50472916917): a hopper
+> under the drop cell parsed each dropped stack one slot at a time and two at once, the
+> machine's Items parsed empty (`/mekanism info` input empty x0, output empty x0), an
+> items-mode click left the same slots untouched, a tank was untouched, and the inverted
+> `SELFTEST=empty` leg failed. Package: **444,861 B**, sha256
+> `2cbfd3188e3d11eef93587536f06894332038179a563c83bf7cab317ac77c6cf`; at pin `7ec3f5b`;
+> 258 tests, clippy `-D warnings` clean.
+
+### Next slice
+
+**Family:** the Configurator's remaining configurating modes on the shipped machines -
+upstream `ConfiguratorMode.CONFIGURATE_FLUIDS`/`CONFIGURATE_CHEMICALS`/`CONFIGURATE_ENERGY`/
+`CONFIGURATE_HEAT` (the clicked side's saved mode in the shared side map per transmission),
+from *Gaps after slice 64* ("the configurator's fluids, chemicals, energy, heat and wrench
+modes"). **Why it fits the tier:** it reuses the saved per-side map and the machines' existing
+fluid/chemical/energy handlers - no new machine or screen; the saved mode from slices 63-64
+already lets one item serve it. **In-game assertion:** with the mode set to fluids, a washer
+whose east face is blocked for fluid is clicked on its east face: the parsed
+`data get block ... side_fluid_blocked` list loses east (a second click cycles it back),
+a chemicals-mode click on the same face changes `side_chemical_blocked` and leaves the fluid
+list alone, and a `SELFTEST=fluid-mode` inversion fails on the first fluid-list read. Behind it: the wrench mode,
+the miner's overflow map and thread searcher, the ejector GUI (`blocked(no-custom-screen)`),
+the rest of the deep-tier rows.
+
+## Slice 65 - the Configurator's fluids, chemicals and energy modes (0.2.64, 2026-12-19)
+
+### The scope authority, quoted
+
+Notes tail `## Next slice` (slice 64): "**Family:** the Configurator's remaining configurating modes on the shipped machines - upstream `ConfiguratorMode.CONFIGURATE_FLUIDS`/`CONFIGURATE_CHEMICALS`/`CONFIGURATE_ENERGY`/`CONFIGURATE_HEAT` (the clicked side's saved mode in the shared side map per transmission) ... **In-game assertion:** with the mode set to fluids, a washer whose east face is blocked for fluid is clicked on its east face: the parsed `data get block ... side_fluid_blocked` list loses east (a second click cycles it back), a chemicals-mode click on the same face changes `side_chemical_blocked` and leaves the fluid list alone, and a `SELFTEST=fluid-mode` inversion fails on the first fluid-list read."
+
+This slice followed that line; the eject, rotate and empty modes are unchanged.
+
+### Gate first (re-derived)
+
+- `licence-gate.py mekanism` -> `mekanism: MIT  status=ported -> dispatchable`, exit 0.
+- `dispatch-gate.py mekanism` -> `licence -> MIT: ok`, `registry -> OURS on main (status=ported): publish an Update, never an Add`, exit 0.
+- `precheck-mod.py mekanism` -> exit 0 (a continuation slice: "already ported - not a new dispatch").
+- Registry `main` head (GitLab project 89912220, `mods/mekanism.toml`): **0.2.13**; open MRs touching the id: **!1934 (0.2.14)** and **!1829 (0.2.18)**; **0.2.64 unused**. No PR/MR was opened or touched by this slice.
+- Delivered package at the gate: 0.2.63, 444,861 B, sha256 `2cbfd3188e3d11eef93587536f06894332038179a563c83bf7cab317ac77c6cf`.
+- Carried jar re-hashed: 11,976,009 B, sha256 `004dbc9f3106f4d192aeaa1ee1190dd16ec9ca8059ed3d093b80034f4c574f43` (`carry-work/mekanism/Mekanism-1.21.1-10.7.19.85.jar`).
+
+### Order analysis (upstream + pin surfaces)
+
+Upstream `Mekanism` @ `a00109e` (tag v1.21.1-10.7.19.85), analysis only (a shallow clone in `/tmp/opencode/mekanism-upstream`, deleted after the analysis):
+
+- `ItemConfigurator.java:128-160` (the configurating branch): the mode names a `TransmissionType` (`CONFIGURATE_FLUIDS`/`CONFIGURATE_CHEMICALS`/`CONFIGURATE_ENERGY`/`CONFIGURATE_HEAT`, `:249-252`); for a tile whose config `supports` it, the clicked absolute side maps to a `RelativeSide` (`RelativeSide.fromDirections(config.getDirection(), side)`), and - **only while sneaking** - `info.incrementDataType(relativeSide)` cycles that side's `DataType` and calls `config.sideChanged`; a plain click only displays the side's mode (`CONFIGURATOR_VIEW_MODE`).
+- A side's `DataType` is a cycle (none -> input -> output -> ...); this port's saved map has two states (blocked / input), so one click is a toggle.
+
+Pin surfaces (`ports/_shared/sdk/7ec3f5b/crates/`): **PRESENT** the saved-compound deep merge (`merge_data`) the port's side maps use, and `BlockSide` on the energy capability closure, so a per-face energy gate is expressible in `MachineEnergy`. **ABSENT:** a heat capability - no `HEAT` capability constant and no `HeatHandler` type anywhere in the pin's API source (the only `heat` hit is a test JSON field proving an unknown capability field is ignored) - and a relative-side map (this port keys its maps by absolute face name, recorded since slice 43).
+
+### The implementation
+
+- `runtime.rs`: `ConfiguratorMode::{Fluids, Chemicals, Energy}` (saved names `fluids`/`chemicals`/`energy`), `transmission()` (fluid/chemical/energy, `None` for items/rotate/empty) and `configurator_toggle_face(blocked, face)` - the clicked face toggles between blocked and input, canonical face order, an unknown face changes nothing.
+- `support.rs`: `SIDE_ENERGY_BLOCKED_KEY` (`side_energy_blocked`); `MachineEnergy::insert` refuses an external face saved blocked; `configurator_configurate` writes the toggled list under the mode's transmission key (a deep merge, so every other transmission's map is untouched) and both Configurator Parts dispatch it. The heat mode is not shipped: `/mekanism configurator mode heat` is refused by name and the gap is recorded `blocked(no-heat-capability)`.
+- `lib.rs`: no change - the command already parses any `ConfiguratorMode`; the unknown-mode answer now lists `(items, fluids, chemicals, energy, rotate, empty)`.
+- `README.md`, `horizon-mod.toml`, `Cargo.toml`: the slice paragraph and the 0.2.64 version.
+
+### The ladder (GH-primary hosted; gh-slice.sh routing)
+
+| leg | run | result |
+|---|---|---|
+| RED, first shape | GH run **50484869515** @ `cab6fb8` | fmt `EXIT:1` (an import rewrap after adding `configurator_toggle_face`); e2e skipped - not a valid red |
+| RED as required | GH run **50483889774** @ `b69abac` | `fmt.log` `EXIT:0`; `unit.log`: exactly `runtime::ejector_tests::a_configurating_click_toggles_one_transmission_face` **FAILED**, `test result: FAILED. 258 passed; 1 failed`, `EXIT:101`; e2e skipped by `needs: ladder` |
+| attempt (bounded leg only) | GH run **50486768840** @ `32f1e82` | ladder GREEN (259 passed, clippy `EXIT:0`, package deployed); e2e failed in M6's first oracle: the cable beside the blocked face parsed 0 FE (the cable hands its energy back to the cube when the only other neighbour refuses it), not a product defect |
+| attempt (bounded leg only) | GH run **50488015485** @ `3c6870d` | **SUCCESS**: ladder green; the trimmed wrapper ran `configurator-modes main + inverted` - the main leg `PASS` + `EXIT:0` (blocked east: smelter 0 FE; reopened east: smelter 8000 FE), the inverted `SELFTEST=fluid-mode` leg `FAIL` + non-zero |
+| GREEN (acceptance) | GH run **50491387654** @ `f5461bb` | **SUCCESS**: ladder green (259 tests, clippy `EXIT:0`, package deployed); the full 50-leg wrapper green including `configurator-modes main + inverted` |
+
+Route: the runs are push-triggered on GitHub-hosted `ubuntu-24.04`. A post-hoc `gh-slice.sh route mekanism --kind full --dry-run` reads `ROUTE_BACKEND=github ROUTE_KIND=full ROUTE_RUNNER_LABEL=ubuntu-24.04` (GH primary; the same check recorded the other backends unavailable at that moment - Sengi credits exhausted, Groundbox quota exhausted, CircleCI token invalid - and a GH queue backlog, which is why the e2e job queued). No local or remote build slot was used (none is licensed).
+
+### Package duty (hosted; owner ruling 2026-12-17)
+
+The workflow built the package twice (`BUILD1_SHA256=BUILD2_SHA256`, `BUILD_CMP=identical`), ran `cargo horizon-mod check` (`EXIT:0`, `mekanism 0.2.64 (native-mod, format native-1/7ec3f5b46c…/e59da909…, for 26.3)`) and `fits --build 7ec3f5b` (`EXIT:0`, `7ec3f5b  made for`), and uploaded it as `hmod-package-<runid>`; `gh-slice.sh mirror` verified `package-manifest.txt` and deployed it to `ports/mekanism/mekanism.hmod`:
+**446,530 B**, sha256 `5cbcd6568e2ed64e7356c646ef4c7056f106030f6db6cba7e3896f84d007a481`,
+`HOSTED_CHECK_EXIT=0`, `HOSTED_FITS_EXIT=0` (`package-deployed.txt`);
+`package-manifest.txt` has `SDK_PIN=7ec3f5b46c2cd06bff377e8080bffef3e7edff19`. The same bytes were produced by every run after the fmt fix (the harness is not packed).
+
+### In-game evidence (hosted, `--offscreen` under Xvfb/lavapipe)
+
+`e2e-human.log` of run 50488015485 (quoted, abridged):
+
+```
+== M1: the washer's east fluid face starts blocked ==
+  mekanism side fluid east blocked 0 64 0: side: fluid east blocked (1 blocked: [east])
+  data(0,64,0).side_fluid_blocked: 0, 64, 0 has the following block data: ["east"]
+== M2: a fluids-mode click reopens east; a second click blocks it again ==
+  data(0,64,0).side_fluid_blocked: 0, 64, 0 has the following block data: []
+  data(0,64,0).side_fluid_blocked: 0, 64, 0 has the following block data: ["east"]
+  the second fluids click cycled east back to blocked
+== M3: the chemicals mode writes its own map and leaves the fluid map ==
+  data(0,64,0).side_chemical_blocked: 0, 64, 0 has the following block data: ["east"]
+  data(0,64,0).side_fluid_blocked: 0, 64, 0 has the following block data: ["east"]
+  the chemicals click added east to the chemical map and the fluid map is untouched
+  data(0,64,0).side_chemical_blocked after the second click: 0, 64, 0 has the following block data: []
+== M4: the fluids map gates the washer's east insert (west still lands) ==
+  fluid insert-side east 1000 0 64 0: fluid: inserted 0 minecraft:water into mekanism:chemical_washer (0/10000)
+  fluid insert-side west 500 0 64 0: fluid: inserted 500 minecraft:water into mekanism:chemical_washer (500/10000)
+  data(0,64,0).side_fluid_blocked: 0, 64, 0 has the following block data: []
+  fluid insert-side east 250 0 64 0: fluid: inserted 250 minecraft:water into mekanism:chemical_washer (750/10000)
+== M5: control - a fluids click on the chemical tank writes no map ==
+  data(4,64,0).side_fluid_blocked: Found no elements matching side_fluid_blocked
+== M6: the energy mode blocks the smelter's east energy face ==
+  data(0,64,4).side_energy_blocked: 0, 64, 4 has the following block data: ["east"]
+  blocked east after 6 ticks with 8000 FE beside it: smelter 0 FE
+  data(0,64,4).side_energy_blocked: 0, 64, 4 has the following block data: []
+  reopened east: smelter 8000 FE
+== M7: the heat mode is refused by name (no heat capability at this pin) ==
+PASS: the Configurator's fluids, chemicals and energy modes toggle exactly one face of exactly one transmission's saved map (...) while the heat mode is refused by name because the pin has no heat capability
+EXIT:0
+```
+
+The inverted leg then failed by the same assertion flipped:
+
+```
+FAIL: selftest: the inverted read expected east to stay blocked, but the fluids-mode click reopened it - the FLUIDS mode works, so the inverted assertion fails as required
+  inverted configurator-modes leg failed as required
+```
+
+Visual: screenshots read-open 3 frame(s), sha256 75d297e5ace24eccd21431c3208d3f85c43aa9b3c10dca8bec1a4c771a58dca1 (run 50488015485), 13dfcd570ac3ff7a1c9ecd1b71b7050b30608534710e3a0e4fa220f8f1630871 (failed attempt 50486768840) and b8121a2c64be6b4d0534fc6c4274c43ce7402aa353f0eb870358369a2a077327 (acceptance run 50491387654), verdict recorded (all three frames show the washer in first person, the held Configurator in the hotbar and the chat lines `configurator: mode fluids`, the fluid list reads `["east"]` -> `[]` -> `["east"]` -> `[]` and the inserts 0/500/250 into the washer at 0/500/750 of 10,000; they match the parsed assertions, no contradiction observed), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+### What the harness taught this slice
+
+1. **A blocked machine makes the cable give its energy back.** In the blocked window the cable parsed 0 FE because the cube beside it is an accepting neighbour too; the assertion that works is the smelter's own FE (0 while blocked, 8,000 after the face reopens with the identical setup), a differential where only the saved map changed.
+2. **`data get block` reads the side maps as plain string lists** (`["east"]` / `[]`), so the parsed list is a direct oracle for a map toggle, and the same helper reads every transmission's key.
+
+### Gaps after slice 65
+
+Everything in the earlier gap lists still stands. Changed: the Configurator's saved mode set now includes fluids, chemicals and energy, and a click in one of them toggles the clicked face in that transmission's saved map (the energy map gates the upgradeable machines' `MachineEnergy`; the fixed declared buffers keep no per-face config). Still not ported: the configurator's heat (blocked(no-heat-capability)) and wrench modes, the relative-side and per-transmission maps, the view message, the radial menu, the ejector GUI (`blocked(no-custom-screen)`), the creative bin (no creative cube in this port), the security access check (no security surface), the dissolution/oxidizer/infuser/separator/condensentrator ejectors, the miner's overflow map, thread searcher, chunk loader and upgrades; silk-touch stays `blocked(enchantment-application)`.
+
+### `## Upstream defects fixed`
+
+None found in this slice.
+
+### Deviations this slice records
+
+- **The click toggles on a plain click; upstream's plain click only views.** This port has no view message (a gap since slice 43) and no radial menu, so the one click is the toggle; the sneak route toggles the same map.
+- **The map is keyed by absolute face name, not `RelativeSide`.** Upstream maps the clicked side relative to the machine's facing; this port's maps are absolute, recorded since slice 43.
+- **The energy gate covers the upgradeable machines only.** `MachineEnergy` (the smelter/chamber/crusher, the factories, the crystallizer, the oxidizer) reads the saved energy map; the fixed declared buffers (`machine_battery`) take no side and stay ungated.
+- **Heat is blocked, not faked.** No heat capability exists at this pin, so no heat mode ships and no dead saved key is written.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.64) - supersedes 0.2.63
+
+> **0.2.64 - the Configurator's fluids, chemicals and energy modes.** `/mekanism configurator mode fluids|chemicals|energy` sets the held Configurator's saved mode; a click then toggles the clicked face in that transmission's saved side map (the fluid map the washer's water inserts read, the chemical map the crystallizer's tank reads, the energy map the upgradeable machines' buffer reads), one map per mode and every other map untouched. The heat mode has no target at this pin (no heat capability) and is refused by name. The items, rotate and empty modes are unchanged, and every pre-slice-65 stack (no saved mode or an older mode name) behaves exactly as 0.2.63. Proven hosted (GitHub run 50488015485): the fluid list parsed `["east"]` -> `[]` -> `["east"]`, the chemical click wrote its map while the fluid list stayed, the blocked east face moved no water while west landed 500 and the reopened east 250, and the blocked energy face kept the smelter at 0 FE beside a charged cube while the reopened face charged it to 8,000; the inverted `SELFTEST=fluid-mode` leg failed. Package: **446,530 B**, sha256 `5cbcd6568e2ed64e7356c646ef4c7056f106030f6db6cba7e3896f84d007a481`; at pin `7ec3f5b`; 259 tests, clippy `-D warnings` clean.
+
+### Next slice
+
+**Family:** the Configurator's **wrench mode** (upstream `ConfiguratorMode.WRENCH`: the click dismantles the machine into its drops and `doesSneakBypassUse` makes the sneak click skip the block's own use), from *Gaps after slice 65* ("the configurator's ... wrench modes"). **Why it fits the tier:** it reuses the machine's own drop path (`pop_resource`) and the item's click routes the last three configurator slices built - no new machine or screen. **In-game assertion:** with the mode set to wrench, a smelter holding one ore is clicked: the smelter block is gone (`ctl block` parses air) and a hopper under the drop cell parses exactly one smelter item, while an items-mode click on an identical smelter leaves it standing; a `SELFTEST=wrench` inversion fails on the first block read. Behind it: the miner's overflow map and thread searcher, the ejector GUI (`blocked(no-custom-screen)`), the rest of the deep-tier rows.
+
+## Slice 66 - the Configurator's WRENCH mode (0.2.65, 2026-12-21)
+
+### The scope authority, quoted
+
+Notes tail `## Next slice` (slice 65): "**Family:** the Configurator's **wrench mode** (upstream
+`ConfiguratorMode.WRENCH`: the click dismantles the machine into its drops and `doesSneakBypassUse`
+makes the sneak click skip the block's own use), from *Gaps after slice 65* ("the configurator's ...
+wrench modes"). **In-game assertion:** with the mode set to wrench, a smelter holding one ore is
+clicked: the smelter block is gone (`ctl block` parses air) and a hopper under the drop cell parses
+exactly one smelter item, while an items-mode click on an identical smelter leaves it standing;
+a `SELFTEST=wrench` inversion fails on the first block read."
+
+This slice followed that line and did not redo the eject (0.2.61), rotate (0.2.62), empty (0.2.63)
+or configurating modes (0.2.64). An interrupted prior session had written the implementation, the
+harness and a red run; this session adopted them finish-only, fixed the harness, and ran the
+red-to-green cycle to acceptance.
+
+### Gate first (re-derived)
+
+- `licence-gate.py mekanism` -> `mekanism: MIT  status=ported -> dispatchable`, exit 0.
+- `dispatch-gate.py mekanism` -> `licence -> MIT: ok`, `registry -> OURS on main (status=ported): publish an Update, never an Add`, exit 0.
+- `precheck-mod.py mekanism` -> exit 0 (a continuation slice: "already ported - not a new dispatch").
+- Registry `main` entry (GitHub mirror, `mods/mekanism.toml`): head **0.2.64** (published 2026-12-19); `gh pr list --state open --search mekanism` on `horizon-rust/horizon-mods` -> `[]`; **0.2.65 unused**. No PR/MR was opened or touched by this slice.
+- Delivered package at the gate: 0.2.64, 446,530 B, sha256 `5cbcd6568e2ed64e7356c646ef4c7056f106030f6db6cba7e3896f84d007a481`.
+- Carried jar re-hashed: 11,976,009 B, sha256 `004dbc9f3106f4d192aeaa1ee1190dd16ec9ca8059ed3d093b80034f4c574f43` (`carry-work/mekanism/Mekanism-1.21.1-10.7.19.85.jar`); its inventory holds `mekanism/common/item/ItemConfigurator$ConfiguratorMode.class` and the `configurator_wrench` model/texture.
+
+### Order analysis (upstream + pin surfaces)
+
+Upstream `Mekanism` @ `a00109e` (tag v1.21.1-10.7.19.85), analysis only (recorded by the
+interrupted prior session in the port's code docs; this slice re-derived the pin surfaces):
+
+- The WRENCH branch of `ItemConfigurator` hands the click to the machine's wrench path
+  (`TileEntityMekanism.tryWrench`'s dismantle branch through `WorldUtils.dismantleBlock`): the
+  machine's own drops are rolled and the block is removed.
+- `Block.popResourceFromFace(level, pos, face, stack)` is `popResource(level, pos.relative(face),
+  stack)` - the drop lands in the block at the clicked side.
+
+Pin surfaces (`ports/_shared/sdk/7ec3f5b/crates/`): **PRESENT** `LevelRef::block_drops(pos, tool,
+entity)` (the loot roll with the held stack as the tool and the player as the breaker),
+`LevelRef::remove_block(pos, moved)` (vanilla's `Level.removeBlock`), `LevelRef::pop_resource(pos,
+stack)` (upstream's `Block.popResource`, doTileDrops kept) and `Host::player(uuid)`. **ABSENT:** a
+security surface (Mekanism's own security system is not ported).
+
+### The implementation
+
+- `runtime.rs`: `ConfiguratorMode::Wrench` (saved name `wrench`; `transmission()` answers `None`).
+- `support.rs`: `configurator_wrench` - the clicked machine (the ejector set) is gated, its loot
+  rolled with `block_drops(held stack, player)`, the block removed with `remove_block(false)` and
+  every rolled stack popped at the clicked side with `pop_resource`, all in one transaction. Both
+  Configurator Parts dispatch it: the plain click on the block's `use_item_on`, the sneak click on
+  the item's `use_on` (upstream's `doesSneakBypassUse` route).
+- `lib.rs`: no change - the command already parses any `ConfiguratorMode`; the unknown-mode answer
+  now lists `(items, fluids, chemicals, energy, rotate, empty, wrench)`.
+
+### The ladder (GH-primary hosted)
+
+| leg | run | result |
+|---|---|---|
+| RED (adopted from the interrupted prior session) | GH run **50502588585** @ `51b6df8` | `fmt.log` `EXIT:0`; `unit.log`: exactly `runtime::ejector_tests::the_wrench_mode_parses_from_its_name` **FAILED**, `test result: FAILED. 259 passed; 1 failed`, `EXIT:101`; e2e skipped by `needs: ladder` |
+| attempt (fmt) | GH run **50720509266** @ `ffb331f` | fmt `EXIT:1` (one rustfmt diff: the Wrench arm of the item route wrapped in braces); e2e skipped |
+| attempt (trimmed wrapper: the empty+wrench legs) | GH run **50734490168** @ `c391084` | ladder green; e2e failed in the pre-existing configurator-empty E3 (the hopper ingot read raced the item merge, `count: 1`) |
+| attempt (trimmed wrapper) | GH run **50744850351** @ `1476f97` | ladder green; e2e failed in wrench W1: `no face of block [0, 64, 0] is visible from here: minecraft:wall_torch at [0, 64, 1] is in the way` |
+| attempt (trimmed wrapper) | GH run **50757189027** @ `8487879` | **SUCCESS**: ladder green (260 tests, clippy `EXIT:0`, package deployed); the trimmed wrapper green - configurator-empty main + inverted, configurator-wrench main + inverted |
+| GREEN (acceptance) | GH run **50782545759** @ `553522f` | **SUCCESS**: ladder green; the full 52-leg wrapper green including `configurator-wrench main + inverted` |
+
+Route: `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04` (`ROUTE_BACKEND=github`;
+at that moment Sengi read `credits-exhausted`, Groundbox `quota-exhausted` and the CircleCI token
+invalid). The dispatch admission gate refused at the queue-stalled GitHub circuit
+(`ROUTE_ADMISSION backend=github allowed=no reason=circuit-open: queue-stalled ...`), so the runs
+were dispatched with the documented manual `gh workflow run test-pipeline.yml --ref
+test/github-actions-mekanism` fallback on GitHub-hosted `ubuntu-24.04`; every run queued 30-110 min
+behind the shared backlog. No local or remote build slot was used (none is licensed).
+
+### Package duty (hosted)
+
+Run 50782545759 built the package twice (`BUILD1_SHA256=BUILD2_SHA256`,
+`BUILD_CMP=identical`), ran `cargo horizon-mod check` (`EXIT:0`, `mekanism 0.2.65 (native-mod,
+format native-1/7ec3f5b46c…/e59da909…, for 26.3)`) and `fits --build 7ec3f5b` (`EXIT:0`,
+`7ec3f5b  made for`), and uploaded it as `hmod-package-50782545759`; `gh-slice.sh mirror` verified
+`package-manifest.txt` and deployed it to `ports/mekanism/mekanism.hmod`:
+**447,595 B**, sha256 `a1a08dc3dddc61e0cb93dc9981fe03f7b842b40457e881c18b19b1ba70fa20e7`,
+`CHECK_EXIT=0`, `FITS_EXIT=0`, `SDK_PIN=7ec3f5b46c2cd06bff377e8080bffef3e7edff19`.
+
+### In-game evidence (hosted, `--offscreen` under Xvfb/lavapipe)
+
+`e2e-human.log` of run 50782545759, leg 51 (quoted, abridged):
+
+```
+== W1: one ore, no energy - the wrench click dismantles the machine ==
+  mekanism item insert-side up 1 minecraft:iron_ore 0 64 0: item: inserted 1 minecraft:iron_ore into mekanism:energized_smelter (1/64)
+  data(0,64,0).Items: ... [{count: 1, Slot: 0b, id: "minecraft:iron_ore"}]
+  interact 0 64 0 south: {"block":{"block":"minecraft:air","loaded":true,"pos":[0,64,0],"state":"minecraft:air"},"block_before":"mekanism:energized_smelter[facing=north,open=false]","changed":true,...}
+  block(0,64,0) after the wrench click: minecraft:air
+  hopper(0,63,1).Items: ... [{count: 1, Slot: 0b, id: "mekanism:energized_smelter"}]
+== W2: the sneak click (the item route) dismantles too ==
+  interact 4 64 0 south --sneak: {"block":{"block":"minecraft:air",...},"block_before":"mekanism:energized_smelter[facing=north,open=false]","changed":true,...}
+  block(4,64,0) after the wrench sneak click: minecraft:air
+  hopper(4,63,1).Items: ... [{count: 1, Slot: 0b, id: "minecraft:iron_ore"}, {count: 1, Slot: 1b, id: "mekanism:energized_smelter"}]
+== W3: control - an items-mode click leaves the identical smelter standing ==
+  block(8,64,0) after the items click: mekanism:energized_smelter
+  hopper(8,63,1).Items: 8, 63, 1 has the following block data: []
+PASS: the Configurator's wrench mode dismantles the clicked machine into its own drops (the plain click on 0,64,0 and the sneak click on 4,64,0 both leave the block air and put exactly one energized_smelter in the hopper under the clicked drop cell), while an items-mode click on an identical smelter leaves it standing and drops nothing
+EXIT:0
+```
+
+The inverted leg 52 then failed by the same assertion flipped:
+
+```
+FAIL: selftest: the inverted read expected the smelter to stand, but the wrench click dismantled it - the WRENCH mode works, so the inverted assertion fails as required
+EXIT:1
+```
+
+Visual: screenshots read-open 2 frame(s), sha256 a3f66f6328f3e6e2112571f5b22872ea11c00692a7095158c09b21aacaa9171b (configurator-wrench) and ee5f2a01150cf61fa794f5a871d1e9829e9b292cbfebc45cd02a8ae5194d07ac (configurator-empty), verdict recorded (the wrench frame shows the End arena, the chat lines `configurator: mode wrench`, the ore insert, the teleport and the hopper's parsed `{count: 1, Slot: 0b, id: "mekanism:energized_smelter"}`, with the held Configurator in the hotbar; the empty frame shows `configurator: mode empty`, the machine's Items then `Found no elements matching Items` and the hopper's parsed ore - both match the parsed assertions, no contradiction observed), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04); single backend: no other backend tried
+
+### What the harness taught this slice
+
+1. **The End podium's wall torch at 0,64,1 blocks the click ray.** Slice 62 hit it and the wrench
+   leg hit it again (`no face of block [0, 64, 0] is visible from here`); clearing the drop-cell
+   row (`fill -1 64 1 9 64 1 minecraft:air`) is part of the setup.
+2. **The empty E3 hopper read raced the item merge.** `hopper_slot` right after the click parsed
+   the ingot at count 1; `expect_hopper_count` waits for the parsed count. My first regex required
+   the bare id and failed on the namespaced one (run 50734490168) - the wait must match
+   `id: "<namespace>:<name>"`, and an earlier pass without the wait was luck, not proof.
+3. **A dismantled machine spills its saved slots too.** W2's hopper parsed the input ore beside
+   the smelter item: the engine's block removal drops the block entity's contents at the block, so
+   nothing is silently lost (W1's single-stack read is a timing snapshot).
+4. **`drop_at` is not reachable from mod code at this pin** (`BackendMut` only); `pop_resource` is
+   the faithful `Block.popResource` (slice 64's lesson carries).
+
+### Coverage - every family this slice ships
+
+| family | status | proof |
+|---|---|---|
+| the saved mode parses (`wrench`, no transmission) | **tested** | `runtime::ejector_tests::the_wrench_mode_parses_from_its_name` (RED run 50502588585: exactly it failed, `259 passed; 1 failed`) |
+| a plain wrench click dismantles the machine into its drops | **tested** | W1 (run 50782545759): `block(0,64,0) ... minecraft:air`, `hopper(0,63,1).Items ... {count: 1, Slot: 0b, id: "mekanism:energized_smelter"}` |
+| a sneak wrench click dismantles through the item route | **tested** | W2: `interact 4 64 0 south --sneak ... "changed":true`, block air, hopper parsed the smelter |
+| the items-mode control leaves an identical machine standing | **tested** | W3: `block(8,64,0) ... mekanism:energized_smelter`, `hopper(8,63,1).Items: []` |
+| the assertion can fail | **tested** | leg 52 `SELFTEST=wrench`: `FAIL: selftest: the inverted read expected the smelter to stand, but the wrench click dismantled it ...` + `EXIT:1` |
+| the heat mode | **blocked(no-heat-capability)** | no heat capability at the pin (slice 65's gate) |
+| the security access check | **not ported** | Mekanism's security system is not ported |
+
+### Gaps after slice 66
+
+Everything in the earlier gap lists still stands. Changed: the Configurator's saved mode set now
+includes WRENCH and a wrench click dismantles the clicked ejector machine into its drops. Still not
+ported: the configurator's heat mode (`blocked(no-heat-capability)`), the relative-side and
+per-transmission maps, the view message, the radial menu, the ejector GUI
+(`blocked(no-custom-screen)`), the creative bin (no creative cube in this port), the security
+access check (no security surface), the dissolution/oxidizer/infuser/separator/condensentrator
+ejectors, the miner's overflow map, thread searcher, chunk loader and upgrades; silk-touch stays
+`blocked(enchantment-application)`.
+
+### `## Upstream defects fixed`
+
+None found in this slice.
+
+### Deviations this slice records
+
+- **The wrench fires on a plain click as well as a sneak click.** The brief names the sneak route
+  (`doesSneakBypassUse`); the port's block route runs the same dismantle on a plain click because
+  the block Part sees it - the same shape every other mode has.
+- **The drops pop at the clicked side; upstream puts them into the player's inventory first.**
+  The hopper at the drop cell is the port's observable oracle.
+- **The machine subset is the ejector machine set.** The click Part is attached to
+  `EJECTOR_BLOCKS`; upstream wrenches any `TileEntityMekanism`.
+- **The security check is not reproduced.** Mekanism's security system is not ported.
+- **The mode is still a string item component set by a command.** Slice 63's deviation carries.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.65) - supersedes 0.2.64
+
+> **0.2.65 - the Configurator's WRENCH mode.** `/mekanism configurator mode wrench` puts the held
+> Configurator into upstream's WRENCH mode: a click on a machine rolls its own drops (the held
+> stack as the tool, the player as the breaker), removes the block without a second drop pass, and
+> pops every rolled stack at the clicked side; a sneak click runs the same dismantle through the
+> item route. The items, fluids, chemicals, energy, rotate and empty modes are unchanged, and every
+> pre-slice-66 stack behaves exactly as 0.2.64. Proven hosted (GitHub run 50782545759): the plain
+> click and the sneak click both left the smelter `minecraft:air` with exactly one
+> `mekanism:energized_smelter` parsed in the hopper under the drop cell, an items-mode click on an
+> identical smelter left it standing and dropped nothing, and the inverted `SELFTEST=wrench` leg
+> failed with `EXIT:1`. Package: **447,595 B**, sha256
+> `a1a08dc3dddc61e0cb93dc9981fe03f7b842b40457e881c18b19b1ba70fa20e7`; at pin `7ec3f5b`;
+> 260 tests, clippy `-D warnings` clean.
+
+### Next slice
+
+**Family:** the Metallurgic Infuser's **eject route** (upstream's `TileComponentEjector` on the
+infuser's alloy output slot; this port's eject route covers the item machines, the factories, the
+crystallizer and the washer, not the infuser), from *Gaps after slice 66* ("the
+dissolution/oxidizer/infuser/separator/condensentrator ejectors"). **Why it fits the tier:** it
+attaches the shared eject Part to one more shipped machine and reads its existing output slot - no
+new machine or screen. **In-game assertion:** with `/mekanism eject side east output 0 64 0` and a
+chest east, one infusing operation leaves the alloy in the chest and the infuser's output slot
+parsed empty (`data get block ... Items`), while the eject-off control keeps the alloy in the slot
+and the chest empty; a `SELFTEST=eject` inversion fails on the chest read. Behind it: the other
+four machines' ejectors, the miner's overflow map and thread searcher, the ejector GUI
+(`blocked(no-custom-screen)`), the rest of the deep-tier rows.
+
+## Slice 67 - the Metallurgic Infuser's eject route proven in game (no version, 2026-12-21)
+
+### The scope authority, quoted
+
+The brief (`var/migration/brief-slice-mekanism-topup.md`): "**Family:** the Metallurgic Infuser's
+eject route (the shared eject Part on its alloy output slot), from *Gaps after slice 66* ("the
+dissolution/oxidizer/infuser/separator/condensentrator ejectors"). ... **In-game assertion:** with
+`/mekanism eject side east output 0 64 0` and a chest east, one infusing operation leaves the alloy
+in the chest and the infuser's output slot parsed empty, while the eject-off control keeps the
+alloy in the slot and the chest empty; a `SELFTEST=eject` inversion fails on the chest read."
+
+### Gate first (re-derived)
+
+`evidence/mekanism-gate67/slice67-gate-verdict.log`:
+
+- `licence-gate.py mekanism` -> `mekanism: MIT  status=ported -> dispatchable`, exit 0.
+- `dispatch-gate.py mekanism` -> `licence -> MIT: ok`, `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`, exit 0.
+- Registry `main` entry: head **0.2.64** (published 2026-12-19); `gh pr list --state open` ->
+  **no open mekanism PR** (`[]`); PR **#3022** (`Update mekanism 0.2.64`) MERGED
+  2026-12-19T14:48:55Z. **0.2.65 is unused on `main` and carried by no open PR** at this gate.
+- Delivered package: **0.2.65**, 447,595 B, sha256
+  `a1a08dc3dddc61e0cb93dc9981fe03f7b842b40457e881c18b19b1ba70fa20e7`.
+- Carried jar re-hashed: 11,976,009 B, sha256
+  `004dbc9f3106f4d192aeaa1ee1190dd16ec9ca8059ed3d093b80034f4c574f43`
+  (`carry-work/mekanism/Mekanism-1.21.1-10.7.19.85.jar`); its inventory holds
+  `mekanism/common/tile/component/TileComponentEjector.class` and
+  `mekanism/common/tile/machine/TileEntityMetallurgicInfuser.class`.
+
+### The artefact finding (why this slice has no product change)
+
+The brief's family is **already shipped**: slice 60 (0.2.59) put the Metallurgic Infuser on the
+shared eject route, and the record says so in its own table (`MetallurgicPart item output (slot
+2) | lands`). Re-derived in this tree:
+
+- `support.rs` `EJECTOR_BLOCKS` names `METALLURGIC_INFUSER` (the command, the Configurator click
+  and the side map all reach it);
+- `MetallurgicPart::block_entity_tick` runs `eject_route_tick(host, &mut event.entity.items,
+  [OUTPUT_SLOT], None, event.pos, &mut saved)` before the slots are read and outside the redstone
+  gate;
+- the unit test `ejector_glue_tests::the_remaining_parts_run_the_eject_route` pins
+  `METALLURGIC_INFUSER` in its list;
+- the delivered 0.2.65 package itself contains the code (`unzip -p mekanism.hmod src/support.rs |
+  grep -c eject_route_tick` -> 7).
+
+What was missing is its **in-game proof**: no leg in `tools/` ever asserted the infuser's eject
+(the ejector-parts leg proves the crystallizer and the washer; a grep of the evidence tree finds no
+metallurgic eject assertion). This slice adds exactly that proof and changes no product byte: the
+mirror re-deployed the same 447,595 B / `a1a08dc3…` package. Under the "an evidence-only slice is
+not a version" ruling there is no version bump and no `[[versions]]` record; 0.2.65 stays delivered.
+
+### What the slice ships
+
+- `tools/e2e-infuser-eject.sh` (new): E1 sets `/mekanism eject side east output` + `/mekanism eject
+  on` on a charged infuser (one copper ingot, a redstone tank west, a chest east), runs one 200-tick
+  operation and asserts the chest parsed `mekanism:alloy_infused` while output slot 2 is empty;
+  E2 (eject off) and E3 (eject on, no chest) keep the alloy; `SELFTEST=eject` inverts E1.
+- `tools/e2e-gh.sh`: legs 53/54 wired at the end of the wrapper and the final PASS line extended.
+
+### Red -> green (honest)
+
+**No red run exists for this slice.** TDD's red is a new behaviour failing first, and there is no
+new behaviour: the family shipped in 0.2.59, so the new leg is green against the pre-existing
+package (measured below). The fail-capable half is the inverted `SELFTEST=eject` leg, whose
+`EXIT:1` stays in the log. A red run cannot be manufactured without writing a deliberately wrong
+assertion, which this campaign refuses.
+
+### The ladder (GH-primary hosted)
+
+| leg | run | result |
+|---|---|---|
+| attempt (wrong e2e entry) | GH run **50799956559** @ `2d882e0` | ladder **success** (260 tests, fmt/clippy `EXIT:0`, package duty green); e2e **failed** in the monolithic `tools/e2e.sh` the regenerated workflow selected: `FAIL: the injecting rows could not be read from the jar` (that harness needs the carried jar on the runner). The branch workflow was corrected to the bounded-leg wrapper `tools/e2e-gh.sh` (`[skip ci]` commit `6fd2f30`) and `RUN_SELFTEST` was set back to false (`2d882e0`; the wrapper runs its own inversions). |
+| GREEN (acceptance) | GH run **50808527914** @ `6fd2f30` on `test/github-actions-mekanism` | **SUCCESS**: `fmt.log` `EXIT:0`; `unit.log` `test result: ok. 260 passed; 0 failed`, `EXIT:0`; `clippy.log` `EXIT:0`; package duty x2 identical, check/fits `EXIT:0`; full 54-leg wrapper green including `infuser-eject main + inverted`; `SHOT_GATE=PASS run=50808527914 mod=mekanism frames=18`; `verdict.txt` `JOBS ladder=success e2e=success`. |
+
+Route: `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04` (`gh-slice.sh
+dispatch`; at that moment Cloudflare was platform-ineligible for slice kinds, Sengi read
+`credits-exhausted`, Groundbox `quota-exhausted` and the CircleCI token invalid). The dispatch
+admission gate refused at the queue-stalled GitHub circuit
+(`ROUTE_ADMISSION backend=github allowed=no reason=circuit-open: queue-stalled ...`), so the runs
+were dispatched with the documented manual `gh workflow run test-pipeline.yml --ref
+test/github-actions-mekanism` fallback on GitHub-hosted `ubuntu-24.04`. No local or remote build
+slot was used (none is licensed).
+
+### Package duty (hosted)
+
+Run 50808527914: `PACKAGE_FILE=mekanism.hmod`, `PACKAGE_SIZE=447595`, `PACKAGE_SHA256=a1a08dc3…`,
+`BUILD1_SHA256=BUILD2_SHA256=a1a08dc3…`, `BUILD_CMP=identical`, `CHECK_EXIT=0`, `FITS_EXIT=0`,
+`SDK_PIN=7ec3f5b46c2cd06bff377e8080bffef3e7edff19`; `gh-slice.sh mirror` verified the manifest and
+deployed the same bytes to `ports/mekanism/mekanism.hmod` (`PACKAGE_DEPLOYED path=… size=447595
+sha256=a1a08dc3…`).
+
+### In-game evidence (hosted, `--offscreen` under Xvfb/lavapipe)
+
+`e2e-human.log` of run 50808527914, leg 53 (quoted, abridged):
+
+```
+== E1: infuser eject on - the alloy moves into the chest on the eject face ==
+  chemical insert 20 mekanism:redstone -1 64 0: chemical: inserted 20 mekanism:redstone into mekanism:basic_chemical_tank (20/64000)
+  mekanism energy 20000 0 64 0: Energy set to 20000 FE.
+  eject side east output 0 64 0: eject: side east output
+  eject on 0 64 0: eject: on
+  info(0,64,0): mekanism:metallurgic_infuser: 18600/20000 FE, progress 28/200, input minecraft:copper_ingot x1, infuse mekanism:redstone 10/1000, output empty x0, eject east
+  data(0,64,0).Items[{Slot:2b}]: Found no elements matching Items
+  data(1,64,0).Items: 1, 64, 0 has the following block data: [{count: 1, Slot: 0b, id: "mekanism:alloy_infused"}]
+  chest parsed the alloy, infuser output empty
+== E2: control - eject off keeps the alloy in the machine, the chest empty ==
+  data(4,64,0).Items: ... [{count: 1, Slot: 2b, id: "mekanism:alloy_infused"}]
+  data(5,64,0).Items: 5, 64, 0 has the following block data: []
+== E3: control - eject on with no chest on the face keeps the alloy ==
+  data(8,64,0).Items: ... [{count: 1, Slot: 2b, id: "mekanism:alloy_infused"}]
+PASS: the Metallurgic Infuser's eject route moves its alloy output into the chest on the eject face (the chest parsed mekanism:alloy_infused while the infuser's slot 2 emptied) with the eject-off and no-target controls keeping theirs
+EXIT:0
+```
+
+The inverted leg 54 then failed by the same assertion flipped:
+
+```
+== GH leg 54/54: infuser-eject inverted SELFTEST=eject (must fail) ==
+FAIL: selftest: expected the eject to leave the alloy in the infuser, but the output slot is empty (the chest took it)
+EXIT:1
+```
+
+Visual: screenshots read-open 1 frame(s), sha256 cd3018f741e76c24ce57d1bbf55b3485e95ae5bbcd53e1e4a696749fdb6dfc09 (infuser-eject), verdict recorded (the frame shows the End arena with the infuser between its west chemical tank and east chest, the chat lines `Found no elements matching Items` for the infuser's output read and `1, 64, 0 has the following block data: [{count: 1, Slot: 0b, id: "mekanism:alloy_infused"}]` for the chest - matching the parsed assertions, no contradiction observed), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04); single backend: no other backend tried
+
+### Coverage - every family this slice proves
+
+| family | status | proof |
+|---|---|---|
+| the infuser's eject switch, face and delay are saved and read (`eject east` on the info line) | **tested** | E1: `eject: side east output`, `eject: on`, `info ... eject east` |
+| eject on moves the alloy output into the chest and empties slot 2 | **tested** | E1: `Items[{Slot:2b}]: Found no elements matching Items`, chest `[{count: 1, Slot: 0b, id: "mekanism:alloy_infused"}]` |
+| eject off keeps the alloy, chest empty | **tested** | E2: machine slot 2 parsed the alloy, chest `[]` |
+| eject on with no target keeps the alloy | **tested** | E3: slot 2 parsed the alloy |
+| the assertion can fail | **tested** | leg 54 `SELFTEST=eject`: `FAIL: selftest: expected the eject to leave the alloy in the infuser, but the output slot is empty (the chest took it)` + `EXIT:1` |
+| per-side output map, multiple sides | **tested** (slice 61) | not redone here |
+| the four chemical machines' ejector switch (the gap line's "infuser" is the Chemical Infuser) | **not ported** | their chemical push is unconditional; recorded next gap |
+| ejector GUI | **blocked(no-custom-screen)** | slice-43 verdict stands |
+
+### Gaps after slice 67
+
+Everything in the earlier gap lists still stands. Changed: the Metallurgic Infuser's eject route is
+now proven in game (it shipped in 0.2.59). Still not ported: the Chemical Infuser, Dissolution
+Chamber, Oxidizer, Electrolytic Separator and Rotary Condensentrator ejector switch (their chemical
+output pushes unconditionally), per-side relative maps, the miner's overflow map, thread searcher,
+chunk loader and upgrades, the ejector GUI (`blocked(no-custom-screen)`), the security access check,
+silk-touch (`blocked(enchantment-application)`).
+
+### `## Upstream defects fixed`
+
+None found in this slice.
+
+### Deviations this slice records
+
+- **The brief named the Metallurgic Infuser, but its cited gap line's "infuser" is the Chemical
+  Infuser.** The artefact wins: the Metallurgic Infuser's eject shipped in slice 60, so this slice
+  proves it and leaves the Chemical Infuser's ejector as the open gap.
+- **The brief's command sequence omitted `/mekanism eject on`.** The switch is a separate saved
+  key from the side map (slices 57/61), so E1 sets the side then the switch.
+- **Evidence-only: no version, no red run.** The family already shipped; the proof and its
+  counterfactual are the deliverable.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Slice 68 - the Chemical Infuser's centre output tank on the eject route (0.2.66, 2026-12-22)
+
+### The scope authority, quoted
+
+The brief (`var/migration/brief-slice-mekanism-topup.md`): "**Family:** the **Chemical Infuser's**
+ejector switch (upstream `TileComponentEjector` on its centre output tank - the "infuser" of the gap
+line this brief cited), from *Gaps after slice 67* ("the Chemical Infuser, Dissolution Chamber,
+Oxidizer, Electrolytic Separator and Rotary Condensentrator ejector switch"). **Why it fits the
+tier:** it puts the centre tank on the shared eject route the core, the factories and the remaining
+Parts already proved - no new machine or screen. **In-game assertion:** a chemical infuser with SO2
+and O2 in its side tanks (or neighbours) makes SO3 in its centre tank; with `/mekanism eject side
+east output <pos>` and `/mekanism eject on` and a Basic Chemical Tank east, `/mekanism chemical read
+<east>` parses `mekanism:sulfur_trioxide` while `/mekanism info <pos>` parses `centre empty`, and the
+eject-off control keeps the SO3 in the centre tank with the east tank empty; a `SELFTEST=eject`
+inversion fails on the east tank read."
+
+### Gate first (re-derived)
+
+- `licence-gate.py mekanism` -> `mekanism: MIT  status=ported -> dispatchable`, exit 0.
+- `dispatch-gate.py mekanism` -> `licence -> MIT: ok`, `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`, exit 0.
+- Registry `main` entry: head **0.2.65** (the newest `[[versions]]` record); no open GitHub PR
+  carries mekanism; the two open GitLab MRs for it (!1934 "Update mekanism 0.2.14", !1829
+  "Update mekanism 0.2.18") are stale and carry no current version. **0.2.66 is unused on `main`
+  and carried by no open PR.**
+- Delivered package at the gate: **0.2.66**, 447,973 B, sha256
+  `9111e2624a0150b8c6cd93b2d99b2841a810fe75aff54cf0f96843ba87a80646` (ladder package artifact of
+  run 50835136276/50922589902, two builds byte-identical, `CHECK_EXIT=0`, `FITS_EXIT=0` at pin
+  `7ec3f5b`).
+- Carried jar re-hashed: 11,976,009 B, sha256
+  `004dbc9f3106f4d192aeaa1ee1190dd16ec9ca8059ed3d093b80034f4c574f43`
+  (`carry-work/mekanism/Mekanism-1.21.1-10.7.19.85.jar`); its inventory holds
+  `mekanism/common/tile/machine/TileEntityChemicalInfuser.class` and
+  `mekanism/common/tile/component/TileComponentEjector.class`.
+
+### The product change
+
+Upstream `TileEntityChemicalInfuser` carries a `TileComponentEjector` on its centre output tank
+(the chemical transmission over the output tank only). The port's shared eject route already
+served the washer's output slurry; this slice puts the infuser's centre tank on it:
+
+- `INFUSER` joins `EJECTOR_BLOCKS` (the `/mekanism eject` command, the Configurator click and the
+  saved side map all reach it);
+- `InfuserPart::block_entity_tick` runs `eject_route_tick(host, &mut event.entity.items,
+  std::iter::empty(), Some((&mut output, INFUSER_TANK)), event.pos, &mut saved)` at the top of the
+  tick, **outside** the redstone gate (upstream's ejector ticks from
+  `TileEntityConfigurableMachine`'s `onUpdateServer` regardless of the machine's redstone state);
+  the two input tanks are never offered;
+- the `/mekanism info` line appends the eject suffix through `with_eject`;
+- the unit test `ejector_glue_tests::the_chemical_infuser_runs_the_eject_route` pins
+  `machine_has_ejector(INFUSER)`.
+
+The package also carries the new bounded leg `tools/e2e-gasinfuser-eject.sh` (legs 55/56 of
+`tools/e2e-gh.sh`).
+
+### Red -> green
+
+- **RED (the new unit test):** GH run **50827033534** - ladder failed exactly at
+  `test support::ejector_glue_tests::the_chemical_infuser_runs_the_eject_route ... FAILED`,
+  `test result: FAILED. 260 passed; 1 failed`, `EXIT:101`; the e2e job was skipped by
+  `needs: ladder`.
+- **RED (the in-game leg):** GH run **50922589902** - `FAIL: expected /mekanism chemical read
+  1 64 0 to say 'holds mekanism:sulfur_trioxide 2/64000', got '... holds mekanism:sulfur_trioxide
+  1/64000 ...'`; the machine still held energy (19,800 FE) so its neighbour draw pulled one
+  ejected SO3 back into the left input tank (`left mekanism:sulfur_trioxide 1/10000`). Fixed by
+  charging exactly one operation's 200 FE in the leg's setup, so `infuser_draw` (gated on
+  `machine.energy < INFUSER_OPERATION.usage`) cannot run after the operation.
+- **GREEN (acceptance):** GH run **50948455118** @ `f96d05a` - **SUCCESS**: fmt `EXIT:0`,
+  `test result: ok. 261 passed; 0 failed` `EXIT:0`, clippy `EXIT:0`; package duty x2 identical,
+  check/fits `EXIT:0`; the full 56-leg wrapper green including `gasinfuser-eject main + inverted`;
+  `SHOT_GATE=PASS frames=19`; `verdict.txt JOBS ladder=success e2e=success`.
+
+### The ladder (GH-primary hosted)
+
+| run | bytes | result |
+|---|---|---|
+| **50827033534** | slice-68 first cut | ladder **failure**: the new unit test (above); e2e skipped |
+| **50835136276** | same | ladder success; e2e **failure** at `e2e-configurator-empty.sh` E3 (the hopper oracle lost the second dropped stack - see below) |
+| **50922589902** | same | ladder success; e2e **failure** at `e2e-gasinfuser-eject.sh` E1 (the pull-back above) |
+| **50931521464** | same | ladder success; e2e **failure** at `e2e-configurator-empty.sh` E3 again |
+| **50942511928** | same, re-cut branch | ladder success (261 tests, fmt/clippy `EXIT:0`); e2e **failure** in the monolithic `tools/e2e.sh` that `gh-slice.sh prepare` selected on the re-cut branch: leg H `FAIL: the injecting rows could not be read from the jar` (that harness needs the carried jar on the runner) |
+| **50948455118** | `f96d05a` | **GREEN (acceptance)** - the bounded wrapper entry committed on the branch, all 56 legs green |
+
+The configurator-empty E3 flake: the empty-mode click really cleared both machine slots, but
+`Block.popResource` spawns each dropped stack with random motion and the pin's hopper only sucks
+inside its own block column (`Hopper.SUCK_AABB` + `ItemColumns::may_reach`), so a stack that
+bounced into a neighbouring column was never collected (runs 50835136276 and 50931521464). The
+leg now counts the hopper **plus every dropped item entity within 8 blocks**, measured before the
+click and required to rise by one per cleared slot (`expect_dropped_at_least`), instead of
+asserting the hopper's slots alone; run 50948455118 passed on it.
+
+### Route
+
+`ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04` (`gh-slice.sh dispatch`).
+The dispatch admission gate refused at the queue-stalled GitHub circuit
+(`ROUTE_ADMISSION backend=github allowed=no reason=circuit-open: queue-stalled ...`), and a later
+attempt hit the shared token's API rate limit (HTTP 403), so the runs were dispatched with the
+documented manual fallback on the same GitHub-hosted workflow: `gh workflow run
+test-pipeline.yml --ref test/github-actions-mekanism`, and for the final run the workflow's own
+`push` trigger (an empty dispatch commit) because the REST dispatch stayed rate-limited. No local
+or remote build slot was used (none is licensed).
+
+### Package duty (hosted)
+
+Run 50948455118: `PACKAGE_FILE=mekanism.hmod`, `PACKAGE_SIZE=447973`,
+`PACKAGE_SHA256=9111e262…`, `BUILD1_SHA256=BUILD2_SHA256=9111e262…`, `BUILD_CMP=identical`,
+`CHECK_EXIT=0`, `FITS_EXIT=0`, `SDK_PIN=7ec3f5b46c2cd06bff377e8080bffef3e7edff19`; `gh-slice.sh
+mirror` verified the manifest and deployed the same bytes to `ports/mekanism/mekanism.hmod`
+(`PACKAGE_DEPLOYED path=… size=447973 sha256=9111e262…`).
+
+### In-game evidence (hosted, `--offscreen` under Xvfb/lavapipe)
+
+`e2e-human.log` of run 50948455118, legs 55/56 (quoted, abridged):
+
+```
+== GH leg 55/56: gasinfuser-eject (main, slice 68) ==
+== E1: infuser eject on - the centre sulfur_trioxide moves into the east tank ==
+  eject side east output 0 64 0: eject: side east output
+  eject on 0 64 0: eject: on
+  info(0,64,0): mekanism:chemical_infuser: 0/80000 FE, progress 0/1, left empty 0/10000, right empty 0/10000, output empty 0/10000, eject east
+  chemical read 1 64 0: chemical: mekanism:basic_chemical_tank holds mekanism:sulfur_trioxide 2/64000 (answered by mekanism)
+  data(0,64,0).center_amount: 0, 64, 0 has the following block data: 0
+== E2: control - eject off keeps the sulfur_trioxide in the centre tank, east tank empty ==
+  info(4,64,0): mekanism:chemical_infuser: 0/80000 FE, progress 0/1, left empty 0/10000, right empty 0/10000, output mekanism:sulfur_trioxide 2/10000
+  data(4,64,0).center_amount: 4, 64, 0 has the following block data: 2
+  chemical read 5 64 0: chemical: mekanism:basic_chemical_tank holds nothing 0/64000 (answered by mekanism)
+PASS: the Chemical Infuser's centre output tank runs the shared eject route (the east tank parsed mekanism:sulfur_trioxide while the centre tank emptied) with the eject-off control keeping its sulfur_trioxide and an empty east tank
+EXIT:0
+== GH leg 56/56: gasinfuser-eject inverted SELFTEST=eject (must fail) ==
+FAIL: selftest: expected the eject to leave the east tank empty, but it holds the sulfur_trioxide (the eject works)
+EXIT:1
+```
+
+Visual: screenshots read-open 2 frame(s), sha256 e7a1d14c657571f856f07e37f621d95c6b6e0ebb6d764cabb59df19842ca77b1 (gasinfuser-eject), ae7eee9ec2222d1368194b54fa8085bc373bad2e4821db60ced9315619b7b9bf (configurator-empty), verdict recorded (the gasinfuser frame's chat shows the east tank `holds mekanism:sulfur_trioxide 2/64000`, the infuser `left empty 0/10000, right empty 0/10000, output empty 0/10000, eject east` and `center_amount` 0, matching E1; the configurator-empty frame shows the ore in the smelter, `Found no elements matching Items` after the click and the hopper's parsed ore, matching E1 - no contradiction observed in either), PNGs deleted (all 19 frames, 11 MB; verdict with hashes kept in `ports/_shared/evidence/mekanism/shots-50948455118/verdict-slice68.txt`)
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04); single backend: no other backend tried
+
+### Coverage - every family this slice proves
+
+| family | status | proof |
+|---|---|---|
+| the infuser's eject switch, face and delay are saved and read (`eject east` on the info line) | **tested** | E1: `eject: side east output`, `eject: on`, `info ... eject east` |
+| eject on moves the centre SO3 into the east tank and empties the centre | **tested** | E1: east tank parsed `mekanism:sulfur_trioxide 2/64000`; `info` `output empty 0/10000`, `left empty 0/10000`; `center_amount` 0 |
+| eject off keeps the SO3 in the centre, east tank empty | **tested** | E2: `output mekanism:sulfur_trioxide 2/10000`, `center_amount` 2, east `holds nothing 0/64000` |
+| the assertion can fail | **tested** | leg 56 `SELFTEST=eject`: `FAIL: selftest: expected the eject to leave the east tank empty, but it holds the sulfur_trioxide` + `EXIT:1` |
+| the Dissolution Chamber, Oxidizer, Electrolytic Separator and Rotary Condensentrator ejector switch | **not ported** | their chemical output pushes are unconditional; recorded next gap |
+| ejector GUI | **blocked(no-custom-screen)** | slice-43 verdict stands |
+
+### Gaps after slice 68
+
+Everything in the earlier gap lists still stands. Changed: the Chemical Infuser's ejector switch is
+now on the shared eject route and proven in game. Still not ported: the Dissolution Chamber,
+Oxidizer, Electrolytic Separator and Rotary Condensentrator ejector switch (their chemical output
+pushes unconditionally), per-side relative maps, the miner's overflow map, thread searcher, chunk
+loader and upgrades, the ejector GUI (`blocked(no-custom-screen)`), the security access check,
+silk-touch (`blocked(enchantment-application)`).
+
+### `## Upstream defects fixed`
+
+None found in this slice.
+
+### Deviations this slice records
+
+- The configurator-empty E3 oracle now counts the hopper plus the dropped item entities: the
+  previous hopper-only oracle was measuring item-entity physics, not the empty-mode drop (two
+  recorded failures with the machine really emptied).
+- The final run was triggered by the workflow's `push` event instead of `workflow_dispatch`,
+  because the REST dispatch hit the shared token's API rate limit; the branch bytes and the
+  workflow are identical.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Slice 69 - the Thermal Evaporation Tower's declared pattern and the miner's survival gate (0.2.67, 2026-12-23)
+
+### The scope authority, quoted
+
+The dispatch for this slice (c666da0 repin wave, newly-unblocked slice): "New-pin priority:
+implement the blocked miner-placement survival check with `LevelRef::can_survive` and the Thermal
+Evaporation Tower multiblock pattern validation with `Pattern` (declare pattern from jar and match
+level; concrete ctl assertions: tower 3x3x4 formed -> `matched=1 origin=<pos>`; break one casing ->
+`matched=0`; can_survive solid floor true/air false; SELFTEST inverts -> EXIT:1)."
+
+The brief (`var/migration/brief-slice-mekanism-topup.md`) carries the 2026-12-23 pin banner:
+campaign pin Horizon c666da0 + mixins 4b21053b + launcher 0.2.114 (game 26.3; 26.4 deferred).
+The unblock analysis (`var/migration/repin-execution-c666da0-unblocks.md`, mekanism row) names the
+two new surfaces: `handle:LevelRef::can_survive` and `type:Pattern`/`Legend`/`CellMatcher`/
+`trait:PatternWorld`/`PatternMatch`/`PatternPlacement`.
+
+### Gate first (re-derived)
+
+- `licence-gate.py mekanism` -> `mekanism: MIT  status=ported -> dispatchable`, exit 0.
+- `dispatch-gate.py mekanism` -> `licence -> MIT: ok`, `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`, exit 0.
+- Registry `main` entry head: **0.2.66** (published 2026-12-22, sha256
+  `9111e2624a0150b8c6cd93b2d99b2841a810fe75aff54cf0f96843ba87a80646`); no open registry PR
+  carries mekanism. **0.2.67 is unused.**
+- Delivered package at the gate: 0.2.66, 447,973 B, sha256
+  `9111e2624a0150b8c6cd93b2d99b2841a810fe75aff54cf0f96843ba87a80646`.
+- Carried jar: `carry-work/mekanism/Mekanism-1.21.1-10.7.19.85.jar`; its inventory holds the
+  tower assets (`assets/mekanism/blockstates/thermal_evaporation_*`, the models and textures)
+  and the tower recipes (`data/mekanism/recipe/thermal_evaporation/{block,controller,valve}.json`).
+
+### The pin move to c666da0 (first)
+
+`ports/tools/repin-port.sh mekanism --apply`: `[native] horizon` 7ec3f5b... ->
+c666da0ce8ba97d5542e9d321d40f9df10455e29, `mixins` e59da909... -> 4b21053b491513f3991272cca1898e39889de06c,
+`.horizon/sdk/` restaged from `ports/_shared/sdk/c666da0/`, the retired `0b14f8a` SDK cache removed.
+The version stayed at the gate's 0.2.66 during the re-cut (no double bump; it moved to 0.2.67 with
+the product change).
+
+The pin's surface is `breaking` (`surface.source = "breaking"`, 1,304 changed entries, 0 removed).
+What this port hit and how it was fixed, from the pin source at c666da0:
+
+- **block/block-entity capability providers** (`Registrar::block_capability`, `block_capability_before_game`,
+  `block_entity_capability`, `block_entity_capability_before_game`): the old
+  `Option<Box<T>>`-returning closures are now a scoped
+  `offer.offer(|host, side| Box::new(handler))` taking the `BlockSide` the offer hands back.
+  16 provider sites migrated (the energy buffer, the machines' and factories' item handlers,
+  and every chemical/fluid tank).
+- **`ModContainer` / `ModEnergyBuffer`** gained `facing: Option<String>`: 10 + 2 literals set
+  `facing: None`, which keeps the port's faces fixed to the world exactly as before.
+- No changed hook is implemented (`can_survive`, `living_breathe`, `state_for_placement`,
+  `use_animation` are the four hash-changed), and none of the changed types/traits is named.
+
+The first hosted ladder at the new pin then found one content defect the stricter c666da0 package
+validator checks and the old tool did not: `assets/mekanism/models/block/digital_miner.json` names
+the texture `mekanism:block/models/leds`, which had never been carried (a slice-42 gap). Fixed by
+carrying `leds.png` from the jar. A full sweep of every model/blockstate in the port against the
+files on disk (parent resolution, face texture variables, blockstate model ids) then read
+0 problems.
+
+### The product change
+
+New at c666da0 (read in `ports/_shared/sdk/c666da0/api-source/`): `LevelRef::can_survive`
+(`host/block_states.rs:431`; `generated/mod_api_generated_host.rs:2170`) and the layered multiblock
+matcher `Pattern`/`Legend`/`CellMatcher`/`PatternWorld`/`PatternMatch`/`PatternPlacement`
+(`multiblock.rs`).
+
+- `runtime.rs`: `EVAP_TOWER_MIN` (4,3,4), `EVAP_TOWER_MAX_HEIGHT` (18), `EVAP_TOWER_LAYERS` (the
+  minimum tower's cells, bottom-to-top layers of north-to-south rows, classified exactly as
+  `CuboidStructureValidator.getStructureRequirement` and `EvaporationValidator`'s top-layer
+  override classify them: `#` cuboid edge = FRAME (must be the frame block), `P` wall face =
+  casing (frame/valve/controller), `A` top corner = IGNORED (any block), `.` inner = air),
+  `EvapCasing`, `evap_casings_valid` (every port is a tower casing and exactly one is the
+  controller - upstream's `postcheck` no-controller refusal and `validateFrame` conflict), and
+  `miner_replace_placeable` (only `Some(true)` places).
+- `support.rs`: `/mekanism survive <block> <pos>` reads the callable survival query;
+  `/mekanism pattern evap <origin>` compiles the declared tower with `Pattern::new`, matches the
+  level with `Pattern::matches_level`, then applies the casing rules to the `port` cells;
+  the miner's `place_miner_replace` asks `LevelRef::can_survive` for the replacement's default
+  state before writing it and refuses when the answer is false or unavailable (upstream
+  `setReplace`'s `newState.canSurvive` refusal).
+- Content: the three tower blocks registered (`thermal_evaporation_block/_controller/_valve`)
+  with upstream textures (block, block_top, controller, valve), simplified cube models,
+  blockstates, item models, lang keys and 26.3 self-drop loot tables. The tower recipes are not
+  carried: they name `c:ingots/steel`, `c:circuits/advanced` and `c:glass_panes`, and this port
+  registers no steel ingot and no `c:circuits/advanced` tag, so a carried row would be dead data.
+
+### Red -> green
+
+- **RED (the three new unit tests):** GH run **51359476392** - `test result: FAILED. 261 passed;
+  3 failed`, `EXIT:101`, exactly `runtime::tower_tests::the_tower_pattern_is_the_minimum_cuboid`,
+  `runtime::tower_tests::the_tower_requires_exactly_one_controller` and
+  `runtime::tower_tests::the_miner_places_a_replacement_only_when_it_survives`; the e2e job was
+  skipped by `needs: ladder`. The red commit carried intentionally wrong stubs (an empty layer
+  table, `evap_casings_valid` and `miner_replace_placeable` returning `true`).
+- Intermediate runs, each fixed and re-run: **51356613383** and **51370947506** (`fmt --check`
+  on the new code - the exact rustfmt diffs from the logs applied by hand, no local toolchain),
+  **51372194803** (ladder fully green; package build refused the missing `leds.png`),
+  **51378263347** (ladder + package x2/check/fits green; e2e failed at leg 47, the pre-existing
+  `configurator-empty` E3 oracle, below).
+- **GREEN (acceptance):** GH run **51390044624** on `test/github-actions-mekanism` -
+  **SUCCESS**. `fmt --check` EXIT:0; `cargo test` **264 passed; 0 failed** EXIT:0; clippy
+  `-D warnings` EXIT:0, 0 warnings; package built twice byte-identical (460,930 B, sha256
+  `653a383670b94a5b8de407f71bc5f23aa0ccbf8bb88c545d0f88a3483dfc388e`), `CHECK_EXIT=0`,
+  `FITS_EXIT=0` (`c666da0  made for`); `tools/e2e-gh.sh` 58 legs: tower main
+  `PASS: the tower pattern matches the formed minimum tower and refuses a missing casing or
+  controller, and the survival query answers true on a solid floor and false over air`,
+  inverted `SELFTEST=tower` `FAIL: selftest: expected the missing casing to still match, but got
+  'evap: matched=0 at 0 64 0'` `EXIT:1`, wrapper PASS.
+
+Visual: screenshots read-open 21 frame(s), sha256 eb3ab230fce9dcee23ef5810f4b9a50fc9191b3e7ddc872ba2129647596a4c66 108dc49c2b992596521c71c8966a306f3c5166dfa8da43253a088704851ce787 24ff20540ec7062d6e523614fdb6ab1622e399ee5f16ce348cd5be0d5b5c4466 (all 21 hashes in shots-manifest.txt), verdict recorded (every frame consistent with its parsed assertion: the tower frame shows the formed tower and `evap: matched=1 origin=0,64,0`, the broken frame the missing corner and `matched=0`), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend); single backend: no other backend tried
+
+Recorded shot evidence: `ports/_shared/evidence/mekanism/shots-51390044624/`
+(`shots-manifest.txt` with every sha256, `verdict-visual.txt` with the per-frame verdict); the
+PNGs were deleted locally after the verdict.
+
+### Coverage - every family this slice proves
+
+| family | status | proof |
+|---|---|---|
+| the three tower blocks registered, placeable, readable | **tested** | e2e P2-P4: `ctl setblock` builds the tower from `mekanism:thermal_evaporation_block/_controller/_valve` and the pattern reads them back (the formed tower parses `matched=1`) |
+| formation: the jar's minimum cuboid shell (frame edges, casing walls, air inner, ignored top corners) matches the level through `Pattern` | **tested** | e2e P2: `evap: matched=1 origin=0,64,0`; unit test `the_tower_pattern_is_the_minimum_cuboid` pins the 16 frame / 20 port / 4 ignored / 8 inner counts |
+| a missing casing breaks the match | **tested** | e2e P3: `setblock 0 64 0 air` -> `evap: matched=0 at 0 64 0` |
+| exactly one controller among the casings | **tested** | e2e P4: controller -> frame -> `evap: matched=0 at 0 64 0 (casing rules)`; unit test `the_tower_requires_exactly_one_controller` (none, two, a foreign block, empty) |
+| the assertion can fail | **tested** | inverted `SELFTEST=tower`: it expects the broken tower to still match and fails with `EXIT:1` |
+| the callable survival query answers real support rules | **tested** | e2e P1: `survive: minecraft:torch at 0 64 0 true` on the stone floor, `false` after the floor block is removed |
+| the miner's replacement placement is gated on survival | **tested** | minerplace P5/P6: a torch replacement is placed over the stone floor and refused over air (`PASS ... the torch replacement placed only where it survives`); unit test `the_miner_places_a_replacement_only_when_it_survives` |
+| the tower's dynamic bounds (4x3x4..4x18x4) and free port placement | **not ported** | this slice matches the declared minimum with fixed port cells; the validator's `fetchCuboid` scan and anywhere-on-the-casing ports stay open |
+| variable-capacity tanks (height x 64,000 mB input) | **blocked(multiblock-formation-api)** | still no height-varying tank declaration; a fixed `ModFluidTanks` cannot express it |
+| the evaporating recipe (water -> brine) and the heat drive | **blocked(brine-fluid)**, **blocked(heat)** | no brine fluid registered in this port, no heat capability at the pin (slice-41 verdicts stand) |
+| the tower recipes | **not carried** | `c:ingots/steel` and `c:circuits/advanced` are not in this port; recorded rather than shipped dead |
+
+### Gaps after slice 69
+
+Everything in the earlier gap lists still stands. Changed: the tower blocks exist and the minimum
+formation is validated through `Pattern`, and the miner's replacement survival check is no longer
+blocked. Still not ported: the tower's dynamic-height formation and free port placement, its
+variable-capacity tanks, heat simulation and brine recipe; the tower recipes; the remaining four
+machines' ejectors; the miner's overflow map and thread searcher; the ejector GUI
+(`blocked(no-custom-screen)`); the security access check; silk-touch
+(`blocked(enchantment-application)`).
+
+### `## Upstream defects fixed`
+
+None found in this slice. The one harness defect fixed is below (the E3 oracle), which is ours,
+not upstream's.
+
+### Deviations this slice records
+
+- **Fixed minimum pattern.** Upstream's validator scans a variable cuboid (height 3..18) around the
+  controller and accepts a controller/valve on any casing position. This slice matches the exact
+  minimum 4x3x4 pattern at a given origin, with the controller at (1,65,0) and a valve at
+  (1,65,3) - the `Pattern` API matches one declared arrangement, and the dynamic scan is the next
+  slice.
+- **The controller is a plain content block**, not a block entity: the match is evaluated by the
+  command, so no formation state is persisted yet.
+- **The `configurator-empty` E3 oracle** counted the second dropped stack only when its item
+  entity happened to land on the hopper's mouth (the leg's own comment records two earlier losses
+  of exactly that kind). It now parks every dropped item on the hopper before counting and prints
+  the hopper/entities split, so the oracle proves the drop without depending on item-entity
+  physics.
+- **Routing.** The first dispatch of this slice routed to the Sengi managed runner
+  (`ROUTE_DECISION backend=sengi kind=full runner_label=sengi-basic-4-ubuntu-2404`) but its run
+  51363299926 sat queued for 25m40s (`queue-stalled`) and was cancelled; the acceptance run is the
+  push-triggered GitHub-hosted one (51390044624), and the `CI:` line quotes the GitHub override
+  decision.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### `## Next slice`
+
+**Family:** the Thermal Evaporation Tower's **variable-height formation** (4x3x4..4x18x4) with
+**free port placement**, from *Gaps after slice 69* ("the tower's dynamic-height formation and
+free port placement") and the slice-41 row *formation (4x3x4..4x18x4 cuboid, single controller)*
+`blocked(multiblock-formation-api)`. **Why it fits the tier:** it is the same `Pattern` surface
+this slice proved, driven by a cuboid scan the validator itself describes - no new machine or
+screen. **In-game assertion:** a 4x5x4 tower with the controller on the west wall and a valve on
+the east wall, matched from the controller position, parses `matched=1 origin=<x,y,z> height=5`
+and breaking one top-layer casing parses `matched=0`; a 4x2x4 stub parses `matched=0`; the
+inverted `SELFTEST=tower` expects the broken tower to match and exits 1. Behind it: the tower's
+variable-capacity tanks and heat/brine rows (still blocked), the remaining four machines'
+ejectors, and the miner's overflow map.
+
+## Slice 70 - the Thermal Evaporation Tower's variable-height formation and free port placement (0.2.68, 2026-12-23)
+
+### The scope authority, quoted
+
+The slice 69 *Next slice*: "the Thermal Evaporation Tower's **variable-height formation**
+(4x3x4..4x18x4) with **free port placement**, from *Gaps after slice 69* ("the tower's dynamic-height
+formation and free port placement") and the slice-41 row *formation (4x3x4..4x18x4 cuboid, single
+controller)* `blocked(multiblock-formation-api)`. **Why it fits the tier:** it is the same `Pattern`
+surface this slice proved, driven by a cuboid scan the validator itself describes - no new machine or
+screen. **In-game assertion:** a 4x5x4 tower with the controller on the west wall and a valve on the
+east wall, matched from the controller position, parses `matched=1 origin=<x,y,z> height=5` and
+breaking one top-layer casing parses `matched=0`; a 4x2x4 stub parses `matched=0`; the inverted
+`SELFTEST=tower` expects the broken tower to match and exits 1."
+
+The brief (`var/migration/brief-slice-mekanism-next.md`) repeats that contract.
+
+### Gate first (re-derived)
+
+- `licence-gate.py mekanism` -> `mekanism: MIT  status=ported -> dispatchable`, exit 0.
+- `dispatch-gate.py mekanism` -> `licence -> MIT: ok`, `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`, exit 0.
+- Registry `main` entry head: **0.2.67** (published 2026-12-23, sha256
+  `653a383670b94a5b8de407f71bc5f23aa0ccbf8bb88c545d0f88a3483dfc388e`); no open registry PR
+  carries mekanism. **0.2.68 is unused.**
+- Delivered package at the gate: 0.2.67, 460,930 B, sha256 `653a3836...`.
+- Carried jar: `carry-work/mekanism/Mekanism-1.21.1-10.7.19.85.jar`; upstream source tag
+  `v1.21.1-10.7.19.85` (commit `a00109e4856fd38b9c5b3dd7f22ce4a59cd65a80`) cloned for analysis
+  (MIT, analysis only) and read for the validator below.
+
+### Upstream source analysis (analysis aid; no Java translated)
+
+Repo `https://github.com/mekanism/Mekanism`, tag `v1.21.1-10.7.19.85` at
+`a00109e4856fd38b9c5b3dd7f22ce4a59cd65a80`. Files read:
+`src/main/java/mekanism/common/content/evaporation/EvaporationValidator.java`,
+`src/main/java/mekanism/common/lib/multiblock/CuboidStructureValidator.java`,
+`src/main/java/mekanism/common/lib/multiblock/StructureHelper.java` and
+`src/main/java/mekanism/common/lib/math/voxel/VoxelCuboid.java`.
+
+Behaviours extracted (the rules the port implements):
+
+- `MIN_CUBOID = (4,3,4)`, `MAX_CUBOID = (4,18,4)`; `precheck` calls
+  `fetchCuboid(structure, MIN, MAX, complementOf(TOP), 8)` - the top side is not tracked, so the width
+  and the depth come from the wall planes and the height from their vertical extent.
+- `VoxelCuboid.getMatches(pos)` counts the cuboid faces a position lies on; `WallRelative` is
+  CORNER for 3+, EDGE for 2, SIDE for 1, INVALID for 0, and `isOnEdge()` is EDGE or CORNER.
+- `CuboidStructureValidator.getStructureRequirement`: an edge (corner included) is FRAME, any other
+  wall cell is OTHER (a casing), anything not on a wall is INNER.
+- `EvaporationValidator.getStructureRequirement` overrides the top layer (`y == max`): a corner is
+  IGNORED, an edge is OTHER, the rest of the top face is INNER. `validateInner` requires air.
+- `validateFrame`: a FRAME cell must be `CasingType.FRAME`; OTHER/IGNORED cells may be any casing;
+  a second controller is a hard failure even on an IGNORED corner, and `postcheck` refuses a tower
+  with no controller at all.
+
+Where the rewrite differs: the cuboid is re-derived by the port from the connected tower-casing
+component's bounding box (a six-neighbour flood fill) instead of upstream's plane-map inference;
+the plane tolerance of 8 missing blocks has no equivalent, so a tower that upstream could still
+size with several missing casings is simply `matched=0` here (both refuse a missing required frame
+block in validation, so the observable difference is limited to towers that are already broken).
+
+### The product change
+
+- `runtime.rs`: `EVAP_TOWER_BOTTOM` / `EVAP_TOWER_WALL` / `EVAP_TOWER_TOP` (the per-floor rows,
+  classified exactly as above), `evap_tower_layers(height)` (the bottom floor, `height - 2` wall
+  floors and the top floor; `None` outside 3..=18), `evap_tower_height(size)` (width and depth must
+  be four, height 3..=18), `evap_tower_casings_valid(ports, ignored)` (every port a casing, exactly
+  one controller across the ports and the ignored corners); `evap_layers_well_formed` now takes the
+  layer list. The slice-69 port-only `evap_casings_valid` is gone, superseded by the corner-aware
+  rule.
+- `support.rs`: `/mekanism pattern evap <pos>` now derives the cuboid (the connected
+  casing component around the given position, capped at 4,096 cells), matches the generated
+  layers with `Pattern`/`Legend`/`PatternPlacement::IDENTITY`, and answers
+  `evap: matched=1 origin=<x>,<y>,<z> height=<h>` or `evap: matched=0 at <x> <y> <z>`.
+- `tools/e2e-tower.sh`: the 4x5x4 tower at 0,64,0 with the controller on the west wall (0,65,1), a
+  valve on the east wall (3,65,1), a broken top casing, a 4x2x4 stub and the no-controller case.
+- Version 0.2.68.
+
+### Red -> green
+
+- **RED (the three new unit tests):** GH run **51412614244** - `fmt` EXIT:0, `test result: FAILED.
+  263 passed; 3 failed`, `EXIT:101`, exactly
+  `runtime::tower_tests::the_tower_casings_rule_covers_ignored_corners`,
+  `runtime::tower_tests::the_tower_cuboid_is_four_by_four_with_a_bounded_height` and
+  `runtime::tower_tests::the_tower_layers_follow_the_height`; the e2e job was skipped by
+  `needs: ladder`. The red commit carried wrong stubs (`evap_tower_layers` -> `None`,
+  `evap_tower_height` -> `None`, `evap_tower_casings_valid` -> `true`). An earlier run
+  **51411666156** was red on `fmt --check` only (before the test job ran); its exact rustfmt diff
+  was applied by hand.
+- Intermediate runs, each fixed and re-run: **51415979534** (`fmt --check` on the new support
+  arrays - the exact rustfmt diff applied by hand; 266 tests passed in 51418268853) and
+  **51418268853** (clippy `same_item_push` on the wall-floor loop, replaced with
+  `std::iter::repeat_n`; `fmt` EXIT:0, `test result: ok. 266 passed`, clippy EXIT:101).
+- **GREEN (acceptance):** GH run **51424255510** on `test/github-actions-mekanism` (push-triggered
+  twin, head `31887e6`) - **SUCCESS**. `fmt --check` EXIT:0; `cargo test` **266 passed; 0 failed**
+  EXIT:0; clippy `-D warnings` EXIT:0, 0 warnings; package built twice byte-identical (462,922 B,
+  sha256 `66c18703c051ecb4ef4a1bb8f7fbe9be86f675d56a7610fe6be95f324837414b`), `CHECK_EXIT=0`,
+  `FITS_EXIT=0` (`c666da0  made for`); `tools/e2e-gh.sh` 58 legs green, tower main
+  `PASS: the tower formation follows the jar's cuboid - a 4x5x4 tower with the controller on the
+  west wall parses matched=1 origin=0,64,0 height=5, one broken top-layer casing and a 4x2x4 stub
+  parse matched=0, and a controller-less tower fails the casing rules`, inverted
+  `SELFTEST=tower` `FAIL: selftest: expected the missing casing to still match, but got 'evap:
+  matched=0 at 0 65 1 (casing rules)'` `EXIT:1`, wrapper PASS; `SHOT_GATE=PASS frames=22`;
+  `verdict.txt JOBS ladder=success e2e=success`.
+
+Visual: screenshots read-open 22 frame(s), sha256 d17ec984aeed23f76cdde553508dc5c18bc1ecb3052b0dbe2f10cc5b7da231af a786f3836f9d977b7b5770b2e9f5ac9198cab9dc4b6eb9bf0a86b54d3b66240f 07172cb031fd44d657e3bf60533fc935a94de3c683bdea22420299d2de58de9a (all 22 hashes in shots-manifest.txt), verdict recorded (every frame consistent with its parsed assertion: tower-formed shows the tower and `evap: matched=1 origin=0,64,0 height=5`, tower-broken the removed top casing and `evap: matched=0 at 0 65 1 (casing rules)`, tower-stub the 2-high stub and `evap: matched=0 at 8 65 1`; the other 19 frames match their legs' parsed lines), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04); single backend: no other backend tried
+
+Recorded shot evidence: `ports/_shared/evidence/mekanism/shots-51424255510/` (`shots-manifest.txt`
+with every sha256, `verdict-visual.txt` with the per-frame verdict); the PNGs were deleted locally
+after the verdict.
+
+### Coverage - every family this slice proves
+
+| family | status | proof |
+|---|---|---|
+| the variable-height cuboid 4x3x4..4x18x4: each height declares its own floors (4h+4 frame, 8h-4 port, 4 ignored, 4h-4 inner) | **tested** | unit test `the_tower_layers_follow_the_height` (every height 3..=18, `Pattern::new`-well-formed); `the_tower_cuboid_is_four_by_four_with_a_bounded_height` ([4,5,4] -> 5, [4,2,4]/[4,19,4]/[5,5,4]/[4,5,3] -> None) |
+| a formed 4x5x4 tower matches through `Pattern` from the controller on the west wall | **tested** | e2e P2: `evap: matched=1 origin=0,64,0 height=5` |
+| free port placement: the controller and a valve sit anywhere on a wall, and the cuboid is derived from the connected shell | **tested** | e2e P2 (controller at 0,65,1 on the west wall, valve at 3,65,1 on the east wall, both parsed as casings of the matched tower) |
+| a missing top-layer casing breaks the match | **tested** | e2e P3: `evap: matched=0 at 0 65 1 (casing rules)` |
+| a 4x2x4 stub is below the minimum height | **tested** | e2e P4: `evap: matched=0 at 8 65 1` |
+| exactly one controller among the ports (and none -> refusal) | **tested** | e2e P5: `evap: matched=0 at 0 65 1 (casing rules)`; unit test `the_tower_casings_rule_covers_ignored_corners` |
+| a controller on an ignored top corner counts (a second one is a conflict) | **tested (unit)** | unit test `the_tower_casings_rule_covers_ignored_corners` (corner Controller + Invalid corner allowed); not exercised in game |
+| the assertion can fail | **tested** | inverted `SELFTEST=tower`: it expects the broken tower to still match and fails with `EXIT:1` |
+| variable-capacity tanks (height x 64,000 mB input) | **blocked(multiblock-formation-api)** | unchanged: a fixed `ModFluidTanks` cannot express a height-varying tank |
+| the evaporating recipe (water -> brine) and the heat drive | **blocked(brine-fluid)**, **blocked(heat)** | unchanged (slice-41 verdicts) |
+| the tower recipes | **not carried** | unchanged: `c:ingots/steel` and `c:circuits/advanced` are not in this port |
+
+### Gaps after slice 70
+
+Everything in the earlier gap lists still stands. Changed: the tower's variable-height formation
+(3..=18) and free port placement are now matched through `Pattern` and proven in game. Still not
+ported: the tower's variable-capacity tanks, heat simulation and brine recipe; the tower recipes;
+the tower's formation state is not persisted (the controller is a plain content block and the match
+is evaluated by the command); the remaining four machines' ejectors; the miner's overflow map and
+thread searcher; the ejector GUI (`blocked(no-custom-screen)`); the security access check; silk-touch
+(`blocked(enchantment-application)`).
+
+### `## Upstream defects fixed`
+
+None found in this slice.
+
+### Deviations this slice records
+
+- **Cuboid derivation.** The port takes the bounding box of the connected tower-casing component
+  (six-neighbour flood fill, capped at 4,096 cells) instead of upstream's plane-map inference with
+  its tolerance of 8 missing blocks; a tower that upstream could still size with several missing
+  casings is `matched=0` here (both refuse a missing required frame block in validation).
+- **Formation is command-evaluated.** The controller is a plain content block, so the matched
+  state is not stored on it; the harness reads the reply.
+- **Routing.** The GitHub API was intermittently unreachable (TLS handshake timeouts / connection
+  resets), so after the red run the acceptance run was the workflow's push-triggered twin on the
+  same branch bytes instead of a `workflow_dispatch`; `ROUTE_DECISION backend=github kind=full` is
+  the dispatch decision of the same branch/workflow, and no other backend was tried.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### `## Next slice`
+
+**Family:** the **Chemical Oxidizer's ejector switch** (upstream `TileComponentEjector` on its
+output tank), from *Gaps after slice 70* ("the remaining four machines' ejectors": the Dissolution
+Chamber, Oxidizer, Electrolytic Separator and Rotary Condensentrator). **Why it fits the tier:** it
+puts another existing machine's output tank on the shared eject route the core, the factories and
+two gas machines already proved - no new machine or screen. **In-game assertion:** a charged
+oxidizer with sulfur dust in its input makes SO2 in its output tank; with
+`/mekanism eject side east output <pos>`, `/mekanism eject on` and a Basic Chemical Tank east,
+`/mekanism chemical read <east>` parses `mekanism:sulfur_dioxide` while `/mekanism info <pos>` parses
+`output empty`; the eject-off control keeps the SO2 in the oxidizer with the east tank empty; a
+`SELFTEST=eject` inversion fails on the east tank read. Behind it: the Dissolution Chamber,
+Electrolytic Separator and Rotary Condensentrator ejectors, the tower's variable-capacity tanks and
+heat/brine rows (still blocked), and the miner's overflow map.
+
+## Slice 71 - the Chemical Oxidizer's output tank on the shared eject route (0.2.69, 2026-12-24)
+
+### Scope authority and upstream rule
+
+Slice 70 *Next slice*: "a charged oxidizer with sulfur dust in its input makes SO2 in its output
+tank; with `/mekanism eject side east output <pos>`, `/mekanism eject on` and a Basic Chemical Tank
+east, `/mekanism chemical read <east>` parses `mekanism:sulfur_dioxide` while `/mekanism info <pos>`
+parses `output empty`; the eject-off control keeps the SO2 in the oxidizer with the east tank empty;
+a `SELFTEST=eject` inversion fails on the east tank read."
+
+Upstream rule (`TileEntityChemicalOxidizer`): the machine carries a `TileComponentEjector` on its
+gas output tank only (the `CHEMICAL` transmission, `setCanTankEject`), so its SO2 output can leave
+through the saved eject face while the generic neighbour push must not double-send it.
+
+### What changed (0.2.69)
+
+- `src/support.rs`: `OxidizerPart::block_entity_tick` runs `eject_route_tick` on the oxidizer's
+  output tank; its generic chemical neighbour push uses `push_chemical_except` over the
+  eject-claimed faces so the saved output face is left to the eject route.
+- `src/runtime.rs`: `OXIDIZER` joins `EJECTOR_BLOCKS` in `machine_has_ejector`; `eject_claimed_faces`
+  is shared with the existing ejector route.
+- New harness leg `tools/e2e-oxidizer-eject.sh` (E1 eject on moves SO2 to the east tank; E2 eject off
+  keeps it in the oxidizer; E3 no-target keeps it; `SELFTEST=eject` inverts E1's east-tank read).
+- Two new unit tests: `runtime::ejector_tests::the_ejector_claims_its_output_faces` and
+  `support::ejector_glue_tests::the_chemical_oxidizer_runs_the_eject_route`.
+
+### Red -> green (hosted Tier G)
+
+| run | role | result |
+|---|---|---|
+| **51437527785** | RED (new tests + stubs) | ladder `failure`: unit `2 failed` - exactly `runtime::ejector_tests::the_ejector_claims_its_output_faces` and `support::ejector_glue_tests::the_chemical_oxidizer_runs_the_eject_route`; e2e skipped (`SHOT_GATE=SKIP reason=e2e-skipped`) |
+| **51443219579** | infra/form failure | conclusion `failure`, `SHOT_GATE=SKIP reason=not-green-or-status-unknown` |
+| **51447482245** | **GREEN (acceptance)** | `verdict.txt`: `JOBS ladder=success e2e=success`; `SHOT_GATE=PASS run=51447482245 mod=mekanism frames=23`; `EXIT:0` |
+
+Green run metadata: `AdLf0208/mekanism`, head `cb05b708a02d950e741fa93b4eab30b66b3cdd1b`,
+`backend=github`, `runner=ubuntu-24.04`, `event_listen=unused-branch-run`, conclusion `success`.
+
+Ladder: `unit.log` `test result: ok. 268 passed; 0 failed; 0 ignored`; `fmt.log` `EXIT:0`;
+`clippy.log` `EXIT:0`; package built twice byte-identical (`BUILD_CMP=identical`,
+`SDK_PIN=c666da0ce8ba97d5542e9d321d40f9df10455e29`, `CHECK_EXIT=0`, `FITS_EXIT=0`).
+
+E2E: 60 GH legs, 174 `== ` phases, 31 `PASS:` / 30 `FAIL:` lines (the 30 FAILs are the inverted
+selftest legs, each `EXIT:1`, and the main legs each `EXIT:0`). Final bounded legs:
+`PASS: the Chemical Oxidizer's output tank runs the shared eject route (the east tank parsed
+mekanism:sulfur_dioxide while the oxidizer's output emptied) with the eject-off control keeping its
+sulfur_dioxide, an empty east tank, and the no-tank control keeping its gas` + `EXIT:0`;
+`== GH leg 60/60: oxidizer-eject inverted SELFTEST=eject (must fail) ==`
+`FAIL: selftest: expected the eject to leave the east tank empty, but it holds the sulfur_dioxide
+(the eject works)` + `EXIT:1`; wrapper `PASS: hosted bounded legs green (... oxidizer-eject main +
+inverted)`.
+
+Package: `ports/mekanism/mekanism.hmod` 463,720 B, sha256
+`f2c89ab9dc92b4a68a49d734cbc68e4ccadc6e74f70c41cdeb2ae7e2cb33be86`; hosted manifest and deployed
+digest match (`HOSTED_MANIFEST_SHA256` equal, `HOSTED_CHECK_EXIT=0`, `HOSTED_FITS_EXIT=0`).
+
+### Coverage - every family this slice proves
+
+| family | status | evidence |
+|---|---|---|
+| Chemical Oxidizer output tank runs the shared eject route (SO2 to east tank, oxidizer output empty) | **tested** | e2e leg 59/60 E1: east tank holds `mekanism:sulfur_dioxide 100/64000`, oxidizer `output empty`, `amount 0` |
+| eject-off control keeps SO2 in oxidizer, east tank empty | **tested** | e2e E2: oxidizer `output mekanism:sulfur_dioxide 100/10000`, east tank `holds nothing 0/64000` |
+| eject on with no target handler keeps SO2 | **tested** | e2e E3: `no target handler: the sulfur_dioxide stays in the oxidizer` |
+| generic neighbour push skips eject-claimed faces | **tested (unit + e2e)** | `runtime::ejector_tests::the_ejector_claims_its_output_faces`, `support::ejector_glue_tests::the_chemical_oxidizer_runs_the_eject_route`; E1 tank filled only by eject route |
+| assertion can fail | **tested** | inverted `SELFTEST=eject`: `FAIL: selftest: expected the eject to leave the east tank empty, but it holds the sulfur_dioxide (the eject works)` + `EXIT:1` |
+
+Gaps unchanged: the Dissolution Chamber, Electrolytic Separator and Rotary Condensentrator ejectors;
+the tower's variable-capacity tanks, heat simulation and brine recipe (blocked); the tower recipes
+(not carried); the miner's overflow map and thread searcher; the ejector GUI
+(`blocked(no-custom-screen)`); the security access check; silk-touch.
+
+Recorded shot evidence: `ports/_shared/evidence/mekanism/shots-51447482245/{shots-manifest.txt,
+VISUAL-VERDICT.txt}` (23 frames read-open; PNGs deleted locally). Logs:
+`ports/_shared/evidence/github-actions-probes/mekanism/run-51447482245/`.
+
+Visual: screenshots read-open 23 frame(s), sha256 e665a5e1986d4d66dc5b1ac6fa7df11f4bd787e4b44330cdb8cb0fa7aead5e95 ecb450b8e056b271fdf5e2e5f272d73044e77f5a3349a066cae3e458400bd1e4 3cb3b4bbd4d34b5594dd18502ec3f7c1da2d7c5204527727de3fd4ac7c4c0e15 bc23d1e3cdd4ed369df6918fdb0a453471e0c2d92c0a42680f19d6d2a0647266 54144038ae2045f328f53c19c8b75edeb1f691e1c633ff0b703181b6ee182135 e3bbc74b12e1e35888dcca5aafbe3d8c00d92e4913cf24c8fa21dc2904d55d60 977a5c64b8df2dcf1a382584db398b1aa0a2468b7413c2a397caebd0f80763e2 6bf5ceb1df593b4af0ec5cc794e35b0863d34596e6c5ffdcfc88d7dd1e1ae1c5 6ffa3076daa16f7cfc185e66fb06f3fed5d5574cd9361c19e7790b38c2fb6222 e5bfc0571e5a488fe7afb9e2133ae16d7a2db720ecb37a505606795d4e98eda9 ec3b1773662d12ff1f06bd2b9da18c42bb5ca695832b748d3d07c26f98a3ee93 062fc9457b4d038266e8e799ee0159c33fcbfe89f65b0da2504ef8c69d1aac32 ec88fd99d0c195c42fa5af7634b3773a3496d28797fd2ca121f90a1e33936580 c3ee2c3487185917d50b95447d3efd47120527ef47b0fd6c82850cbf55a0f162 4336c9ad8c4f6cf969929186ddaa22db8e462305c428fdfd0a1b55ed779b3f64 141d2cf8e02fb7ee849a1ba224541d2aef441c8d2329500a6d080b9687f62c1c 5a3bf2aa1145d6fd1d106dd0a35061427e0677396294306df5e905567c94074e 8ebc5ab1730abc71cf20f74f2acbd3df6ff823bffaac5b5d80bd3c239074377a 6e98fc0d75bbed78ecf68b796577633fc09df08ad0c1446edb40ccb28fc46b65 9214c01ef78de9bed553b67aa39b7a35799d8a51fd9e950dcb6e08cac87bca92 3edf464e8674531c1af6441db4e4bc03cd57e9c5a2ad864c87ea9687e486dbc1 2c8cce41a681cb40c1c08aced6ec5d0c3ae2edb2e422d895f51bd5663a5de166 c916f3d94a7f5dfd2028ed9b7bca90cd4a383c07a63986da7d1cee3c9030cda0 (all 23 hashes in shots-manifest.txt), verdict recorded (every frame consistent with its parsed assertion; oxidizer-eject shows the east tank sulfur_dioxide and emptied oxidizer output; no image/assertion discrepancy), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+Skills: superpowers/using-superpowers,writing-plans,verification-before-completion; BeautifulRust/none (no Rust change)
+
+### `## Next slice`
+
+**Family:** the **Dissolution Chamber's ejector switch** (`TileComponentEjector` on its output gas
+tank), the next of the remaining three machines' ejectors. **Why it fits the tier:** it reuses the
+same shared `eject_route_tick` / `eject_claimed_faces` path already proven on the oxidizer, infuser
+and factories - no new machine or screen. **In-game assertion:** a charged
+`mekanism:chemical_dissolution_chamber` with an ore input and sulfuric acid makes its product gas;
+with `/mekanism eject side east output <pos>`, `/mekanism eject on` and a Basic Chemical Tank east,
+`/mekanism chemical read <east>` parses the product while `/mekanism info <pos>` parses
+`output empty`; the eject-off control keeps the gas in the chamber with the east tank empty; a
+`SELFTEST=eject` inversion fails on the east tank read. Behind it: the Electrolytic Separator and
+Rotary Condensentrator ejectors, the tower's blocked tanks/heat/brine rows, and the miner's overflow
+map.

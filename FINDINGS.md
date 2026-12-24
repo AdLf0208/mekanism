@@ -189,10 +189,19 @@ entity's NBT and the cable still balances it on its own tick.
 4. **Tiers**: advanced/elite/ultimate energy cubes and cables (same code, different constants — a tier
    table).
 5. **Config and upgrades**: `config/mekanism/…` usage/storage values, speed/energy upgrades
-   (`ticksRequired`, `energyPerTick` multipliers), redstone control, side configuration, the
-   Configurator, ejector.
+   (`ticksRequired`, `energyPerTick` multipliers — done slices 22/40 for the composing
+   machines), redstone control — crystallizer done (slice 45: disabled/high/low/pulse saved
+   per BE, neighbour signal read per tick via `has_neighbor_signal`, operation holds frozen
+   while inactive; other machines pending), side configuration — washer fluid faces (slice
+   43) plus crystallizer chemical faces and separator/condensentrator gas faces (slice 44:
+   saved per-face config via `/mekanism side` commands, side-aware per-BE handlers gating
+   external transfers) and smelter item faces (slice 45: per-BE ITEMS handler ahead of the
+   game provider; other item machines still static container faces), the
+   Configurator (**blocked(configurator-item)**, slice 43), ejector (not ported).
 6. **GUI/screen**: Mekanism's own machine GUIs, energy gauges; the pin's vanilla furnace menu stands in
-   for the item machines.
+   for the item machines. Custom screens **blocked(custom-screen)** at pin 7ec3f5b (slice 43
+   gate: only vanilla container menus open; no custom menu/screen/packet surface) — config
+   state lands via commands instead (mode/upgrade/miner/side precedents).
 7. **Machines that need new capabilities or resources**: Metallurgic Infuser (done, slice 24),
    Electrolytic Separator (done, slice 18), Thermal Evaporation Tower — **blocked** at pin
    7ec3f5b (slice 41 audit-only close: `blocked(multiblock-formation-api)`,
